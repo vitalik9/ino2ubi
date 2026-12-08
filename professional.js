@@ -368,6 +368,7 @@
       const contactConditions = new Map();
       const commonSymbols = new Set(parent?.commonSymbols);
       const commonTypes=new Set(parent?.commonTypes);
+      const commonValues=new Set(parent?.commonValues);
       let conditions = new Map();
       function checkInheritedName(name) {
         if (parent?.userParams.has(name) || parent?.commonSymbols.has(name))
@@ -635,8 +636,11 @@
       function watchedNames() {
         return new Set([...userIO.keys(),...userParams.keys(),...userVars,...userFunctions,...userTypes,...commonSymbols]);
       }
+      function isGlobalValue(name) {
+        return userIO.has(name) || userParams.has(name) || userVars.has(name) || userFunctions.has(name) || commonValues.has(name);
+      }
       function analyzeLocals(source,protectedNames,region) {
-        return cppLocalBindings(source,watchedNames(),protectedNames,region);
+        return cppLocalBindings(source,watchedNames(),protectedNames,region,isGlobalValue);
       }
       function partsFromCode(text,items,instance,common,
                              {protectedNames,region,isolateLocals=false,macro,checkVisibility,blockLocals}={}) {
@@ -713,7 +717,7 @@
           for (const chunk of chunks || [{text:source,region}]) {
             const tokens=cppTokens(chunk.text);
             if (!tokens.some(token=>names.has(token.text))) continue;
-            const locals=cppLocalBindings(chunk.text,names,chunk.protectedNames,chunk.region);
+            const locals=cppLocalBindings(chunk.text,names,chunk.protectedNames,chunk.region,isGlobalValue);
             const includes=chunk.text.includes('#')?cppDirectives(chunk.text).filter(d=>d.kind==='include'):[];
             for (const [index,{text,pos}] of tokens.entries()) {
               if (!names.has(text) || (chunk.macro?.parameters?.has(text) && !(chunk.macro.name===text && tokens[index-1]?.text==='define')) ||
@@ -956,7 +960,10 @@
           if (isType) {
             userTypes.delete(name);
             commonTypes.add(name);
-          } else userVars.delete(name);
+          } else {
+            userVars.delete(name);
+            commonValues.add(name);
+          }
           addCommonSymbol(name);
         },
         addVar(name){checkInheritedName(name);userVars.add(name);},
@@ -1244,6 +1251,23 @@
     const stringParams=collectStringParameters(parameterState);
     const numericParams=window.ino2ubiStringParams.collectNumeric(parameterState.variables,state.defines);
     const source=String(options.source||'');
+    function analyzeSketchBody(body,key,protectedNames) {
+      try {
+        return b.analyzeLocals(body,protectedNames);
+      } catch (error) {
+        if (error.cppScopeOffset==null || !source) throw error;
+        const entries={};
+        const helpers=parseFunctions(source,entries);
+        const fn=key==='setup' || key==='loop'?entries[key]:helpers[key];
+        if (!fn || fn.body!==body) throw error;
+        const raw=source.slice(fn.bodyOpen+1,fn.end-1);
+        const offset=fn.bodyOpen+1+(raw.length-raw.trimStart().length)+error.cppScopeOffset;
+        const line=source.slice(0,offset).split('\n').length;
+        error.message=error.message.replace(/строка фрагмента \d+/, 'строка скетча '+line);
+        error.diagnosticTarget={source,offset};
+        throw error;
+      }
+    }
     const sourceDirectives=source.includes('#')?cppDirectives(source):[];
     const name=String(options.name||'Custom Block').trim();
     const description=String(options.description||'').trim();
@@ -1521,7 +1545,7 @@
       const tail=')'+(f.suffix===' noexcept'?f.suffix:'');
       const excluded=new Set(parseFunctionParams(params).map(arg=>arg.name));
       const localBody=f.body||'';
-      const locals=b.analyzeLocals(localBody,excluded);
+      const locals=analyzeSketchBody(localBody,key,excluded);
       const body=transformBody(localBody,locals);
       const explicit=explicitSignatures.has(fn+'('+signatureTypes(params)+')');
       const signature=text=>[{text:head},{text,protectedNames:excluded}];
@@ -1601,8 +1625,8 @@
       {common:true});
     b.codePart(inst,'declare','stop','Объявления и функции',
       declareChunks.map(chunk=>chunk.text).join(''),{chunks:declareChunks});
-    const setupLocals=b.analyzeLocals(options.setupCode);
-    const loopLocals=b.analyzeLocals(options.loopCode);
+    const setupLocals=analyzeSketchBody(options.setupCode,'setup');
+    const loopLocals=analyzeSketchBody(options.loopCode,'loop');
     const setup=transformBody(options.setupCode,setupLocals);
     let loop=transformBody(options.loopCode,loopLocals);
     if (options.enableInput) loop='if (En) {\n'+loop+'\n}';

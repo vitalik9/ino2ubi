@@ -147,7 +147,7 @@ function cppNameAccess(tokens, index, isValueName, allowQualifier=false) {
 
 // Recognize bindings in statement bodies without resolving C++ types or overloads.
 // Offsets refer to the original text and are shared by tag and parameter rewriting.
-function cppLocalBindings(source, watched=new Set(), formalNames=new Set(), region='body') {
+function cppLocalBindings(source, watched=new Set(), formalNames=new Set(), region='body', isGlobalValue=()=>false) {
   source=String(source || '');
   const noComments=maskComments(source);
   const branchEnds=[], activeBranches=[];
@@ -177,7 +177,7 @@ function cppLocalBindings(source, watched=new Set(), formalNames=new Set(), regi
     if (closing.has(t)) stack.push(i);
     else if (t===closing.get(text(stack[stack.length-1]))) pairs.set(stack.pop(),i);
   }
-  const bindings=new Map(), lambdas=[], captures=new Set();
+  const bindings=new Map(), lambdas=[], captures=new Set(), uncertainDeclarators=[];
   const qualifiers=new Set(['const','volatile','static','constexpr','constinit','register','thread_local','mutable']);
   const primitive=new Set(['auto','bool','boolean','byte','char','wchar_t','char16_t','char32_t','short','int','long',
     'signed','unsigned','float','double','void','size_t','String',...PRIMITIVE_TYPES_LIST]);
@@ -186,7 +186,9 @@ function cppLocalBindings(source, watched=new Set(), formalNames=new Set(), regi
   const control=new Set(['for','if','while','switch','catch']);
   function ambiguous(i, shape) {
     const line=source.slice(0,pos(i)).split('\n').length;
-    throw new Error('Code Professional: строка фрагмента '+line+', «'+text(i)+'»: неоднозначная область имени ('+shape+').');
+    const error=new Error('Code Professional: строка фрагмента '+line+', «'+text(i)+'»: неоднозначная область имени ('+shape+').');
+    error.cppScopeOffset=pos(i);
+    throw error;
   }
   function rejectWatched(start,end,shape) {
     for (let i=start;i<end;i++)
@@ -266,10 +268,25 @@ function cppLocalBindings(source, watched=new Set(), formalNames=new Set(), regi
       } while (i<end);
       while (qualifiers.has(text(i))) i++;
       if (['*','&','&&'].includes(text(i)) && !options.argument) {
-        // T * x can also be a multiplication expression without a type table.
+        // An unknown type followed by a pointer/reference declarator can look
+        // like an expression. Check the whole declarator before reporting it.
         let name=i;
+        const limit=segments(i,end,[','],true)[0].end;
         while (['*','&','&&'].includes(text(name)) || qualifiers.has(text(name))) name++;
-        if (watched.has(text(name)) && (!watched.has(text(start)) || start!==i-1)) ambiguous(name,'тип или выражение');
+        let tail=name+1;
+        while (tail<limit) {
+          if (text(tail)==='[' && pairs.has(tail)) tail=pairs.get(tail)+1;
+          else if (text(tail)==='__attribute__' && text(tail+1)==='(' && pairs.has(tail+1)) tail=pairs.get(tail+1)+1;
+          else break;
+        }
+        // A control condition itself requires a brace-or-equals initializer
+        // for a declaration. An init-statement before the semicolon does not.
+        const initializer=(text(tail)==='=' && text(tail+1)!=='=') ||
+          ((text(tail)==='{' || (!options.condition && text(tail)==='(')) && pairs.get(tail)===limit-1);
+        const declarator=initializer || (!options.condition && tail===limit);
+        const global=text(start)==='::' && start+2===i;
+        if (name<limit && watched.has(text(name)) && declarator)
+          uncertainDeclarators.push({name, operand:global?start+1:start===i-1?start:null, global});
         return;
       }
     }
@@ -372,7 +389,8 @@ function cppLocalBindings(source, watched=new Set(), formalNames=new Set(), regi
       for (const part of header) {
         if (part===header[0] || t==='if' || t==='switch' || (t==='for' && part.separator===':'))
           declaration(part.first,part.end,next,{visible:part.separator===':'?close+1:undefined,
-            argument:t==='catch'||part.separator===':'});
+            argument:t==='catch'||part.separator===':',
+            condition:['if','while','switch'].includes(t) && part.separator!==';'});
         expressions(part.first,part.end);
       }
       return next;
@@ -430,6 +448,12 @@ function cppLocalBindings(source, watched=new Set(), formalNames=new Set(), regi
       if (item.start<=offset && offset<item.end && (!best || item.start>=best.start)) best=item;
     }
     return best || (formalNames.has(name)?{rename:false}:null);
+  }
+  // Control headers are registered after their bodies to determine their
+  // lexical end. Resolve potential operands once those bindings are available.
+  for (const {name,operand,global} of uncertainDeclarators) {
+    if (operand!==null && ((!global && binding(text(operand),pos(operand))) || isGlobalValue(text(operand)))) continue;
+    ambiguous(name,'тип или выражение');
   }
   return {
     binding,

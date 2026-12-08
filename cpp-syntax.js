@@ -8,21 +8,25 @@
   const cache = new Map();
   let parser, ready, loadError;
 
-  async function wasm(key) {
-    const bytes = Uint8Array.from(atob(root.ino2ubiSyntaxWasm[key]), c => c.charCodeAt(0));
-    const decoded = new Response(bytes).body.pipeThrough(new DecompressionStream('gzip'));
-    return new Uint8Array(await new Response(decoded).arrayBuffer());
+  function wasm(key) {
+    const data = root.ino2ubiSyntaxWasm?.[key];
+    if (!data) throw new Error('Отсутствуют данные WASM: ' + key);
+    return Uint8Array.from(atob(data), c => c.charCodeAt(0));
   }
 
   function initialize() {
     return ready ??= (async () => {
-      const [runtime, cpp] = await Promise.all([wasm('runtime'), wasm('cpp')]);
+      if (typeof WebAssembly !== 'object') throw new Error('WebAssembly недоступен');
+      if (typeof TreeSitter === 'undefined') throw new Error('Не загружен tree-sitter.js');
+      const runtime = wasm('runtime'), cpp = wasm('cpp');
       await TreeSitter.init({ wasmBinary: runtime });
       const instance = new TreeSitter();
       instance.setLanguage(await TreeSitter.Language.load(cpp));
       parser = instance;
-    })().catch(() => {
-      loadError = 'Не удалось загрузить локальную проверку C++. Откройте полную папку INO2UBI в современном браузере с WebAssembly.';
+    })().catch(error => {
+      console.error('INO2UBI: C++ initialization failed', error);
+      loadError = 'Не удалось загрузить локальную проверку C++. Причина: ' +
+        (error?.message || String(error)) + '. Откройте полную папку INO2UBI в браузере с WebAssembly.';
     });
   }
 
