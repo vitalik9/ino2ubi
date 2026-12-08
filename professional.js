@@ -1,0 +1,1960 @@
+/* Experimental FLProg Code Professional (UserCodeMultiBlock) generator.
+ * Uses a trimmed, structurally authentic SHT3x template, not the Code Basic XML format.
+ * All processing runs locally in the browser. */
+(function (root) {
+  'use strict';
+  function atSetting(error, code, target, advice) {
+    error.diagnosticTarget = { code, setting: true, ...target, advice };
+    return error;
+  }
+  const XML_TYPE = 'sixx.object';
+  const nameAttr = 'sixx.name', idAttr = 'sixx.id', refAttr = 'sixx.idref';
+  const TYPE = {
+    'bool':'BooleanDataType', 'boolean':'BooleanDataType',
+    'byte':'ByteDataType', 'uint8_t':'ByteDataType',
+    'char':'CharDataType', 'int':'IntegerDataType', 'int16_t':'IntegerDataType',
+    'uint16_t':'IntegerDataType', 'long':'LongDataType','int32_t':'LongDataType',
+    'unsigned long':'UnsignedLongDataType', 'uint32_t':'UnsignedLongDataType',
+    'float':'FloatDataType', 'double':'FloatDataType', 'String':'StringDataType'
+  };
+  const RECOGNIZED = new Set(Object.keys(TYPE));
+  const CONDITION_OPERATORS = new Map([
+    ['==','UserCodeMultiBlockSubConditionEqualOperator class'],
+    ['!=','UserCodeMultiBlockSubConditionNotEqualOperator class'],
+    ['>','UserCodeMultiBlockSubConditionMoreOperator class'],
+    ['>=','UserCodeMultiBlockSubConditionMoreOrEqualOperator class'],
+    ['<=','UserCodeMultiBlockSubConditionLessOrEqualOperator class']
+  ]);
+  const CONDITION_LINKS = Object.freeze(['and','or']);
+  const CODE_PART_SECTIONS = Object.freeze(['declare','setup','loop','function']);
+  function conditionOperandOptions(type) {
+    const operandType=TYPE[type];
+    if (['IntegerDataType','ByteDataType','UnsignedLongDataType'].includes(operandType)) {
+      const operators=operandType==='UnsignedLongDataType'?['==','!=']:[...CONDITION_OPERATORS.keys()];
+      return {kind:'number',operators};
+    }
+    const kind={BooleanDataType:'boolean',StringDataType:'string',CharDataType:'char'}[operandType];
+    return kind?{kind,operators:['==']}:null;
+  }
+  function codePartPositions(scope,section) {
+    if (!CODE_PART_SECTIONS.includes(section)) return [];
+    if (section==='function') return ['neitral'];
+    return section==='loop' && scope==='instance'?['start','insert','stop']:['start','stop'];
+  }
+  const PARAMETER_SPECIES = new Map([
+    ['input','UserCodeMultiBlockInputFieldParametrSpecies'],
+    ['select','UserCodeMultiBlockComboBoxParametrSpecies'],
+    ['radio','UserCodeMultiBlockRadioButtonParametrSpecies'],
+    ['checkbox','UserCodeMultiBlockCheckBoxParametrSpecies']
+  ]);
+  const BOOLEAN_CHOICES = Object.freeze([
+    Object.freeze({value:'true',label:'True'}), Object.freeze({value:'false',label:'False'})
+  ]);
+  function parameterEditorOptions(info) {
+    const type=TYPE[info.type];
+    const boolean=type==='BooleanDataType';
+    const forms={};
+    if (RECOGNIZED.has(info.type)) {
+      if (boolean) forms.checkbox={};
+      else forms.input={limits:type!=='StringDataType'};
+      if (['BooleanDataType','IntegerDataType','StringDataType'].includes(type)) forms.select={choices:true};
+      forms.radio={choices:true};
+    }
+    return {forms, boolean, booleanChoices:boolean?BOOLEAN_CHOICES:[],
+      species:info.species ?? (boolean || info.choices!=null?'radio':'input')};
+  }
+  function validConditionBinding(mode, condition) {
+    return mode==='none' ? condition===undefined :
+      ['true','false'].includes(mode) && typeof condition==='string' && Boolean(condition.trim());
+  }
+  function expandVisibilityGroups(options) {
+    const groups=options.state?.visibilityGroups;
+    if (groups===undefined || (Array.isArray(groups) && !groups.length)) return options;
+    if (!Array.isArray(groups)) throw new Error('Повреждены настройки групп видимости.');
+    const variables={...options.state.variables};
+    const defines=[...(options.state.defines || [])];
+    const definesByName=new Map(defines.map((info,index)=>[info.name,index]));
+    const conditions=[...(options.conditions ?? options.state.conditions ?? [])];
+    const codeParts=[...(options.codeParts ?? options.state.codeParts ?? [])];
+    const names=new Set(), controlled=new Set(), targets=new Set();
+    const countLimits=new Map();
+    function get(name,role) {
+      const info=Object.hasOwn(variables,name)?variables[name]:role==='parameter'?defines[definesByName.get(name)]:undefined;
+      if (!info || info.role!==role) throw new Error('Группе видимости недоступно имя: '+name);
+      return info;
+    }
+    function update(name,info) {
+      if (Object.hasOwn(variables,name)) variables[name]=info;
+      else defines[definesByName.get(name)]=info;
+    }
+    function bind(name,role,condition) {
+      const info=get(name,role);
+      if (targets.has(name) || info.condition || (role==='parameter' && (info.scope ?? 'instance')!=='instance'))
+        throw new Error('Группа видимости: для «'+name+'» уже задана видимость или недоступна область.');
+      targets.add(name);
+      update(name,{...info,conditionType:'true',condition});
+    }
+    function controller(group,kind) {
+      const info=get(group.selector,'parameter');
+      const operand=conditionOperandOptions(info.type);
+      if (operand?.kind!==kind || (kind==='number' && !operand.operators.includes('>=')))
+        throw new Error('Группа «'+group.name+'»: выберите '+(kind==='boolean'?'булевый':'целочисленный')+' параметр управления.');
+      if (info.condition) throw new Error('Параметр управления должен быть виден всегда: '+group.selector);
+      controlled.add(group.selector);
+    }
+    function substitute(source,replacements) {
+      return source.replace(/@(\w+)@/g,(_,key)=>{
+        if (!Object.hasOwn(replacements,key) || replacements[key]===undefined)
+          throw new Error('Группа видимости: нет значения для @'+key+'@.');
+        return replacements[key];
+      });
+    }
+    for (const group of groups) {
+      if (!group || typeof group.name!=='string' || !group.name.trim() || names.has(group.name) ||
+          typeof group.selector!=='string' || typeof group.source!=='string' || !group.source.trim() ||
+          !codePartPositions('instance',group.section).includes(group.position))
+        throw new Error('Группе видимости нужны уникальное имя, параметр управления, позиция и код.');
+      names.add(group.name);
+      function addBranch(label,operator,value,replacements) {
+        const name=`${group.name} · ${label}`;
+        conditions.push({name,parts:[{parameter:group.selector,operator,value}]});
+        codeParts.push({name,section:group.section,position:group.position,
+          conditionType:'true',condition:name,source:substitute(group.source,replacements),blockLocals:group.kind==='count'});
+        return name;
+      }
+      if (group.kind==='source') {
+        controller(group,'boolean');
+        if (!group.source.includes('@value@')) throw new Error('Укажите @value@ для подстановки источника значения.');
+        bind(group.valueParameter,'parameter',addBranch('Параметр','==',false,{value:group.valueParameter}));
+        bind(group.input,'input',addBranch('Вход','==',true,{value:group.input}));
+      } else if (group.kind==='count') {
+        controller(group,'number');
+        const lists=[['input',group.inputs],['output',group.outputs],['parameter',group.parameters]];
+        if (lists.some(([,items])=>!Array.isArray(items) || items.some(name=>typeof name!=='string')))
+          throw new Error('Группа видимости: повреждены списки каналов.');
+        const max=Math.max(...lists.map(([,items])=>items.length));
+        if (!max) throw new Error('Выберите хотя бы один вход, выход или параметр.');
+        countLimits.set(group.selector,Math.max(max,countLimits.get(group.selector) || 0));
+        for (let i=0; i<max; i++) {
+          const members=lists.filter(([,items])=>i<items.length).map(([role,items])=>[role,items[i]]);
+          const index=i+1;
+          const condition=addBranch('Канал '+index,'>=',index,{...Object.fromEntries(members),index});
+          for (const [role,name] of members) bind(name,role,condition);
+        }
+      } else throw new Error('Неизвестный вид группы видимости: '+group.kind);
+    }
+    for (const name of controlled) if (targets.has(name))
+      throw new Error('Параметр управления должен быть виден всегда: '+name);
+    for (const [name,max] of countLimits) {
+      const info=get(name,'parameter');
+      const input=parameterEditorOptions(info).species==='input';
+      const values=input?[info.minimumValue ?? 0,info.maximumValue ?? max]:info.choices?.map(choice=>choice.value) ?? [];
+      for (const value of values) {
+        const count=BigInt(validateParameterDefault(name,{type:info.type,default:value}));
+        if (count<0n || count>BigInt(max)) throw new Error(`Параметр «${name}»: допустимое число каналов от 0 до ${max}.`);
+      }
+      if (input) update(name,{...info,minimumValue:values[0],maximumValue:values[1]});
+    }
+    return {...options,conditions,codeParts,state:{...options.state,variables,defines}};
+  }
+  function guaranteesVisibility(guard,mode,required,requiredMode) {
+    if (guard===required && mode===requiredMode) return true;
+    if (guard?.tokens.length!==1 || required.tokens.length!==1) return false;
+    const [a]=guard.tokens, [b]=required.tokens;
+    if (!a.parameter || a.parameter!==b.parameter || a.literalType!==b.literalType) return false;
+    const positive=(mode==='true')!==a.not;
+    const requiredPositive=(requiredMode==='true')!==b.not;
+    if (a.operator===b.operator && a.scalar===b.scalar) return positive===requiredPositive;
+    if (!positive || !requiredPositive || a.literalType!=='int' || b.operator!=='>=' ||
+        !['==','>=','>'].includes(a.operator)) return false;
+    const lowest=BigInt(a.scalar)+(a.operator==='>'?1n:0n);
+    return lowest>=BigInt(b.scalar);
+  }
+  // FIX30: check declared numeric ranges before serializing editable FLProg fields.
+  // ESP32 Arduino: integer/long/unsigned long are 32-bit, uint8_t/16_t/32_t are fixed width.
+  const INTEGRAL_RANGES = Object.freeze({
+    'byte': [0n, 255n], 'uint8_t': [0n, 255n],
+    'int16_t': [-32768n, 32767n], 'uint16_t': [0n, 65535n],
+    'int': [-2147483648n, 2147483647n],
+    'long': [-2147483648n, 2147483647n],
+    'int32_t': [-2147483648n, 2147483647n],
+    'unsigned long': [0n, 4294967295n], 'uint32_t': [0n, 4294967295n]
+  });
+  function validateParameterDefault(name, info) {
+    const type = String(info.type || '');
+    const raw = String(info.default == null ? (type === 'String' ? '' : '0') : info.default).trim();
+    if (type === 'bool' || type === 'boolean') {
+      if (!/^(?:true|false|0|1)$/i.test(raw))
+        throw new Error('Параметр ' + name + ': bool допускает только true, false, 0 или 1 (получено: ' + raw + ').');
+      return /^(?:true|1)$/i.test(raw) ? 'true' : 'false';
+    }
+    if (type === 'float' || type === 'double') {
+      const value = raw.replace(/[fF]$/, '');
+      if (!value || !Number.isFinite(Number(value)) || !/^[+-]?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)$/.test(value))
+        throw new Error('Параметр ' + name + ': ожидается конечное числовое значение, получено ' + raw + '.');
+      return value;
+    }
+    if (type === 'String') return raw.replace(/^['"]|['"]$/g, '');
+    if (type === 'char') {
+      // A character literal ('A', '\n', '\x41', '\101') is the natural default of a char parameter;
+      // FLProg stores numbers, so convert it. Multi-character literals stay rejected.
+      const literal = /^'(?:\\(?:([abfnrtv\\'"?])|x([0-9a-fA-F]{1,2})|([0-7]{1,3}))|([^\\'\r\n]))'$/.exec(raw);
+      if (literal) {
+        const simple = { a: 7, b: 8, f: 12, n: 10, r: 13, t: 9, v: 11, '\\': 92, "'": 39, '"': 34, '?': 63 };
+        if (literal[1]) return String(simple[literal[1]]);
+        if (literal[2]) return String(parseInt(literal[2], 16));
+        if (literal[3]) return String(parseInt(literal[3], 8));
+        if (literal[4].charCodeAt(0) > 127) throw new Error('Параметр ' + name + ': символ ' + raw + ' вне ASCII; укажите числовой код.');
+        return String(literal[4].charCodeAt(0));
+      }
+      return normalizeCppIntegerDefault(raw, name); // signedness of char is target-dependent
+    }
+    const value = normalizeCppIntegerDefault(raw, name);
+    const range = INTEGRAL_RANGES[type];
+    if (range && (BigInt(value) < range[0] || BigInt(value) > range[1]))
+      throw new Error('Параметр ' + name + ' (' + type + '): значение ' + raw + ' вне диапазона ' + range[0] + '..' + range[1] + '.');
+    return value;
+  }
+  function child(node, name) {
+    return Array.from(node.children).find(n => n.getAttribute(nameAttr) === name) || null;
+  }
+  function required(node, name) {
+    const x = child(node, name);
+    if (!x) throw new Error('Нет секции FLProg: ' + name);
+    return x;
+  }
+  function children(node, type) {
+    return Array.from(node.children).filter(n => n.getAttribute('sixx.type') === type);
+  }
+  function textOf(node, name, value) {
+    const n = required(node, name); n.textContent = String(value); return n;
+  }
+  function safeIdentifier(name) {
+    return /^[A-Za-z_][A-Za-z_0-9]*$/.test(name);
+  }
+  // A-11: transliterate Cyrillic so a block named «Мой датчик» is not exported as «__________.ubi».
+  const CYR = {'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ё':'e','ж':'zh','з':'z','и':'i','й':'y','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'u','ф':'f','х':'h','ц':'ts','ч':'ch','ш':'sh','щ':'sch','ъ':'','ы':'y','ь':'','э':'e','ю':'yu','я':'ya'};
+  function translit(text) {
+    return String(text).replace(/[А-Яа-яЁё]/g, ch => {
+      const low = CYR[ch.toLowerCase()] || '';
+      return ch === ch.toLowerCase() ? low : low.charAt(0).toUpperCase() + low.slice(1);
+    });
+  }
+  function sanitizeName(name) {
+    return translit(String(name || 'Custom_Block')).replace(/[^A-Za-z0-9_\-]/g, '_').slice(0,90) || 'Custom_Block';
+  }
+  function ensureXml(doc) {
+    if (!doc || doc.querySelector('parsererror') || !doc.documentElement ||
+      doc.documentElement.getAttribute('sixx.type') !== 'UserCodeMultiBlockBlockLibraryElement') {
+      throw new Error('Образец Code Professional повреждён или недоступен.');
+    }
+  }
+  function inspectCodeLayout(xml, packageScope=false, blockPath) {
+    const doc=new DOMParser().parseFromString(xml,'application/xml');
+    ensureXml(doc);
+    const ids=new Map(Array.from(doc.querySelectorAll('[sixx\\.id]'),node=>[node.getAttribute(idAttr),node]));
+    const resolve=node=>ids.get(node?.getAttribute(refAttr))||node;
+    const value=(node,name)=>resolve(required(node,name));
+    const main=required(doc.documentElement,'mainBlock');
+    let owner=main;
+    if (!packageScope) {
+      owner=required(main,'blockInstancesLibrary');
+      if (blockPath) {
+        for (const index of blockPath) {
+          owner=resolve(required(owner,'items').children[index]);
+          if (!owner) break;
+        }
+      } else {
+        owner=children(required(owner,'items'),'UserCodeMultiBlockBlockInstance')[0];
+      }
+      if (owner?.getAttribute('sixx.type')!=='UserCodeMultiBlockBlockInstance')
+        throw new Error('В UBI не найден выбранный блок.');
+    }
+    const scopes=packageScope?[['common','codeData']]:[['common','commonCodeData'],['instance','codeData']];
+    return Object.fromEntries(scopes.map(([scope,field])=>{
+      const data=required(owner,field);
+      return [scope,Object.fromEntries(CODE_PART_SECTIONS.map(section=>{
+        const region=required(data,section+'Section');
+        const parts=codePartPositions(scope,section).flatMap(position=>{
+          const holder=child(region,section==='function'?'codePart':position==='insert'?'inseptPart':position+'Part');
+          return holder?Array.from(required(holder,'items').children,resolve):[];
+        });
+        return [section,parts.map(part=>{
+          const text=Array.from(value(part,'codeText').children,item=>{
+            const content=value(item,'value');
+            if (value(item,'type').textContent==='plainText') return content.textContent;
+            const type=content.getAttribute('sixx.type');
+            if (type==='UserCodeMultiBlockUseInCodeUUIDTag') return '<UUID экземпляра>';
+            if (type==='UserCodeMultiBlockUseInCodeMultiBlockUUIDTag') return '<UUID мультиблока>';
+            return '<'+value(value(content,'object'),'name').textContent+'>';
+          }).join('');
+          const condition=resolve(child(part,'condition'));
+          return {name:value(part,'codeName').textContent,position:value(part,'position').textContent,
+            conditionType:value(part,'conditionType').textContent,condition:condition&&value(condition,'name').textContent,text};
+        })];
+      }))];
+    }));
+  }
+  function createBuilder(template) {
+    const doc = new DOMParser().parseFromString(template, 'application/xml');
+    ensureXml(doc);
+    let next = Math.max(0, ...Array.from(doc.querySelectorAll('[sixx\\.id]')).map(n => Number(n.getAttribute(idAttr)) || 0)) + 1;
+    let nextLogicalId = 1 + Math.max(0, ...Array.from(doc.getElementsByTagName(XML_TYPE))
+      .filter(n => n.getAttribute(nameAttr)==='id' && n.getAttribute('sixx.type')==='SmallInteger')
+      .map(n => Number(n.textContent) || 0));
+    const refId = () => String(next++);
+    function object(name, type, env, value, identified) {
+      const el = doc.createElement(XML_TYPE);
+      if (identified !== false) el.setAttribute(idAttr, refId());
+      if (name !== null && name !== undefined) el.setAttribute(nameAttr, name);
+      if (type) el.setAttribute('sixx.type', type);
+      if (env) el.setAttribute('sixx.env', env);
+      if (value !== undefined && value !== null) el.textContent = String(value);
+      return el;
+    }
+    function add(parent, name, type, env, value, identified) {
+      const n=object(name,type,env,value,identified); if (parent) parent.appendChild(n);return n;
+    }
+    function core(parent,name,type,value,identified) {
+      return add(parent,name,type,'Core',value,identified);
+    }
+    function ard(parent,name,type,identified) {
+      return add(parent,name,type,'Arduino',undefined,identified);
+    }
+    function bool(parent,name,val) {
+      return core(parent,name,val?'True':'False',undefined,false);
+    }
+    function linked(parent,name,target) {
+      const n=object(name,null,null,null,false);
+      n.setAttribute(refAttr, target.getAttribute(idAttr));parent.appendChild(n);return n;
+    }
+    function logicalId(parent) {
+      // Temporary values are unique within this template. Export assigns fresh logical IDs.
+      core(parent,'id','SmallInteger',nextLogicalId++);
+    }
+    const knownDataTypes = new Map();
+    function dataType(parent,t,field='type') {
+      const ty=TYPE[t];
+      if (!ty) throw new Error('Тип ' + t + ' пока не поддерживается в Code Professional');
+      // SIXX stores a datatype class once and shares it by reference, as in real FLProg exports.
+      if (knownDataTypes.has(ty)) return linked(parent,field,knownDataTypes.get(ty));
+      const el=ard(parent,field,ty+' class');
+      const coll=core(el,'instanceCollection','OrderedCollection');
+      ard(coll,null,ty);
+      knownDataTypes.set(ty,el);
+      return el;
+    }
+    function plain(text) {
+      const n=ard(null,null,'UserCodeMultiBlockEditorCodeObject');
+      core(n,'value','String',text);
+      core(n,'type','Symbol','plainText');
+      bool(n,'isComment',false);
+      core(n,'keys','OrderedCollection');
+      bool(n,'isTextConstant',false);
+      return n;
+    }
+    const embeddedCodeObjects = new Set();
+    const emittedDataTypes = new Set();
+    const firstTagForContact = new Map();
+    const comparatorClasses=new Map();
+    const logicalOperatorSymbols=new Map();
+    const movable=new Set();
+    const sharedSymbolOwners=new Map();
+    function createScope(owner,parent=null) {
+      const mainScope=owner.getAttribute('sixx.type')==='UserCodeMultiBlock';
+      const userIO = new Map(), userParams = new Map(parent?.userParams), userVars = new Set(), userFunctions = new Set();
+      const userMacros=new Map(), userTypes=new Set();
+      const parameterInfo = new Map(parent?.parameterInfo);
+      const contactConditions = new Map();
+      const commonSymbols = new Set(parent?.commonSymbols);
+      const commonTypes=new Set(parent?.commonTypes);
+      let conditions = new Map();
+      function checkInheritedName(name) {
+        if (parent?.userParams.has(name) || parent?.commonSymbols.has(name))
+          throw new Error('Code Professional: имя уже объявлено в общей области мультиблока: '+name);
+      }
+      function addCommonSymbol(name) {
+        checkInheritedName(name);
+        if (!safeIdentifier(name) || userVars.has(name) || userFunctions.has(name) ||
+            userIO.has(name) || userParams.has(name)) {
+          throw new Error('Code Professional: недопустимое или занятое имя общего кода: '+name);
+        }
+        if (sharedSymbolOwners.has(name) && sharedSymbolOwners.get(name)!==owner)
+          throw new Error('Code Professional: одинаковое имя общего кода у двух блоков: '+name);
+        sharedSymbolOwners.set(name,owner);
+        commonSymbols.add(name);
+      }
+      function inputOutput(instance, name, info) {
+        checkInheritedName(name);
+        if (!safeIdentifier(name)) throw new Error('Неверное имя контакта C++: ' + name);
+        const inputs = info.role === 'input';
+        const {conditionType='none',condition}=info;
+        if (!validConditionBinding(conditionType,condition))
+          throw atSetting(new Error('Контакт '+name+': недопустимое условие или режим видимости.'),
+            'FLPROG-CONTACT-VISIBILITY', { kind:'contact', name }, 'Выберите доступное условие видимости или режим «Всегда».');
+        const lib=required(instance,inputs?'inputsLibrary':'outputsLibrary');
+        const items=required(lib,'items');
+        const io=ard(items,null,'UserCodeMultiBlockInputOutput');
+        logicalId(io);
+        bool(io,'isInput',inputs);
+        core(io,'name','String',name);
+        dataType(io,info.type);
+        bool(io,'hasVariable',true);
+        if (!inputs) {
+          const code=core(io,'code','OrderedCollection');
+          code.appendChild(plain(''));
+        }
+        core(io,'useInCodeTags','OrderedCollection');
+        core(io,'conditionType','Symbol',conditionType);
+        core(io,'label','String',info.alias || name);
+        bool(io,'conditionIsAvalible',true);
+        userIO.set(name,io);
+        if (conditionType!=='none') contactConditions.set(io,{name,condition});
+      }
+      const parameterFolders = new Map();
+      function parameterItems(library,path) {
+        let items=required(library,'items');
+        for (const name of path) {
+          let folders=parameterFolders.get(items);
+          if (!folders) parameterFolders.set(items,folders=new Map());
+          if (!folders.has(name)) {
+            const folder=ard(items,null,'UserCodeMultiBlockLibraryesFolder');
+            logicalId(folder);
+            core(folder,'name','String',name);
+            const contents=core(folder,'items','OrderedCollection');
+            linked(folder,'library',library);
+            folders.set(name,contents);
+          }
+          items=folders.get(name);
+        }
+        return items;
+      }
+      function parameterDescription(p,description,format) {
+        const text=String(description || '').replace(/\r\n?/g,'\n');
+        if (!text && format!=='text') {
+          core(p,'description','String','');
+          return;
+        }
+        // FLProg's parameter editor stores descriptions as Text with character runs.
+        const desc=core(p,'description','Text');
+        core(desc,'string','String',text);
+        const runs=core(desc,'runs','RunArray');
+        const lengths=core(runs,'runs','Array');
+        const values=core(runs,'values','Array');
+        if (text) {
+          core(lengths,null,'SmallInteger',text.length);
+          core(values,null,'UndefinedObject',undefined,false);
+        }
+      }
+      function parameterChoices(species,name,info,value,valueType) {
+        const boolean=valueType==='Boolean';
+        const defaults=BOOLEAN_CHOICES;
+        let values=defaults;
+        if (info.choices != null) {
+          if (!Array.isArray(info.choices) || info.choices.length<2)
+            throw new Error('Параметр '+name+': требуется минимум два варианта выбора.');
+          if (info.species==='radio' && info.choices.length>10)
+            throw new Error('Параметр '+name+': переключатель поддерживает не более десяти вариантов.');
+          const normalized=new Set();
+          values=Array.from(info.choices,choice=>{
+            if (!choice || choice.value==null || !String(choice.label||'').trim())
+              throw new Error('Параметр '+name+': пустая подпись или отсутствует значение варианта.');
+            const optionValue=info.species && valueType==='String' ? String(choice.value) :
+              validateParameterDefault(name,{...info,default:choice.value});
+            if (normalized.has(optionValue))
+              throw new Error('Параметр '+name+': дублируется значение '+optionValue);
+            normalized.add(optionValue);
+            return {value:optionValue,label:String(choice.label)};
+          });
+          if (!normalized.has(value))
+            throw new Error('Параметр '+name+': значение по умолчанию '+value+' отсутствует в choices.');
+        }
+        const choices=core(species,'choices','OrderedCollection');
+        const booleans=core(species,'booleanChoices','OrderedCollection');
+        function addChoices(items,options,type,selected) {
+          for (const option of options) {
+            const choice=ard(items,null,'UserCodeMultiBlockComboBoxParametrSpeciesChoice');
+            logicalId(choice);
+            bool(choice,'isDefault',option.value===selected);
+            core(choice,'text','String',option.label);
+            if (type==='Boolean') bool(choice,'value',option.value==='true');
+            else core(choice,'value',type,option.value);
+          }
+        }
+        if (info.species && boolean) {
+          addChoices(booleans,values,'Boolean',value);
+        } else {
+          // Preserve the layout of existing exports that omit the species.
+          addChoices(choices,values,valueType,value);
+          const legacyBoolean=boolean && info.choices==null;
+          addChoices(booleans,legacyBoolean?defaults:defaults.map(option=>({...option,label:''})),
+            'Boolean',legacyBoolean?value:null);
+        }
+      }
+      function parameterLimits(species,name,info,value,valueType) {
+        const limits={};
+        for (const field of ['maximumValue','minimumValue']) {
+          if (info[field]==null) continue;
+          const bound=valueType==='Float'?normalizeCppIntegerDefault(String(info[field]),name):
+            validateParameterDefault(name,{...info,default:info[field]});
+          if (!Number.isSafeInteger(Number(bound)))
+            throw new Error('Параметр '+name+': недопустимая целая граница.');
+          limits[field]=bound;
+        }
+        const numeric=valueType==='Float'?Number:BigInt;
+        const actual=numeric(value);
+        if ((limits.maximumValue!==undefined && actual>numeric(limits.maximumValue)) ||
+            (limits.minimumValue!==undefined && actual<numeric(limits.minimumValue)))
+          throw new Error('Параметр '+name+': значение по умолчанию вне заданных границ.');
+        for (const [field,bound] of Object.entries(limits)) core(species,field,'SmallInteger',bound);
+      }
+      function parameter(instance,name,info) {
+        if (!safeIdentifier(name)) throw new Error('Неверное имя параметра C++: '+name);
+        checkInheritedName(name);
+        const {scope=mainScope?'common':'instance',folder=[],descriptionFormat='string',isInsertWithoutBrackets=false,
+          conditionType='none',condition}=info;
+        const type=TYPE[info.type];
+        const boolean=type==='BooleanDataType';
+        const valueType=boolean?'Boolean':type==='StringDataType'?'String':type==='FloatDataType'?'Float':'SmallInteger';
+        const {forms,species:speciesName}=parameterEditorOptions(info);
+        const form=Object.hasOwn(forms,speciesName)?forms[speciesName]:null;
+        const hasLimits=info.maximumValue!=null || info.minimumValue!=null;
+        if (!['common','instance'].includes(scope) || (mainScope && scope!=='common') || !Array.isArray(folder) ||
+            folder.some(name=>typeof name!=='string' || !name.trim()) || (scope==='common' && folder.length) ||
+            !['string','text'].includes(descriptionFormat) || !validConditionBinding(conditionType,condition) ||
+            typeof isInsertWithoutBrackets!=='boolean' || (isInsertWithoutBrackets && valueType!=='String') ||
+            !form || (!form.choices && info.choices!=null) || (hasLimits && !form.limits) ||
+            (info.checkboxText!==undefined && (speciesName!=='checkbox' || typeof info.checkboxText!=='string'))) {
+          throw atSetting(new Error('Параметр '+name+': несовместимые свойства или неподтверждённая разновидность.'),
+            'FLPROG-PARAMETER-PROPERTIES', { kind:'parameter', name }, 'Сверьте тип, форму, границы и привязку видимости параметра.');
+        }
+        const common=scope==='common';
+        const library=required(instance,common?'commonParametrsLibrary':'instanceParametrsLibrary');
+        const p=ard(parameterItems(library,folder),null,'UserCodeMultiBlockStandartParametr');
+        logicalId(p);
+        core(p,'name','String',info.alias || name);
+        parameterDescription(p,info.description,descriptionFormat);
+        core(p,'conditionType','Symbol',conditionType);
+        if (conditionType!=='none') bool(p,'conditionIsAvalible',true);
+        dataType(p,info.type);
+        const value=validateParameterDefault(name,info);
+        const species=ard(p,'parametrSpecies',PARAMETER_SPECIES.get(speciesName));
+        logicalId(species);
+        if (speciesName==='input') {
+          core(species,'defaultValue',valueType,value);
+          if (hasLimits) parameterLimits(species,name,info,value,valueType);
+        } else if (speciesName==='checkbox') {
+          bool(species,'isEnabledByDefault',value==='true');
+          core(species,'text','String',info.checkboxText ?? info.alias ?? name);
+        } else {
+          if (!boolean && info.choices==null) throw new Error('Параметр '+name+': требуется список вариантов.');
+          parameterChoices(species,name,info,value,valueType);
+        }
+        bool(p,'isInsertWithoutBrackets',isInsertWithoutBrackets);
+        if (!mainScope) {
+          const viewItems=required(required(instance,'userDataParametrsView'),'items');
+          const view=ard(viewItems,null,'UserCodeMultiBlockEditorUserDataViewTreeElement');
+          logicalId(view);linked(view,'object',p);
+          core(view,'altName','String','');
+        }
+        userParams.set(name,p);
+        parameterInfo.set(name,{type:info.type,common,conditionType,condition,owner});
+        movable.add(p);
+      }
+      function ensureTypeIsDefinedBeforeUse(target) {
+        const node=child(target,'type');
+        if (!node) return;
+        const declaredId=node.getAttribute(idAttr);
+        if (declaredId) {emittedDataTypes.add(declaredId);return;}
+        const typeRef=node.getAttribute(refAttr);
+        if (!typeRef || emittedDataTypes.has(typeRef)) return;
+        const original=Array.from(knownDataTypes.values()).find(t=>t.getAttribute(idAttr)===typeRef);
+        if (!original || !original.parentNode) throw new Error('Не найдено описание типа контакта или параметра.');
+        const oldParent=original.parentNode;
+        const ref=object(original.getAttribute(nameAttr),null,null,null,false);
+        ref.setAttribute(refAttr,typeRef);
+        oldParent.replaceChild(ref,original);
+        original.setAttribute(nameAttr,'type');
+        target.replaceChild(original,node);
+        emittedDataTypes.add(typeRef);
+      }
+      function connectCodeTagToObject(tag, target) {
+        const oid=target.getAttribute(idAttr);
+        if (!oid) throw new Error('Контакт или параметр без SIXX ID.');
+        if (embeddedCodeObjects.has(oid)) {
+          linked(tag,'object',target);
+          return;
+        }
+        // A compiled Code Professional tag must OWN its first object definition.
+        // Otherwise FLProg can deserialize its object as nil, then crash at #isInput.
+        // Replace the definition in the instance library with an idref, exactly like
+        // real SHT3x/NTC UBI examples. Subsequent tags share the existing definition.
+        const holder=target.parentNode;
+        if (!holder) throw new Error('Контакт или параметр не прикреплён к библиотеке блока.');
+        ensureTypeIsDefinedBeforeUse(target);
+        const ref=object(null,null,null,null,false);
+        ref.setAttribute(refAttr,oid);
+        holder.replaceChild(ref,target);
+        target.setAttribute(nameAttr,'object');
+        tag.appendChild(target);
+        embeddedCodeObjects.add(oid);
+      }
+      function newTag(o,io) {
+        const contactId=o.getAttribute(idAttr);
+        const previous=io && firstTagForContact.get(contactId);
+        const edit=ard(null,null,'UserCodeMultiBlockEditorCodeObject');
+        if (previous) {
+          // Reusing the same canonical tag keeps the code graph valid without
+          // forward sixx.idref entries inside the first embedded contact.
+          linked(edit,'value',previous);
+        } else {
+          const tag=ard(null,'value',io?'UserCodeMultiBlockUseInCodeInputOutputTag':'UserCodeMultiBlockUseInCodeStandartParametrTag');
+          logicalId(tag);
+          connectCodeTagToObject(tag,o);
+          if (io) {
+            firstTagForContact.set(contactId,tag);
+            linked(required(o,'useInCodeTags'),null,tag);
+          }
+          edit.appendChild(tag);
+        }
+        core(edit,'type','Symbol','codeTag');
+        bool(edit,'isComment',false);
+        bool(edit,'isTextConstant',false);
+        return edit;
+      }
+      function uuidTag(instance) {
+        const type=instance?'UserCodeMultiBlockUseInCodeUUIDTag':'UserCodeMultiBlockUseInCodeMultiBlockUUIDTag';
+        const tag=ard(null,'value',type);
+        logicalId(tag);
+        if (instance) linked(tag,'object',instance);
+        const edit=ard(null,null,'UserCodeMultiBlockEditorCodeObject');
+        edit.appendChild(tag);core(edit,'type','Symbol','codeTag');
+        bool(edit,'isComment',false);bool(edit,'isTextConstant',false);
+        return edit;
+      }
+      function watchedNames() {
+        return new Set([...userIO.keys(),...userParams.keys(),...userVars,...userFunctions,...userTypes,...commonSymbols]);
+      }
+      function analyzeLocals(source,protectedNames,region) {
+        return cppLocalBindings(source,watchedNames(),protectedNames,region);
+      }
+      function partsFromCode(text,items,instance,common,
+                             {protectedNames,region,isolateLocals=false,macro,checkVisibility,blockLocals}={}) {
+        const source=String(text || '');
+        const symbols=watchedNames();
+        const locals=region?analyzeLocals(source,protectedNames,region):null;
+        const isValueName=locals?.isValueName || (name=>symbols.has(name));
+        const tokens=cppTokens(source);
+        const localBlock=blockLocals && region==='body' && tokens.some(({text,pos})=>locals.binding(text,pos)?.at===pos);
+        if (localBlock) items.appendChild(plain('{\n'));
+        const directives=userMacros.size && source.includes('#')?cppDirectives(source):[];
+        let directiveIndex=0;
+        let cursor=0;
+        for (let i=0;i<tokens.length;i++) {
+          const {text:key,pos}=tokens[i];
+          const managedMacro=userMacros.get(key);
+          const ownMacro=macro?.name===key && tokens[i-1]?.text==='define';
+          if (macro && !ownMacro && macro.parameters?.has(key)) continue;
+          if (managedMacro) {
+            while (directives[directiveIndex]?.end<=pos) directiveIndex++;
+            const hit=directives[directiveIndex];
+            const directive=hit?.position<=pos?hit:undefined;
+            if (directive?.kind!=='include' && (ownMacro || cppMacroReference(managedMacro,tokens,i,directive?.kind))) {
+              if (common) throw new Error('Code Professional: общий код использует макрос экземпляра '+key);
+              items.appendChild(plain(source.slice(cursor,pos)+key+'_'));
+              items.appendChild(uuidTag(instance));
+              cursor=pos+key.length;
+              continue;
+            }
+          }
+          if (macro) {
+            if (!ownMacro && symbols.has(key) && cppNameAccess(tokens,i,isValueName)!=='member') checkVisibility?.(key);
+            continue;
+          }
+          if (!symbols.has(key) && !isolateLocals) continue;
+          const access=cppNameAccess(tokens,i,isValueName,userTypes.has(key)||commonTypes.has(key));
+          if (access==='member') continue;
+          const binding=access==='plain' && (locals?.binding(key,pos) ||
+            (protectedNames?.has(key) && {rename:false}));
+          if (binding && (!isolateLocals || !binding.rename || key.startsWith('__ino2ubi_string_'))) continue;
+          if (!binding && !symbols.has(key)) continue;
+          if (!binding && locals?.isCapture(pos)) {
+            const line=source.slice(0,pos).split('\n').length;
+            throw new Error('Code Professional: строка фрагмента '+line+', «'+key+'»: прямой захват глобального имени в лямбде.');
+          }
+          const instanceSymbol=!binding && (userFunctions.has(key) || userVars.has(key) || userTypes.has(key));
+          const contact=!binding && userIO.has(key);
+          const parameter=!binding && userParams.has(key);
+          if (common && (instanceSymbol || contact || (parameter && !parameterInfo.get(key).common))) {
+            throw new Error('Code Professional: общий код ссылается на имя экземпляра: '+key);
+          }
+          if (contact || parameter) checkVisibility?.(key);
+          // FLProg tags expand to expressions, so leading :: is not part of the replacement.
+          const start=access==='global' && (contact || parameter)?tokens[i-1].pos:pos;
+          items.appendChild(plain(source.slice(cursor,start)));
+          if (!binding && commonSymbols.has(key)) {
+            items.appendChild(plain(key));
+            items.appendChild(uuidTag());
+          } else if (binding || instanceSymbol) {
+            items.appendChild(plain(key+'_'));
+            items.appendChild(uuidTag(instance));
+          } else items.appendChild(newTag(userIO.get(key)||userParams.get(key),contact));
+          cursor=pos+key.length;
+        }
+        items.appendChild(plain(source.slice(cursor)+(localBlock?'}\n':'')));
+      }
+      const pendingParts = new Map();
+      function validateForeignNames(names, message) {
+        if (!names.size) return;
+        for (const [part, {source,verbatim,chunks,diagnosticTarget}] of pendingParts) {
+          if (verbatim) continue;
+          const section=required(part,'section').textContent;
+          const region=section==='setup'||section==='loop'?'body':'functions';
+          for (const chunk of chunks || [{text:source,region}]) {
+            const tokens=cppTokens(chunk.text);
+            if (!tokens.some(token=>names.has(token.text))) continue;
+            const locals=cppLocalBindings(chunk.text,names,chunk.protectedNames,chunk.region);
+            const includes=chunk.text.includes('#')?cppDirectives(chunk.text).filter(d=>d.kind==='include'):[];
+            for (const [index,{text,pos}] of tokens.entries()) {
+              if (!names.has(text) || (chunk.macro?.parameters?.has(text) && !(chunk.macro.name===text && tokens[index-1]?.text==='define')) ||
+                  includes.some(d=>d.position<=pos && pos<d.end)) continue;
+              const access=cppNameAccess(tokens,index,locals.isValueName);
+              if (access!=='member' && (access!=='plain' || !locals.binding(text,pos))) {
+                const error = new Error(message+text);
+                if (diagnosticTarget && !chunks) throw atSetting(error, 'FLPROG-CODE-SCOPE',
+                  { ...diagnosticTarget, source, offset:pos }, 'Используйте имя из текущей области или объявите его в общей области пакета.');
+                throw error;
+              }
+            }
+          }
+        }
+      }
+      function codePart(instance, sectionName, position, codeName, source,
+                        {common=false, isolateLocals=false, verbatim=false, conditionType='none', condition, chunks, blockLocals, diagnosticTarget}={}) {
+        if (!String(source || '').trim()) return;
+        // FIX29: FLProg concatenates code fragments from adjacent instances
+        // verbatim. A terminal newline prevents `}NextStatement` and, more
+        // importantly, prevents a trailing // comment from swallowing the
+        // first statement of the next instance. No C++ expression is rewritten.
+        source=String(source).replace(/\s+$/, '')+'\n';
+        const partData=required(instance,common&&!mainScope?'commonCodeData':'codeData');
+        const section=required(partData,sectionName+'Section');
+        const holderName=sectionName==='function'?'codePart':position==='insert'?'inseptPart':position+'Part';
+        const holder=required(section,holderName);
+        const items=required(holder,'items');
+        const part=ard(items,null,'UserCodeMultiBlockCodePartsInstance');
+        logicalId(part);
+        core(part,'codeText','OrderedCollection');
+        core(part,'conditionType','Symbol',conditionType);
+        core(part,'codeName','String',codeName);
+        bool(part,'isCommon',common);bool(part,'isMain',mainScope);
+        core(part,'position','Symbol',position);
+        core(part,'section','Symbol',sectionName);
+        if (conditionType!=='none') bool(part,'conditionIsAvalible',true);
+        bool(part,'isNotViewInclude',false);
+        pendingParts.set(part,{source,common,isolateLocals,verbatim,conditionType,condition,chunks,blockLocals,diagnosticTarget});
+      }
+      function conditionSpecs(definitions) {
+        const specs=new Map(parent?.conditions);
+        for (const definition of definitions) {
+          const {name,scope=mainScope?'common':'instance',parts}=definition || {};
+          if (typeof name!=='string' || !name.trim() || specs.has(name) ||
+              !['common','instance'].includes(scope) || (mainScope && scope!=='common') ||
+              !Array.isArray(parts) || parts.length%2!==1) {
+            throw atSetting(new Error('Code Professional: неверное или повторное определение условия: '+name),
+              'FLPROG-CONDITION', { kind:'condition', name }, 'Проверьте имя, область и выражение условия.');
+          }
+          const common=scope==='common';
+          const dependencies=new Set();
+          function parseComparison(item) {
+            const {parameter,operator='==',value,not=false}=item || {};
+            const info=parameterInfo.get(parameter);
+            if (!info || (common && !info.common))
+              throw new Error('Code Professional: условию недоступен параметр: '+parameter);
+            const options=conditionOperandOptions(info.type);
+            if (!options?.operators.includes(operator) ||
+                typeof not!=='boolean' || value==null || !['string','number','boolean','bigint'].includes(typeof value)) {
+              throw new Error('Code Professional: неподдерживаемое сравнение в условии: '+name);
+            }
+            if (options.kind==='string' && typeof value!=='string')
+              throw new Error('Code Professional: условию требуется строковое значение: '+name);
+            if (options.kind==='char' && (typeof value!=='string' || !/^[\x20-\x7e]$/.test(value)))
+              throw new Error('Code Professional: условию требуется один печатный символ ASCII: '+name);
+            const text=['string','char'].includes(options.kind);
+            const scalar=text?value:validateParameterDefault(parameter,{type:info.type,default:value});
+            dependencies.add(parameter);
+            return {parameter,operator,scalar,not,literalType:options.kind==='number'?'int':info.type,text};
+          }
+          function parseParts(items,insideGroup=false) {
+            return Array.from(items,(item,index)=>{
+              if (index%2) {
+                if (!CONDITION_LINKS.includes(item))
+                  throw new Error('Code Professional: неподтверждённый логический оператор: '+item);
+                return item;
+              }
+              if (!item || !Object.prototype.hasOwnProperty.call(item,'parts')) return parseComparison(item);
+              const {parts,not=false}=item;
+              if (insideGroup || !Array.isArray(parts) || parts.length<3 || parts.length%2!==1 ||
+                  typeof not!=='boolean' || Object.prototype.hasOwnProperty.call(item,'parameter'))
+                throw new Error('Code Professional: неверная группа подусловий: '+name);
+              return {tokens:parseParts(parts,true),not};
+            });
+          }
+          let tokens;
+          try { tokens=parseParts(parts); }
+          catch (error) { throw atSetting(error, 'FLPROG-CONDITION', { kind:'condition', name },
+            'Выберите доступный параметр, оператор и значение соответствующего типа.'); }
+          specs.set(name,{name,common,tokens,dependencies,node:null,owner});
+        }
+        return specs;
+      }
+      function renderCode(instance,definitions,checkGroupVisibility) {
+        const warnings=new Set();
+        const specs=conditionSpecs(definitions);
+        conditions=specs;
+        function resolveCondition(name,common,error) {
+          const spec=specs.get(name);
+          if (!spec || (common && !spec.common)) throw new Error(error);
+          return spec;
+        }
+        const visibility=new Map();
+        for (const [name,info] of parameterInfo) {
+          if (info.owner!==owner || info.conditionType==='none') continue;
+          let spec;
+          try { spec=resolveCondition(info.condition,info.common,'Code Professional: параметру недоступно условие видимости: '+name); }
+          catch (error) { throw atSetting(error, 'FLPROG-PARAMETER-VISIBILITY', { kind:'parameterVisibility', name },
+            'Выберите условие из области видимости параметра или режим «Всегда».'); }
+          visibility.set(name,spec);
+        }
+        const active=new Set();
+        const checked=new Set();
+        function checkVisibility(name) {
+          if (!visibility.has(name) || checked.has(name)) return;
+          if (active.has(name)) throw new Error('Code Professional: цикл видимости параметра: '+name);
+          active.add(name);
+          for (const dependency of visibility.get(name).dependencies) checkVisibility(dependency);
+          active.delete(name);
+          checked.add(name);
+        }
+        for (const name of visibility.keys()) checkVisibility(name);
+        const contactVisibility=new Map();
+        for (const [io,{name,condition}] of contactConditions) {
+          let spec;
+          try { spec=resolveCondition(condition,false,'Code Professional: контакту недоступно условие видимости: '+name); }
+          catch (error) { throw atSetting(error, 'FLPROG-CONTACT-VISIBILITY', { kind:'contact', name },
+            'Выберите условие, доступное в этом блоке, или режим «Всегда».'); }
+          contactVisibility.set(name,{io,spec});
+        }
+        function writeOperator(parts,value) {
+          const operator=ard(parts,null,'UserCodeMultiBlockConditionOperator');
+          logicalId(operator);
+          if (value) {
+            const symbol=logicalOperatorSymbols.get(value);
+            if (symbol) linked(operator,'operator',symbol);
+            else logicalOperatorSymbols.set(value,core(operator,'operator','Symbol',value));
+          }
+        }
+        function writeSubCondition(parts,token) {
+          const sub=ard(parts,null,'UserCodeMultiBlockSubCondition');
+          logicalId(sub);
+          if (TYPE[token.literalType]==='BooleanDataType') bool(sub,'value',token.scalar==='true');
+          else core(sub,'value',token.text?'String':'SmallInteger',token.scalar);
+          bool(sub,'isNot',token.not);
+          const operand=ard(sub,'operand','UserCodeMultiBlockUseInCodeStandartParametrTag');
+          logicalId(operand);
+          const param=userParams.get(token.parameter);
+          if (param.compareDocumentPosition(operand) & Node.DOCUMENT_POSITION_FOLLOWING)
+            linked(operand,'object',param);
+          else connectCodeTagToObject(operand,param);
+          const comparator=comparatorClasses.get(token.operator);
+          if (comparator) linked(sub,'operator',comparator);
+          else comparatorClasses.set(token.operator,ard(sub,'operator',CONDITION_OPERATORS.get(token.operator)));
+          dataType(sub,token.literalType,'valueType');
+          bool(sub,'tagIsAvalible',true);
+        }
+        function writeParts(parent,tokens) {
+          const parts=core(parent,'conditionParts','OrderedCollection');
+          writeOperator(parts);
+          for (const token of tokens) {
+            if (typeof token==='string') writeOperator(parts,token);
+            else if (token.tokens) {
+              const group=ard(parts,null,'UserCodeMultiBlockConditionGroup');
+              logicalId(group);
+              core(group,'name','String','');
+              writeParts(group,token.tokens);
+              bool(group,'isNot',token.not);
+            } else writeSubCondition(parts,token);
+          }
+          writeOperator(parts);
+        }
+        function writeCondition(parent,field,spec) {
+          if (spec.node) return linked(parent,field,spec.node);
+          const condition=ard(parent,field,'UserCodeMultiBlockCondition');
+          spec.node=condition;
+          movable.add(condition);
+          logicalId(condition);
+          core(condition,'name','String',spec.name);
+          writeParts(condition,spec.tokens);
+          return condition;
+        }
+        // Build in XML order so the first consumer owns the definition and
+        // later consumers and the editor library use backward SIXX references.
+        for (const part of Array.from(owner.getElementsByTagName(XML_TYPE))) {
+          const fragment=pendingParts.get(part);
+          if (!fragment) continue;
+          const {source,common,isolateLocals,verbatim,conditionType,condition,chunks,blockLocals}=fragment;
+          const code=required(part,'codeText');
+          const codeName=required(part,'codeName');
+          const spec=conditionType==='none'?null:resolveCondition(condition,common,
+            'Code Professional: условие недоступно фрагменту: '+condition);
+          const checkVisibility=(checkGroupVisibility||contactVisibility.size) ? name=>{
+            const contact=contactVisibility.get(name);
+            const parameter=parameterInfo.get(name);
+            const requiredSpec=contact?.spec || (checkGroupVisibility && specs.get(parameter?.condition));
+            if (!requiredSpec) return;
+            const requiredMode=contact?required(contact.io,'conditionType').textContent:parameter.conditionType;
+            if (guaranteesVisibility(spec,conditionType,requiredSpec,requiredMode)) return;
+            const message=`Фрагмент «${codeName.textContent}» может использовать скрытый контакт или параметр «${name}».`;
+            const behavior=contact?(required(contact.io,'isInput').getAttribute('sixx.type')==='True'
+              ? ' FLProg подставляет пустое значение скрытого входа.' : ' FLProg не объявляет переменную скрытого выхода.') : '';
+            if (checkGroupVisibility) throw new Error(message+behavior);
+            warnings.add(message+behavior);
+          } : undefined;
+          if (verbatim) code.appendChild(plain(source));
+          else if (chunks) {
+            for (const chunk of chunks)
+              partsFromCode(chunk.text,code,instance,common,{...chunk,checkVisibility});
+          } else {
+            const section=required(part,'section').textContent;
+            const region=section==='setup'||section==='loop'?'body':'functions';
+            partsFromCode(source,code,instance,common,{region,isolateLocals,checkVisibility,blockLocals});
+          }
+          if (spec) part.insertBefore(writeCondition(part,'condition',spec),codeName);
+        }
+        if (specs.size) {
+          for (const common of [true,false]) {
+            const scoped=[...specs.values()].filter(spec=>spec.common===common && spec.owner===owner);
+            if (!scoped.length) continue;
+            const library=mainScope?'conditionsLibrary':common?'commonConditionsLibrary':'instanceConditionsLibrary';
+            const items=required(required(instance,library),'items');
+            for (const spec of scoped) writeCondition(items,null,spec);
+          }
+          for (const [name,spec] of visibility) {
+            const param=userParams.get(name);
+            param.insertBefore(linked(param,'condition',spec.node),required(param,'conditionIsAvalible'));
+          }
+        }
+        for (const {io,spec} of contactVisibility.values()) {
+          io.insertBefore(linked(io,'condition',spec.node),required(io,'conditionType'));
+        }
+        return [...warnings];
+      }
+      return {parameter,inputOutput,codePart,renderCode,updateDescription,addCommonSymbol,checkInheritedName,validateForeignNames,
+        visibleNames:()=>[...watchedNames(),...userMacros.keys()],
+        get conditions(){return conditions;},userParams,parameterInfo,commonSymbols,analyzeLocals,
+        promoteDeclaration(name,isType) {
+          if (isType) {
+            userTypes.delete(name);
+            commonTypes.add(name);
+          } else userVars.delete(name);
+          addCommonSymbol(name);
+        },
+        addVar(name){checkInheritedName(name);userVars.add(name);},
+        addType(name){checkInheritedName(name);userTypes.add(name);},
+        addMacro(macro){checkInheritedName(macro.name);userMacros.set(macro.name,macro);},
+        addFunction(name){checkInheritedName(name);userFunctions.add(name);}};
+    }
+    function finalizeReferences() {
+      // Visibility and common parameters can refer to objects declared later
+      // in the initial graph. Place each definition at its first XML use.
+      const definitions=[...movable,...knownDataTypes.values(),...comparatorClasses.values(),...logicalOperatorSymbols.values()];
+      const byId=new Map(definitions.map(node=>[node.getAttribute(idAttr),node]));
+      const seen=new Set();
+      function place(node) {
+        const ref=node.getAttribute(refAttr);
+        const target=byId.get(ref);
+        if (target && !seen.has(ref)) {
+          const replacement=linked(target.parentNode,target.getAttribute(nameAttr),target);
+          target.replaceWith(replacement);
+          const name=node.getAttribute(nameAttr);
+          if (name===null) target.removeAttribute(nameAttr);
+          else target.setAttribute(nameAttr,name);
+          node.replaceWith(target);
+          node=target;
+        }
+        const id=node.getAttribute(idAttr);
+        if (id!==null) {
+          if (seen.has(id)) return;
+          seen.add(id);
+        }
+        for (const child of Array.from(node.children)) if (child.parentNode===node) place(child);
+      }
+      place(doc.documentElement);
+    }
+    function updateDescription(instance,description) {
+      const info=required(instance,'info');
+      textOf(info,'string',description);
+      const runs=required(info,'runs');
+      const arr=required(runs,'runs');
+      for (const c of Array.from(arr.children)) arr.removeChild(c);
+      core(arr,null,'SmallInteger',description.length);
+    }
+    function cloneBlock(prototype) {
+      const clone=prototype.cloneNode(true);
+      const nodes=[clone,...clone.getElementsByTagName(XML_TYPE)];
+      const remapped=new Map();
+      for (const node of nodes) {
+        const id=node.getAttribute(idAttr);
+        if (id!==null) {
+          const fresh=refId();
+          node.setAttribute(idAttr,fresh);
+          remapped.set(id,fresh);
+        }
+        if (['id','oldId','nodeId'].includes(node.getAttribute(nameAttr)) &&
+            node.getAttribute('sixx.type')==='SmallInteger') node.textContent=String(nextLogicalId++);
+      }
+      for (const node of nodes) {
+        const mapped=remapped.get(node.getAttribute(refAttr));
+        if (mapped) node.setAttribute(refAttr,mapped);
+      }
+      return clone;
+    }
+    return {doc,core,ard,linked,logicalId,createScope,finalizeReferences,cloneBlock};
+  }
+  function helperDefinitions(state) {
+    return Object.entries(state.functions||{}).filter(([name])=>name!=='setup' && name!=='loop');
+  }
+  // In the absence of a real class implementation, never invent one for an unknown #include.
+  function makeHeader(name,functions) {
+    const guard=('INO2UBI_'+sanitizeName(name).replace(/-/g,'_')+'_HPP').toUpperCase();
+    const signatures=functions.map(([key,f]) => {
+      const ret=f.return_type||f.returnType||'void';
+      const fn=f.name||key;
+      const params=f.parameters||f.params||'';
+      if (!safeIdentifier(fn)) throw new Error('Недопустимое имя функции: '+fn);
+      return {signature:ret+' '+fn+'('+params+')',body:f.body||''};
+    });
+    const declarations=signatures.map(f=>'inline '+f.signature+';').join('\n');
+    const definitions=signatures.map(f=>'inline '+f.signature+' {\n'+f.body+'\n}').join('\n\n');
+    return '#ifndef '+guard+'\n#define '+guard+'\n#include <Arduino.h>\n\n'+declarations+'\n\n'+definitions+'\n\n#endif // '+guard+'\n';
+  }
+  function externalIncludes(state) {
+    return (state.global_includes||[]).filter(x=>/^\s*#include\s*"[^"]+\.hpp?"/.test(x));
+  }
+  function collectStringParameters(state) {
+    const raw=new Set(Object.entries(state.variables||{})
+      .filter(([,info])=>info.role==='parameter' && info.isInsertWithoutBrackets===true).map(([name])=>name));
+    for (const define of state.defines||[]) {
+      if (define.role==='parameter' && define.isInsertWithoutBrackets===true) raw.add(define.name);
+    }
+    return window.ino2ubiStringParams.collect(state.variables,state.defines).filter(name=>!raw.has(name));
+  }
+  function emitCommonCode(b,inst,commonCode,defineNames=new Set(),includes='',headerInc='') {
+    // The Professional editor runs this common branch once for this block type.
+    // Optional API for authored common code. A listed symbol belongs to the
+    // multiblock and must be reserved for that declaration throughout the sketch.
+    for (const [field,value] of Object.entries(commonCode)) {
+      if (!(field==='symbols'?Array.isArray(value):
+            ['declare','setup','loop','function'].includes(field) && typeof value==='string')) {
+        throw new Error('Code Professional: неподдерживаемое поле общего кода: '+field);
+      }
+    }
+    const commonDeclarations=[commonCode.declare,commonCode.function].filter(Boolean).join('\n');
+    const maskedDeclarations=typeof maskNonCode==='function'?maskNonCode(commonDeclarations):commonDeclarations;
+    for (const symbol of commonCode.symbols || []) {
+      if (typeof symbol!=='string' || !safeIdentifier(symbol) || defineNames.has(symbol) ||
+          !new RegExp('\\b'+symbol+'\\b').test(maskedDeclarations)) {
+        throw atSetting(new Error('Code Professional: общее имя должно присутствовать в общем объявлении или функции: '+symbol),
+          'FLPROG-COMMON-SYMBOL', { kind:'common', section:'symbols' }, 'Объявите имя в Declare или Functions либо удалите его из списка общих имён.');
+      }
+      b.addCommonSymbol(symbol);
+    }
+    b.codePart(inst,'declare','start','Библиотеки',[includes,headerInc].filter(Boolean).join('\n\n'),{common:true,verbatim:true});
+    b.codePart(inst,'declare','stop','Общие объявления',commonCode.declare,{common:true,diagnosticTarget:{kind:'common',section:'declare'}});
+    b.codePart(inst,'setup','start','Общая инициализация',commonCode.setup,{common:true,diagnosticTarget:{kind:'common',section:'setup'}});
+    b.codePart(inst,'loop','start','Общий цикл',commonCode.loop,{common:true,diagnosticTarget:{kind:'common',section:'loop'}});
+    b.codePart(inst,'function','neitral','Общие функции',commonCode.function,{common:true,diagnosticTarget:{kind:'common',section:'function'}});
+  }
+  const commonIntegralType=/^(?:bool|signed|unsigned|(?:(?:signed|unsigned) )?(?:char|int|short(?: int)?|long(?: long)?(?: int)?))$/;
+  const commonArithmeticType=type=>commonIntegralType.test(type)||/^(?:float|double|long double)$/.test(type);
+  const cppName=/^[A-Za-z_]\w*$/;
+  const integralLiteral=/^(?:true|false|[+-]?(?:0[xX][0-9a-fA-F]+|0[bB][01]+|\d+)(?:[uU](?:ll|LL|[lL])?|(?:ll|LL|[lL])[uU]?)?|'(?:[^'\\\r\n]|\\[^\r\n])')$/;
+
+  function automaticCommonDeclarations(options,declarations,helpers,macros,variables,singleBlockPackage) {
+    const fragments=Array.isArray(options.codeParts)?options.codeParts:[];
+    const promoted=new Map(), warnings=[];
+    const result=()=>({items:[...promoted.values()],warnings});
+    function skip(reason) {
+      if (fragments.length) warnings.push('Общий код: автоматический перенос не выполнен. '+reason);
+      return result();
+    }
+    if (options.allowMultipleInstances!==true || options.autoCommonCode===false) return result();
+    if (!singleBlockPackage) return skip('Для пакета требуется подтверждение области общих имён каждого блока.');
+    if (!options.source || !options.state?.declaration_order?.length)
+      return skip('Для проверки порядка нужны позиции объявлений из разбора скетча.');
+    if (options.additionalHeader || Object.keys(options.commonCode||{}).length)
+      return skip('Задан общий код вручную или используется дополнительный заголовок.');
+
+    const candidates=new Map();
+    const macroNames=new Set(macros.map(entry=>entry.macro.name));
+    const delimiters=new Map([['(',')'],['[',']'],['{','}']]);
+    function balanced(tokens) {
+      const stack=[];
+      for (const {text} of tokens) {
+        if (delimiters.has(text)) stack.push(delimiters.get(text));
+        else if ((text===')'||text===']'||text==='}') && stack.pop()!==text) return false;
+      }
+      return !stack.length;
+    }
+    if (['if','while','switch','static_cast'].some(name=>macroNames.has(name)) ||
+        macros.some(entry=>!balanced(cppTokens(entry.macro.value)))) return skip('Не удалось проверить раскрытие макросов.');
+    const directiveFragment=fragments.find(part=>typeof part?.source==='string' && part.source.includes('#') && cppDirectives(part.source).length);
+    if (directiveFragment) return skip(`Фрагмент «${directiveFragment.name}» содержит директивы препроцессора.`);
+    for (const entry of declarations) {
+      const alias=entry.kind==='extra'?cppTypeAlias(entry.text):null;
+      const name=alias?.name||entry.name;
+      if (!name || !Number.isFinite(entry.position)) continue;
+      if (macroNames.size && cppTokens(entry.text).some(token=>macroNames.has(token.text))) continue;
+      const variable=variables[name];
+      const value=(alias?.type||String(variable?.default??'')).trim().replace(/\s+/g,' ');
+      const independent=alias?commonArithmeticType(value)||value==='void':integralLiteral.test(value);
+      if (!alias && !(variable?.role==='variable' && variable.qualifiers==='const' && commonIntegralType.test(variable.type)))
+        continue;
+      if (!independent && !cppName.test(value)) continue;
+      candidates.set(name,{name,entry,isType:Boolean(alias),dependency:independent?null:value,reason:null,used:false});
+    }
+    if (!candidates.size) return result();
+    const firstUse=new Map();
+    for (const token of cppTokens(options.source))
+      if (candidates.has(token.text) && !firstUse.has(token.text)) firstUse.set(token.text,token.pos);
+    for (const [name,candidate] of candidates) {
+      if (firstUse.get(name)>=candidate.entry.position) continue;
+      if (fragments.length && firstUse.has(name))
+        warnings.push(`Общий код: «${name}» остаётся у экземпляра, имя встречается до исходного объявления.`);
+      candidates.delete(name);
+    }
+    if (!candidates.size) return result();
+
+    function inspect(text,entry,position=entry?.position,fragment) {
+      if (!text) return;
+      const tokens=cppTokens(text);
+      if (!tokens.some(token=>candidates.has(token.text))) return;
+      const alias=entry?.kind==='extra'?cppTypeAlias(text):null;
+      const declarationName=alias?.name||entry?.name;
+      const nameIndex=alias && tokens[0]?.text==='typedef'
+        ? tokens.length-2 : tokens.findIndex(t=>t.text===declarationName);
+      const valueCopy=entry?.name && commonArithmeticType(variables[entry.name]?.type) &&
+        tokens.length===nameIndex+4 && tokens[nameIndex+1]?.text==='=' && tokens[tokens.length-1]?.text===';';
+      const directives=text.includes('#')?cppDirectives(text):[];
+      const complete=balanced(tokens);
+      let depth=0, directiveIndex=0;
+      for (let i=0;i<tokens.length;i++) {
+        const {text:key,pos}=tokens[i];
+        const candidate=candidates.get(key);
+        if (candidate && !(candidate.entry===entry && i===nameIndex)) {
+          while (directives[directiveIndex]?.end<=pos) directiveIndex++;
+          const inDirective=directives[directiveIndex]?.position<=pos;
+          const before=tokens[i-1]?.text;
+          const after=tokens[i+1]?.text;
+          // A scalar copy and the controlling expression of a built-in statement read only
+          // the value. Passing the object itself to any call could bind a reference.
+          let valueOnly=valueCopy && i===nameIndex+2;
+          if (complete && !inDirective && depth===1 && before==='(' && after===')') {
+            const head=tokens[i-2]?.text;
+            const controlBoundary=tokens[i-3]?.text;
+            valueOnly ||= /^(?:if|while|switch)$/.test(head||'') &&
+              (controlBoundary===undefined || ['{','}',';',':','else'].includes(controlBoundary));
+            if (head==='>') {
+              let open=i-3;
+              while (open>=0 && cppName.test(tokens[open].text)) open--;
+              const target=tokens.slice(open+1,i-2).map(t=>t.text).join(' ');
+              valueOnly ||= tokens[open]?.text==='<' && tokens[open-1]?.text==='static_cast' &&
+                (!tokens[open-2] || ['=',';','{','}','return'].includes(tokens[open-2].text)) &&
+                commonArithmeticType(target);
+            }
+          }
+          // Only type positions in known declarations qualify. Uses in arbitrary fragments
+          // (including arguments to macros) are intentionally left in the instance region.
+          const typeOnly=(alias && i!==nameIndex && (tokens[0]?.text==='typedef' || i>nameIndex+1)) ||
+            (entry?.kind==='extra' && !alias && i===0 && cppName.test(after||'') &&
+              /^(?:=|;|\{|\[)$/.test(tokens[i+2]?.text||''));
+          candidate.used=true;
+          if (!complete || inDirective || position<candidate.entry.position || !(candidate.isType?typeOnly:valueOnly)) {
+            const reason=position<candidate.entry.position?'обращение до исходного объявления':
+              candidate.isType?'не удалось подтвердить использование только в позиции типа':'не удалось подтвердить чтение только по значению';
+            candidate.reason ||= fragment?`фрагмент «${fragment.name}», ${reason}`:reason;
+          }
+        }
+        if (key==='(') depth++;
+        if (key===')') depth--;
+      }
+    }
+    for (const entry of declarations) inspect(entry.text,entry);
+    for (const macro of macros) inspect(macro.text);
+    for (const [,fn] of helpers) {
+      inspect(fn.return_type||fn.returnType,null,fn.start);
+      inspect(fn.parameters||fn.params,null,fn.start);
+      inspect(fn.body,null,fn.start);
+    }
+    inspect(options.setupCode);
+    inspect(options.loopCode);
+    // FLProg selects fragments by settings of the target instance. Inspect every potential
+    // use because the declaration itself would be shared independently of those settings.
+    for (const fragment of fragments) if (typeof fragment?.source==='string') {
+      const beforeDeclarations=fragment.section==='declare' && fragment.position==='start';
+      inspect(fragment.source,null,beforeDeclarations?-Infinity:Infinity,fragment);
+    }
+
+    for (const candidate of candidates.values()) {
+      const dependency=promoted.get(candidate.dependency);
+      if (!candidate.used) continue;
+      const reason=candidate.reason || (candidate.dependency && (!dependency || dependency.isType!==candidate.isType)
+        ? `зависит от «${candidate.dependency}» без подтверждённого общего объявления` : null);
+      if (!reason)
+        promoted.set(candidate.name,candidate);
+      else if (fragments.length) warnings.push(`Общий код: «${candidate.name}» остаётся у экземпляра, ${reason}.`);
+    }
+    return result();
+  }
+  function configureCodeParts(b,inst,options,allowMultiple=false,mainScope=false) {
+    const {conditions=[],codeParts=[]}=options;
+    if (!Array.isArray(conditions) || !Array.isArray(codeParts))
+      throw new Error('Code Professional: conditions и codeParts должны быть массивами.');
+    for (const fragment of codeParts) {
+      const {scope=mainScope?'common':'instance',section,position=section==='function'?'neitral':'stop',
+        name,source,conditionType='none',condition,blockLocals}=fragment || {};
+      const common=scope==='common';
+      if (!['common','instance'].includes(scope) || (mainScope && !common) ||
+          !codePartPositions(scope,section).includes(position) || typeof name!=='string' || !name.trim() || typeof source!=='string' || !source.trim() ||
+          !validConditionBinding(conditionType,condition)) {
+        throw atSetting(new Error('Code Professional: неверный фрагмент условной генерации: '+name),
+          'FLPROG-GENERATION-FRAGMENT', { kind:'fragment', name }, 'Проверьте имя, секцию, позицию, код и условие вставки.');
+      }
+      const isolateLocals=!common && (section==='setup' || section==='loop') && allowMultiple;
+      b.codePart(inst,section,position,name,source,{common,isolateLocals,conditionType,condition,blockLocals,
+        diagnosticTarget:{kind:'fragment',name,section}});
+    }
+    return b.renderCode(inst,conditions,Boolean(options.state?.visibilityGroups?.length));
+  }
+  function configureBlock(b,inst,options,inheritedParameters={},singleBlockPackage=true) {
+    options=expandVisibilityGroups(options);
+    const state=options.state || {};
+    const parameterState={...state,variables:{...inheritedParameters,...state.variables}};
+    // FIX14: FLProg parameter tags can expand to string literals, not String objects.
+    const stringParams=collectStringParameters(parameterState);
+    const numericParams=window.ino2ubiStringParams.collectNumeric(parameterState.variables,state.defines);
+    const source=String(options.source||'');
+    const sourceDirectives=source.includes('#')?cppDirectives(source):[];
+    const name=String(options.name||'Custom Block').trim();
+    const description=String(options.description||'').trim();
+    textOf(inst,'name',name);
+    textOf(inst,'label',String(options.label??name).slice(0,32));
+    // FLProg's native restriction is stored on the block instance, not in mainParametrs.
+    // Checked UI = reusable; unchecked UI = exactly one occurrence per FLProg project.
+    const reuseFlag=required(inst,'isUseItOnce');
+    reuseFlag.setAttribute('sixx.type', options.allowMultipleInstances === true ? 'False' : 'True');
+    b.updateDescription(inst,description);
+    const variables=Object.assign({},state.variables||{});
+    if (options.enableInput) {
+      if (variables.En && variables.En.role!=='input') throw new Error('En уже используется как переменная или параметр.');
+      if (!variables.En) variables.En={role:'input',type:'boolean',alias:'En'};
+    }
+    for (const [n,v] of Object.entries(variables)) {
+      if (v.role==='variable') b.addVar(n);
+      if (['input','output'].includes(v.role)) b.inputOutput(inst,n,v);
+      if (v.role==='parameter') b.parameter(inst,n,v);
+    }
+    const defines=(state.defines||[]).map(d=>d.role==='parameter'?{...d,type:d.type||'String',default:d.value}:d);
+    // FIX30: a #define and a declared C++ variable with the same identifier
+    // cannot silently be interpreted as two different FLProg sources.
+    // Reject collisions before writing any .ubi XML.
+    const defineNames = new Set();
+    const macroSources=new Map(sourceDirectives.filter(d=>d.kind==='define'&&!d.depth)
+      .map(d=>[cppMacroDefinition(d.raw)?.name,d]));
+    const macroDeclarations=[];
+    const editedMacros=[];
+    for (const d of defines) {
+      if (!safeIdentifier(d.name || '')) throw new Error('Недопустимое имя #define: ' + String(d.name));
+      b.checkInheritedName(d.name);
+      if (defineNames.has(d.name)) throw new Error('Повторное объявление #define: ' + d.name);
+      defineNames.add(d.name);
+      if (Object.prototype.hasOwnProperty.call(variables, d.name))
+        throw new Error('Конфликт имени ' + d.name + ': одновременно переменная и #define. Устраните конфликт в исходном Arduino-коде.');
+      if (d.role!=='parameter') {
+        const original=macroSources.get(d.name);
+        const functionLike=original && cppMacroDefinition(original.raw).parameters;
+        const text=d.raw ? (original?.raw||d.raw) :
+          ('#define '+d.name+(functionLike?'':' ')+(d.value||''));
+        const macro=cppMacroDefinition(text);
+        if (!macro || macro.name!==d.name || /\r?\n/.test(text))
+          throw new Error('Code Professional [CPP-MACRO-SCOPE]: неверное определение '+d.name);
+        if (original && !d.raw) editedMacros.push({original,text});
+        b.addMacro(macro);
+        macroDeclarations.push({text,position:original?.position??d.position??-1,macro,chunks:[{text,macro}]});
+      }
+    }
+    if (source && window.ino2ubiConversionSafety) {
+      let effectiveSource=source;
+      for (const {original,text} of editedMacros.sort((a,b)=>b.original.position-a.original.position))
+        effectiveSource=effectiveSource.slice(0,original.position)+text+effectiveSource.slice(original.end);
+      const fresh=editedMacros.length || state.global_declarations_raw===undefined
+        ? parseArduinoCode(effectiveSource) : state;
+      const issue=window.ino2ubiConversionSafety.professionalSource(effectiveSource,
+        {...fresh,defines:state.defines===undefined?fresh.defines:defines})[0];
+      if (issue) throw new Error(issue.message);
+    }
+    for (const p of defines) if (p.role==='parameter') b.parameter(inst,p.name,p);
+    // Keep ordinary helper functions inside UBI: a separate header is NOT required.
+    const helpers=helperDefinitions(state);
+    const aliases=new Map();
+    const helperNames=new Set(helpers.map(([key,fn])=>fn.name||key));
+    for (const decl of state.extra_declarations||[]) {
+      const text=typeof decl==='string'?decl:(decl.code||decl.text||'');
+      const alias=cppTypeAlias(text);
+      if (!alias) continue;
+      if (aliases.has(alias.name) || defineNames.has(alias.name) || helperNames.has(alias.name) ||
+          Object.prototype.hasOwnProperty.call(variables,alias.name))
+        throw new Error('Code Professional [NAME-COLLISION]: конфликт псевдонима типа '+alias.name);
+      aliases.set(alias.name,alias.type);
+      b.addType(alias.name);
+    }
+    // Register all helper names before emitting any section so calls in setup,
+    // loop and other helpers use the same per-instance FLProg UUID.
+    // C++ overloads share the same suffixed name, retaining overload resolution.
+    for (const [key, fn] of helpers) {
+      const helperName=fn.name||key;
+      if (!safeIdentifier(helperName))
+        throw new Error('Недопустимое имя вспомогательной функции: '+helperName);
+      if (variables[helperName] || defines.some(d=>d.name===helperName))
+        throw new Error('Имя функции конфликтует с переменной или параметром: '+helperName);
+      b.addFunction(helperName);
+    }
+    // FIX39: constructor-initialized library objects are parsed as
+    // extra_declarations, not scalar state.variables. They must nevertheless
+    // receive FLProg's per-instance UUID in BOTH their declaration and uses.
+    // Only accept a straightforward global `Type name(args);` declaration;
+    // never guess inside templates, function prototypes, or arbitrary C++.
+    // A-02: returns ALL object names of one declaration. Supported shapes:
+    //   Type a(args);   Type a{args};   Type a = expr;   Type a;
+    //   and comma lists of those (Type a(1), b(2);). Pointers, references,
+    //   arrays and anything else yield [] (such shapes are blocked by
+    //   compat.js diagnostics instead of being exported without UUID).
+    function constructorObjectNames(declaration) {
+      const line=String(declaration||'').trim();
+      const match=line.match(/^([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)\s+([^;]+);$/);
+      if (!match) return [];
+      const type=match[1];
+      // String is a C++ class with real constructors, although it is also a
+      // supported FLProg scalar type; keep it. Other primitives are excluded.
+      if ((RECOGNIZED.has(type) && type !== 'String') ||
+          /^(?:void|auto|size_t|const|unsigned|signed|static|extern|typedef|using|struct|class|enum|union|template|return|volatile)$/.test(type)) return [];
+      const parts=splitFunctionParameters(match[2]);
+      const names=[];
+      for (const part of parts) {
+        const pm=part.trim().match(/^([A-Za-z_]\w*)\s*(?:(\(([\s\S]*)\))|(\{[\s\S]*\})|(=[\s\S]*))?$/);
+        if (!pm) return [];
+        // `Type foo();` is a function prototype, not an object.
+        if (pm[2] && (!pm[3].trim() || splitFunctionParameters(pm[3]).every(arg=>
+          /^(?:(?:const|volatile)\s+)*(?:bool|char|byte|short|int|long|float|double|unsigned|signed|void)\b/.test(arg) ||
+          aliases.has(arg.trim())))) return [];
+        names.push(pm[1]);
+      }
+      // A prototype of a helper function must never be tagged as an object.
+      if (names.length===1 && helpers.some(([key,f])=>(f.name||key)===names[0])) return [];
+      return names;
+    }
+    const constructorObjects=new Set();
+    for (const decl of state.extra_declarations||[]) {
+      const raw=typeof decl==='string'?decl:(decl.code||decl.text||'');
+      for (const objectName of constructorObjectNames(raw)) {
+        if (constructorObjects.has(objectName) || variables[objectName] || aliases.has(objectName) ||
+            defines.some(d=>d.name===objectName) ||
+            helpers.some(([key,f])=>(f.name||key)===objectName))
+          throw new Error('Дублирование имени объекта библиотеки: '+objectName);
+        constructorObjects.add(objectName);
+        b.addVar(objectName);
+      }
+    }
+    // Keep raw primitive declarations and register the identifiers separately for UUID tagging.
+    const staticObjects=new Set();
+    for (const raw of state.static_declarations||[]) {
+      const decl=typeof raw==='string'?raw:(raw.code||raw.text||'');
+      if (!/^\s*static\s+/.test(decl) || (singleBlockPackage && options.allowMultipleInstances!==true)) continue;
+      const m=decl.match(/^\s*static\s+(?:(?:const|volatile)\s+)*(?:bool|boolean|byte|char|short|int|long|float|double|u?int(?:8|16|32)_t|unsigned\s+(?:char|short|int|long))\s+([A-Za-z_]\w*)\s*(?:\[[1-9][0-9]*\])?\s*(?:=|;|\{)/);
+      if (!m) throw new Error('Code Professional: неподдерживаемое глобальное static-объявление: '+decl);
+      const name=m[1];
+      if (staticObjects.has(name) || variables[name] || constructorObjects.has(name) ||
+          defines.some(d=>d.name===name) || helpers.some(([key,f])=>(f.name||key)===name))
+        throw new Error('Конфликт имени глобальной static-переменной '+name);
+      staticObjects.add(name);
+      b.addVar(name);
+    }
+    const rawObjects=new Set();
+    for (const raw of state.static_declarations||[]) {
+      const decl=typeof raw==='string'?raw:(raw.code||raw.text||'');
+      if (/^\s*static\b/.test(decl)) continue;
+      const am=maskNonCode(decl).match(/^[\w\s]+?\b([A-Za-z_]\w*)\s*(?:\[|\{)/);
+      if (!am) continue;
+      const name=am[1];
+      if (rawObjects.has(name) || constructorObjects.has(name) || variables[name] ||
+          defines.some(d=>d.name===name) || helpers.some(([key,f])=>(f.name||key)===name))
+        throw new Error('Конфликт имени глобального объявления '+name+': имя уже используется другой глобальной сущностью блока.');
+      rawObjects.add(name);
+      b.addVar(name);
+    }
+    const includesFromSource=externalIncludes(state).map(s=>s.match(/"([^"]+)"/)[1]);
+    const providedName=String(options.additionalHeaderFilename||'').trim();
+    const headerName=providedName && /^(?!\.)[\w.-]+\.hpp?$/i.test(providedName) ? providedName : sanitizeName(name)+'.hpp';
+    const provided=String(options.additionalHeader||'').trim();
+    const hpp=provided ? provided+'\n' : '';
+    const ownHpp=Boolean(hpp);
+    // Never manufacture headers just because a helper function exists.
+    const includes=(state.global_includes||[]).join('\n');
+    // FIX18: Defensive guard for a FLProg 9.8.0 Professional crash at
+    // Arduino.DeclaringElement>>declaringTypeString.  The crash occurred while
+    // processing an imported MQTT block with constructor-initialized global
+    // library objects.  Without an exported failing UBI we cannot identify
+    // which SIXX field is invalid; refuse this unverified declaration shape
+    // rather than knowingly creating a block that can crash FLProg.
+    const unsafeCtorObjects=Object.entries(variables).filter(([n,v])=>
+      v && v.role==='variable' &&
+      /^[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*$/.test(String(v.type||'')) &&
+      !RECOGNIZED.has(v.type) &&
+      /^\s*\(.*\)\s*$/.test(String(v.default||''))
+    );
+    if (unsafeCtorObjects.length) {
+      const names=unsafeCtorObjects.map(([n,v])=>v.type+' '+n).join(', ');
+      throw new Error('Code Professional: неподтверждённые объявления объектов с конструктором ('+names+'). FLProg 9.8.0 может аварийно завершиться (#declaringString). Экспорт остановлен для защиты проекта. Требуется проверенный образец Professional .ubi с такими объектами.');
+    }
+    const extraLines=(state.extra_declarations||[]).map(x=>typeof x==='string'?x:(x.code||x.text||''));
+    const staticLines=(state.static_declarations||[]).map(x=>typeof x==='string'?x:(x.code||x.text||''));
+    const variableEntries=Object.entries(variables).filter(([,v])=>v.role==='variable');
+    const variableLines=new Map(variableEntries.map(([n,v])=>[n,(v.qualifiers ? v.qualifiers+' ' : '')+v.type+' '+n+(v.default!=null?' = '+v.default:'')+';']));
+    // H3: Keep the original relative order of constructor objects, static declarations
+    // and instance variables. FLProg concatenates all instances into one C++ TU;
+    // changing the order can break constructor arguments and global initialization.
+    // Metadata is derived by the parser from source positions, not from JS object iteration.
+    function orderedGlobalDeclarations() {
+      const order=state.declaration_order;
+      if (!Array.isArray(order) || !order.length) {
+        // Legacy projects without source-order metadata are deliberately rejected
+        // when they mix constructor declarations and variables: guessing order is unsafe.
+        if (extraLines.some(Boolean) && variableLines.size)
+          throw new Error('H3: старый проект не содержит порядок глобальных объявлений. Повторите «Парсить код» перед экспортом.');
+        return [...extraLines,...staticLines,...variableLines.values()].filter(Boolean).map(text=>({text,position:0}));
+      }
+      const placedVariables=new Set(), placedExtra=new Set(), placedStatic=new Set();
+      const lines=[];
+      for (const entry of [...order].sort((a,b)=>a.position-b.position)) {
+        if (entry.kind==='variable' && variableLines.has(entry.name)) {
+          if (placedVariables.has(entry.name)) throw new Error('H3: повторное глобальное объявление '+entry.name);
+          lines.push({text:variableLines.get(entry.name),position:entry.position,name:entry.name}); placedVariables.add(entry.name);
+        } else if (entry.kind==='extra' && extraLines[entry.index] !== undefined) {
+          if (placedExtra.has(entry.index)) throw new Error('H3: повторный элемент extra '+entry.index);
+          lines.push({text:extraLines[entry.index],position:entry.position,kind:'extra'}); placedExtra.add(entry.index);
+        } else if (entry.kind==='static' && staticLines[entry.index] !== undefined) {
+          if (placedStatic.has(entry.index)) throw new Error('H3: повторный элемент static '+entry.index);
+          lines.push({text:staticLines[entry.index],position:entry.position}); placedStatic.add(entry.index);
+        }
+      }
+      // Any newly-added variable has no source position. Appending it is safe
+      // only when no other initializers depend on the new declaration.
+      for (const [name,line] of variableLines) if (!placedVariables.has(name)) {
+        if (extraLines.some(x=>x && new RegExp('\\b'+name+'\\b').test(x)))
+          throw new Error('H3: объект зависит от добавленной переменной '+name+' без позиции в исходнике. Перепарсите скетч.');
+        lines.push({text:line,position:Infinity});
+      }
+      for (let i=0;i<extraLines.length;i++) if (!placedExtra.has(i))
+        throw new Error('H3: отсутствует позиция исходного объявления extra #'+i+'. Перепарсите скетч.');
+      for (let i=0;i<staticLines.length;i++) if (!placedStatic.has(i))
+        throw new Error('H3: отсутствует позиция исходного объявления static #'+i+'. Перепарсите скетч.');
+      return lines.filter(line=>line.text);
+    }
+    const headerInc=ownHpp && !includesFromSource.includes(headerName)?'#include "'+headerName+'"\n':'';
+    // FIX20 (diagnostic): emit helper functions in the SAME declare code-part.
+    // FLProg 9.8.0 crashes at Arduino.DeclaringElement>>declaringTypeString
+    // with one extra function-section code part in the MQTT Professional UBI.
+    // Removing the separate function-section part tests this hypothesis while
+    // retaining full helper bodies and all generated parameter/variable tags.
+    // Defaults belong on a single declaration. Move them onto a synthetic
+    // prototype only when the source did not already declare that signature.
+    function splitDefaults(paramsText) {
+      const text=String(paramsText||'');
+      if (typeof splitTopLevel!=='function' || typeof findParameterDefault!=='function') return {proto:text,def:text};
+      const protoParts=[], defParts=[];
+      for (const part of splitFunctionParameters(text)) {
+        const pos=findParameterDefault(part);
+        protoParts.push(part.trim());
+        defParts.push(pos===-1?part.trim():part.slice(0,pos).trim());
+      }
+      return {proto:protoParts.join(', '),def:defParts.join(', ')};
+    }
+    const declarations=orderedGlobalDeclarations();
+    const {items:automatic,warnings:automaticWarnings}=automaticCommonDeclarations(options,declarations,helpers,macroDeclarations,variables,singleBlockPackage);
+    const sharedDeclarations=new Set(automatic.map(item=>item.entry));
+    for (const item of automatic) b.promoteDeclaration(item.name,item.isType);
+    const signatureTypes=params=>cppSignatureKey(params,aliases);
+    const transformBody=(source,locals)=>window.ino2ubiStringParams.transformScoped(source,stringParams,numericParams,locals,true);
+    const explicitSignatures=new Set();
+    for (const declaration of declarations) {
+      const open=maskNonCode(declaration.text).indexOf('(');
+      if (open===-1) continue;
+      const head=declaration.text.slice(0,open);
+      const name=head.match(/\b([A-Za-z_]\w*)\s*$/);
+      const tail=declaration.text.slice(open+1).match(/^([\s\S]*)\)(\s*(?:noexcept\s*)?;)$/);
+      if (!name || !tail || !helperNames.has(name[1]) ||
+          !/^[A-Za-z_][\w\s:<>,*&]*$/.test(head.slice(0,name.index).trim())) continue;
+      declaration.prototype=name[1];
+      declaration.excluded=new Set(parseFunctionParams(tail[1]).map(p=>p.name));
+      explicitSignatures.add(name[1]+'('+signatureTypes(tail[1])+')');
+      declaration.chunks=[
+        {text:head+'('},
+        {text:tail[1],protectedNames:declaration.excluded},
+        {text:')'+tail[2]}
+      ];
+    }
+    const helperSignatures=helpers.map(([key,f])=>{
+      const fn=f.name||key;
+      const params=f.parameters||f.params||'';
+      const p=splitDefaults(params);
+      const head=(f.return_type||f.returnType||'void')+' '+fn+'(';
+      const tail=')'+(f.suffix===' noexcept'?f.suffix:'');
+      const excluded=new Set(parseFunctionParams(params).map(arg=>arg.name));
+      const localBody=f.body||'';
+      const locals=b.analyzeLocals(localBody,excluded);
+      const body=transformBody(localBody,locals);
+      const explicit=explicitSignatures.has(fn+'('+signatureTypes(params)+')');
+      const signature=text=>[{text:head},{text,protectedNames:excluded}];
+      return {fn,position:Number.isInteger(f.start)?f.start:Infinity, text:params,localBody,locals,excluded,
+        deducedReturn:(f.return_type||f.returnType||'').trim()==='auto',
+        signature:fn+'('+signatureTypes(params)+')',
+        prototype:explicit?null:[...signature(p.proto),{text:tail+';'}],
+        chunks:[...signature(explicit?params:p.def),{text:tail+' {\n'},
+          {text:body,protectedNames:excluded,region:'body'},{text:'\n}'}]};
+    });
+    // Keep helpers in Declare for FLProg's existing assembly path. Interleave definitions
+    // with top-level declarations and insert forward prototypes before their first use.
+    const declareChunks=[];
+    const emit=chunks=>{ declareChunks.push(...chunks,{text:'\n'}); };
+    const visible=new Set(), emitted=new Set();
+    const families=new Map(), signatures=new Set();
+    for (const helper of helperSignatures) {
+      if (signatures.has(helper.signature))
+        throw new Error('Code Professional [NAME-COLLISION]: повторное определение '+helper.signature);
+      signatures.add(helper.signature);
+      if (!families.has(helper.fn)) families.set(helper.fn,[]);
+      families.get(helper.fn).push(helper);
+    }
+    const declarationPositions=new Map(Object.entries(variables).map(([name,v])=>[name,v.position]));
+    for (const entry of state.declaration_order||[]) {
+      if (entry.kind==='variable') declarationPositions.set(entry.name,entry.position);
+      else if (entry.kind==='extra') {
+        const alias=cppTypeAlias(extraLines[entry.index]||'');
+        if (alias) declarationPositions.set(alias.name,entry.position);
+        for (const name of constructorObjectNames(extraLines[entry.index])) declarationPositions.set(name,entry.position);
+      } else if (entry.kind==='static') {
+        const name=staticLines[entry.index]?.match(/\b([A-Za-z_]\w*)\s*(?:\[|\{|=|;)/)?.[1];
+        if (name) declarationPositions.set(name,entry.position);
+      }
+    }
+    for (const entry of macroDeclarations) declarationPositions.set(entry.macro.name,entry.position);
+    function emitPrototype(helper,position) {
+      if (!helper.prototype || emitted.has(helper)) return;
+      if (position<helper.position) {
+        if (helper.deducedReturn)
+          throw new Error('Code Professional [CPP-INIT-ORDER]: вызов '+helper.fn+' до определения с выводимым типом auto.');
+        const tokens=cppTokens(helper.prototype.map(part=>part.text).join(''));
+        const later=tokens.find((t,i)=>!helper.excluded.has(t.text) &&
+          declarationPositions.get(t.text)>position && cppNameAccess(tokens,i,undefined,aliases.has(t.text))!=='member');
+        if (later)
+          throw new Error('Code Professional [CPP-INIT-ORDER]: прототип '+helper.fn+' зависит от «'+later.text+'», объявленного позже.');
+      }
+      emit(helper.prototype);
+      emitted.add(helper);
+    }
+    const sourceOrder=[...macroDeclarations,...declarations.filter(entry=>!sharedDeclarations.has(entry)),...helperSignatures]
+      .sort((a,b)=>a.position-b.position);
+    for (const entry of sourceOrder) {
+      if (entry.macro) { emit(entry.chunks); continue; }
+      if (entry.fn) visible.add(entry.fn);
+      if (entry.prototype && !entry.fn) visible.add(entry.prototype);
+      const expressions=entry.fn?null:b.analyzeLocals(entry.text,entry.excluded,'expressions');
+      for (const [text,locals] of [[entry.text,expressions],[entry.localBody||'',entry.locals]]) {
+        const tokens=cppTokens(text);
+        for (let i=0;i<tokens.length;i++) {
+          const {text:name,pos}=tokens[i];
+          if (!helperNames.has(name) || visible.has(name)) continue;
+          const access=cppNameAccess(tokens,i,locals?.isValueName);
+          if (access==='member' || (access==='plain' && (locals?locals.binding(name,pos):entry.excluded?.has(name)))) continue;
+          const family=families.get(name);
+          if (family.length>1)
+            throw new Error('Code Professional [CPP-OVERLOAD]: до первого обращения к '+name+' требуется явный прототип подходящей перегрузки.');
+          emitPrototype(family[0],entry.position);
+          visible.add(name);
+        }
+      }
+      if (entry.fn) emitPrototype(entry,entry.position);
+      emit(entry.chunks||[{text:entry.text,region:'expressions'}]);
+    }
+    emitCommonCode(b,inst,options.commonCode||{},defineNames,includes,headerInc);
+    b.codePart(inst,'declare','stop','Общие типы и константы',automatic.map(item=>item.entry.text).join('\n'),
+      {common:true});
+    b.codePart(inst,'declare','stop','Объявления и функции',
+      declareChunks.map(chunk=>chunk.text).join(''),{chunks:declareChunks});
+    const setupLocals=b.analyzeLocals(options.setupCode);
+    const loopLocals=b.analyzeLocals(options.loopCode);
+    const setup=transformBody(options.setupCode,setupLocals);
+    let loop=transformBody(options.loopCode,loopLocals);
+    if (options.enableInput) loop='if (En) {\n'+loop+'\n}';
+    const instanceScope={isolateLocals:options.allowMultipleInstances===true};
+    b.codePart(inst,'setup','stop','Инициализация','{\n'+setup+'\n}',instanceScope);
+    b.codePart(inst,'loop','stop','Основной цикл','{\n'+loop+'\n}',instanceScope);
+    const visibilityWarnings=configureCodeParts(b,inst,options,instanceScope.isolateLocals);
+    const deps=includesFromSource;
+    const unmatched=deps.filter(s=>!(hpp && s===headerName));
+    // FIX32: detect source-header dependencies using the supplied archive's
+    // filename inventory; never rewrite or silently remove source #include lines.
+    const libraryAudit = window.ino2ubiLibraryAudit
+      ? window.ino2ubiLibraryAudit.analyze(state.global_includes || [])
+      : {includes:[],groups:{flprog:[],rt_hw:[],other:[]},warnings:[]};
+    const libraryGroups = libraryAudit.groups;
+    const dependencyWarnings = libraryAudit.warnings;
+    if (hpp && !/^(?!\.)[A-Za-z_][A-Za-z0-9_.-]*\.hpp?$/i.test(headerName)) throw new Error('Недопустимое имя заголовочного файла.');
+    return {hpp,headerName: hpp?headerName:null,dependencies:[...new Set(unmatched)],
+      libraryGroups, libraryAudit:libraryAudit.includes, warnings:[...dependencyWarnings,...automaticWarnings,...visibilityWarnings],
+      filename:sanitizeName(name)};
+  }
+  function build(options) {
+    const b=createBuilder(options.template);
+    const main=required(b.doc.documentElement,'mainBlock');
+    const library=required(main,'blockInstancesLibrary');
+    const items=required(library,'items');
+    const prototype=children(items,'UserCodeMultiBlockBlockInstance')[0];
+    if (!prototype) throw new Error('Не найден образец блока Code Professional.');
+    const folderName=required(required(main,'mainParametrs'),'folderName');
+    folderName.textContent=String(options.name||'Custom Block').trim();
+    if (options.blocks===undefined) {
+      const meta=configureBlock(b.createScope(prototype),prototype,options);
+      return {xml:serialize(b),...meta};
+    }
+
+    const parent=b.createScope(main);
+    const parameters=Object.fromEntries(Object.entries(options.parameters||{}).map(([name,info])=>
+      [name,{...info,role:'parameter',scope:info?.scope??'common'}]));
+    for (const [name,info] of Object.entries(parameters)) parent.parameter(main,name,info);
+    emitCommonCode(parent,main,options.commonCode||{});
+    configureCodeParts(parent,main,options,false,true);
+
+    const blocksView=required(library,'userDataBlocksView');
+    const viewItems=required(blocksView,'items');
+    items.replaceChildren();
+    viewItems.replaceChildren();
+    // The single-block prototype stores the previous editor selection.
+    const positionStore=required(main,'editorPositionStore');
+    for (const field of ['expandElements','positionStoreDictionary'])
+      required(positionStore,field).replaceChildren();
+    textOf(positionStore,'selectedIdString','');
+    const results=[];
+    const leafNames=new Set();
+    const leafScopes=[];
+    function addBlocks(descriptors,contents,view,parentFolder=null,path=[]) {
+      if (!Array.isArray(descriptors) || descriptors.length===0)
+        throw new Error('Code Professional: список блоков или папка пусты.');
+      for (const entry of descriptors) {
+        if (!entry || typeof entry.name!=='string' || !entry.name.trim())
+          throw new Error('Code Professional: блоку или папке требуется имя.');
+        const location=[...path,entry.name];
+        if (entry.blocks!==undefined) {
+          if (Object.keys(entry).some(name=>!['name','blocks'].includes(name)))
+            throw new Error('Code Professional: папка поддерживает только имя и список дочерних блоков.');
+          const folder=b.ard(contents,null,'UserCodeMultiBlockLibraryesBlockInstancesFolder');
+          b.logicalId(folder);
+          const name=b.core(folder,'name','String',entry.name.trim());
+          const children=b.core(folder,'items','OrderedCollection');
+          if (parentFolder) b.linked(folder,'library',parentFolder);
+          const shown=b.ard(view,null,'UserCodeMultiBlockEditorUserDataViewTreeFolder');
+          b.logicalId(shown);
+          const shownItems=b.core(shown,'items','OrderedCollection');
+          b.linked(shown,'name',name);
+          addBlocks(entry.blocks,children,shownItems,folder,location);
+          continue;
+        }
+        if (entry.kind!==undefined)
+          throw new Error('Code Professional: неподтверждённый узел иерархии: '+entry.kind);
+        const block=b.cloneBlock(prototype);
+        contents.appendChild(block);
+        const shown=b.ard(view,null,'UserCodeMultiBlockEditorUserDataViewTreeElement');
+        b.logicalId(shown);
+        b.linked(shown,'object',block);
+        b.core(shown,'altName','String',entry.altName||'');
+        const source=String(entry.source||'');
+        const config={...entry,state:entry.state || (source?root.parseArduinoCode(source):{}),
+          setupCode:entry.setupCode ?? (source?root.extractFunctionBody(source,'setup'):''),
+          loopCode:entry.loopCode ?? (source?root.extractFunctionBody(source,'loop'):'')};
+        const scope=b.createScope(block,parent);
+        try {
+          results.push(configureBlock(scope,block,config,parameters,false));
+        } catch (error) {
+          const wrapped = new Error(`Блок «${location.join(' / ')}»: ${error.message}`,{cause:error});
+          if (error.diagnosticTarget) wrapped.diagnosticTarget={...error.diagnosticTarget,blockId:entry.diagnosticBlockId,
+            label:`Блок «${location.join(' / ')}»`};
+          throw wrapped;
+        }
+        for (const name of scope.visibleNames()) leafNames.add(name);
+        leafScopes.push({scope,name:location.join(' / '),blockId:entry.diagnosticBlockId});
+      }
+    }
+    addBlocks(options.blocks,items,viewItems);
+    for (const name of parent.visibleNames()) leafNames.delete(name);
+    parent.validateForeignNames(leafNames,'Общий код пакета обращается к имени блока: ');
+    const removed=new Set(options.removedSharedNames||[]);
+    parent.validateForeignNames(removed,'Общее имя используется в коде пакета: ');
+    for (const {scope,name,blockId} of leafScopes) {
+      const local=new Set(scope.visibleNames());
+      const foreign=new Set([...leafNames].filter(symbol=>!local.has(symbol)));
+      try {
+        scope.validateForeignNames(foreign,`Код блока «${name}» обращается к имени другого блока: `);
+        scope.validateForeignNames(removed,'Общее имя используется в коде пакета: ');
+      } catch (error) {
+        if (error.diagnosticTarget) Object.assign(error.diagnosticTarget, { blockId, label:`Блок «${name}»` });
+        throw error;
+      }
+    }
+    const headers=new Map();
+    for (const result of results) {
+      if (!result.hpp) continue;
+      const previous=headers.get(result.headerName);
+      if (previous!==undefined && previous!==result.hpp)
+        throw new Error('Code Professional: разные определения заголовка '+result.headerName);
+      headers.set(result.headerName,result.hpp);
+    }
+    const [headerName,hpp]=headers.size===1?[...headers][0]:[null,''];
+    return {xml:serialize(b,true),filename:sanitizeName(folderName.textContent),headerName,hpp,
+      headers:[...headers].map(([name,text])=>({name,text})),
+      dependencies:[...new Set(results.flatMap(result=>result.dependencies))].filter(name=>!headers.has(name)),
+      warnings:[...new Set(results.flatMap(result=>result.warnings))]};
+  }
+  function serialize(b,hierarchy=false) {
+    b.finalizeReferences();
+    // FLProg uses *logical* SmallInteger IDs to identify library blocks and their
+    // nested components. The SIXX object ids/idrefs above are serialization-local
+    // and must remain untouched. Template logical IDs must NOT be exported verbatim.
+    // Regenerate all logical IDs once, after construction, and update the editor's
+    // expandElements references to keep the internal graph consistent.
+    const logicalFields=hierarchy?['id','oldId','nodeId']:['id'];
+    const logicalNodes=Array.from(b.doc.getElementsByTagName('sixx.object')).filter(el=>
+      logicalFields.includes(el.getAttribute(nameAttr)) && el.getAttribute('sixx.type')==='SmallInteger');
+    const used=new Set();
+    const map=new Map();
+    function freshLogicalId() {
+      // A-12: cryptographically random where available (Math.random is only a fallback).
+      // The numeric range is unchanged: FLProg stores these as SmallInteger logical IDs.
+      let id;
+      do {
+        let r;
+        if (root.crypto && root.crypto.getRandomValues) r=root.crypto.getRandomValues(new Uint32Array(1))[0]%150000000;
+        else r=Math.floor(Math.random()*150000000);
+        id=String(100000000+r);
+      } while (used.has(id));
+      used.add(id);
+      return id;
+    }
+    for (const el of logicalNodes) {
+      const oldId=el.textContent.trim();
+      if (!/^\d+$/.test(oldId)) throw new Error('Некорректный внутренний ID Professional-блока.');
+      const newId=freshLogicalId();
+      if (map.has(oldId)) throw new Error('В образце повторяется внутренний ID: '+oldId);
+      map.set(oldId,newId);
+      el.textContent=newId;
+    }
+    for (const el of b.doc.getElementsByTagName('sixx.object')) {
+      if (el.getAttribute('sixx.type')!=='UserCodeMiltiBlockEditorPositiomStore') continue;
+      const expanded=child(el,'expandElements');
+      if (!expanded) continue;
+      for (const ref of expanded.children) {
+        const replacement=map.get(ref.textContent.trim());
+        if (replacement) ref.textContent=replacement;
+      }
+    }
+    // FIX18: check every serialized type reference has an actual definition.
+    const allNodes=Array.from(b.doc.getElementsByTagName('sixx.object'));
+    const allIds=new Set(allNodes.map(x=>x.getAttribute(idAttr)).filter(Boolean));
+    const unresolved=allNodes.filter(x=>x.getAttribute(refAttr) && !allIds.has(x.getAttribute(refAttr)));
+    if (unresolved.length) throw new Error('Code Professional: отсутствует SIXX-объект для ссылки '+unresolved[0].getAttribute(refAttr));
+    const typedNodes=allNodes.filter(x=>x.getAttribute('sixx.type')==='UserCodeMultiBlockInputOutput' || x.getAttribute('sixx.type')==='UserCodeMultiBlockStandartParametr');
+    for (const el of typedNodes) {
+      const dt=child(el,'type');
+      if (!dt || (!dt.getAttribute('sixx.type') && !dt.getAttribute(refAttr)))
+        throw new Error('Code Professional: у контакта или параметра отсутствует ссылка на тип данных.');
+    }
+    const xml=new XMLSerializer().serializeToString(b.doc);
+    const checked=new DOMParser().parseFromString(xml,'application/xml');
+    ensureXml(checked);
+    auditProfessionalStructure(checked);
+    // Do not export an unresolvable input/output tag: that crashed FLProg (#isInput).
+    const compiledTags=Array.from(checked.getElementsByTagName('sixx.object')).filter(
+      el=>el.getAttribute('sixx.type')==='UserCodeMultiBlockUseInCodeInputOutputTag' &&
+      el.parentElement?.getAttribute('sixx.type')==='UserCodeMultiBlockEditorCodeObject');
+    for (const tag of compiledTags) {
+      const obj=child(tag,'object');
+      if (!obj || (!obj.getAttribute('sixx.type') && !obj.getAttribute(refAttr)))
+        throw new Error('Повреждена ссылка контакта Code Professional.');
+    }
+    return xml;
+  }
+  // Structural audit based on actual Code Professional candidate UBI exports.
+  // It validates the SIXX object graph without rewriting the working FIX24 code sections.
+  function auditProfessionalStructure(doc) {
+    ensureXml(doc);
+    const root=doc.documentElement;
+    const main=required(root,'mainBlock');
+    const instances=required(required(main,'blockInstancesLibrary'),'items');
+    function leafBlocks(items) {
+      return Array.from(items.children).flatMap(node=>{
+        const type=node.getAttribute('sixx.type');
+        if (type==='UserCodeMultiBlockBlockInstance') return [node];
+        if (type==='UserCodeMultiBlockLibraryesBlockInstancesFolder') return leafBlocks(required(node,'items'));
+        throw new Error('Code Professional: недопустимый объект в иерархии блоков.');
+      });
+    }
+    const blocks=leafBlocks(instances);
+    if (!blocks.length) throw new Error('Code Professional: мультиблок не содержит блоков.');
+    for (const inst of blocks) {
+      if (!['True','False'].includes(required(inst,'isUseItOnce').getAttribute('sixx.type')))
+        throw new Error('Code Professional: неверный флаг isUseItOnce.');
+    }
+
+    const nodes=Array.from(doc.getElementsByTagName('sixx.object'));
+    const ids=new Map();
+    const nodeOrder=new Map(nodes.map((node,i)=>[node,i]));
+    for (const node of nodes) {
+      const id=node.getAttribute(idAttr);
+      if (id!==null) {
+        if (ids.has(id)) throw new Error('Code Professional: повторяется sixx.id '+id);
+        ids.set(id,node);
+      }
+    }
+    for (const node of nodes) {
+      const ref=node.getAttribute(refAttr);
+      if (ref!==null && !ids.has(ref))
+        throw new Error('Code Professional: отсутствует объект sixx.idref '+ref);
+    }
+    function checkScope(node,common,main) {
+      if (required(node,'isCommon').getAttribute('sixx.type')!==(common?'True':'False') ||
+          required(node,'isMain').getAttribute('sixx.type')!==(main?'True':'False'))
+        throw new Error('Code Professional: неверная область секции или фрагмента кода.');
+    }
+    function conditionReference(node) {
+      const target=ids.get(node.getAttribute(refAttr)) || node;
+      if (target.getAttribute('sixx.type')!=='UserCodeMultiBlockCondition' ||
+          nodeOrder.get(target)>nodeOrder.get(node))
+        throw new Error('Code Professional: неверная SIXX-ссылка на условие.');
+      return target;
+    }
+    function conditionsOf(owner,library) {
+      const branch=child(owner,library);
+      return branch?Array.from(required(branch,'items').children,conditionReference):[];
+    }
+    function auditConditionBinding(node,allowedConditions,label) {
+      const mode=required(node,'conditionType');
+      const value=(ids.get(mode.getAttribute(refAttr)) || mode).textContent;
+      const condition=child(node,'condition');
+      if (!['none','true','false'].includes(value) || (value==='none' ? condition :
+        !condition || child(node,'conditionIsAvalible')?.getAttribute('sixx.type')!=='True'))
+        throw new Error('Code Professional: неверный режим условия '+label+'.');
+      if (condition && !allowedConditions.has(conditionReference(condition)))
+        throw new Error('Code Professional: условие вне области '+label+'.');
+    }
+    function auditContacts(inst,allowedConditions) {
+      let count=0;
+      for (const libName of ['inputsLibrary','outputsLibrary']) {
+        const items=required(required(inst,libName),'items');
+        for (const entry of items.children) {
+          const node=ids.get(entry.getAttribute(refAttr)) || entry;
+          if (node.getAttribute('sixx.type')!=='UserCodeMultiBlockInputOutput')
+            throw new Error('Code Professional: недопустимый объект в '+libName);
+          const type=child(node,'type');
+          if (!type || (!type.getAttribute('sixx.type') && !type.getAttribute(refAttr)))
+            throw new Error('Code Professional: отсутствует тип контакта.');
+          auditConditionBinding(node,allowedConditions,'контакта');
+          count++;
+        }
+      }
+      return count;
+    }
+    const mainConditions=conditionsOf(main,'conditionsLibrary');
+    function auditCodeData(codeData,common,mainScope,inst,allowedConditions) {
+      checkScope(codeData,common,mainScope);
+      let parts=0;
+      for (const sectionName of ['declare','setup','loop','function']) {
+        const section=required(codeData,sectionName+'Section');
+        checkScope(section,common,mainScope);
+        const positions=sectionName==='function'?['code']:['start','stop',...(sectionName==='loop'?['insept']:[])];
+        for (const pos of positions) {
+          const holder=child(section,pos+'Part');
+          if (!holder) {
+            if (pos==='insept') continue; // not every FLProg template uses the insertion slot
+            throw new Error('Code Professional: отсутствует '+sectionName+'.'+pos+'Part');
+          }
+          checkScope(holder,common,mainScope);
+          const items=required(holder,'items');
+          for (const part of children(items,'UserCodeMultiBlockCodePartsInstance')) {
+            parts++;
+            checkScope(part,common,mainScope);
+            auditConditionBinding(part,allowedConditions,'фрагмента кода');
+            const sectionValue=required(part,'section').textContent;
+            const positionValue=required(part,'position').textContent;
+            if (sectionValue!==sectionName || positionValue!==(pos==='code'?'neitral':pos==='insept'?'insert':pos))
+              throw new Error('Code Professional: несоответствие метаданных секции '+sectionName+'.'+pos);
+            const codeText=required(part,'codeText');
+            if (codeText.getAttribute('sixx.type')!=='OrderedCollection')
+              throw new Error('Code Professional: повреждён codeText.');
+            for (const edit of Array.from(codeText.children)) {
+              if (edit.getAttribute('sixx.type')!=='UserCodeMultiBlockEditorCodeObject')
+                throw new Error('Code Professional: недопустимый объект кода.');
+              const kind=required(edit,'type').textContent;
+              if (kind!=='plainText' && kind!=='codeTag')
+                throw new Error('Code Professional: неизвестный тип объекта кода '+kind);
+              const val=required(edit,'value');
+              if (kind==='plainText' && val.getAttribute('sixx.type')!=='String')
+                throw new Error('Code Professional: повреждён текст программы.');
+              if (kind==='codeTag' && !val.getAttribute('sixx.type') && !val.getAttribute(refAttr))
+                throw new Error('Code Professional: повреждён тег программы.');
+              if (kind==='codeTag') {
+                const tag=ids.get(val.getAttribute(refAttr)) || val;
+                const type=tag.getAttribute('sixx.type');
+                const target=child(tag,'object');
+                if (type==='UserCodeMultiBlockUseInCodeMultiBlockUUIDTag' &&
+                    (target || required(tag,'id').getAttribute('sixx.type')!=='SmallInteger'))
+                  throw new Error('Code Professional: неверный тег идентификатора мультиблока.');
+                if (type==='UserCodeMultiBlockUseInCodeUUIDTag' &&
+                    (common || !target || ids.get(target.getAttribute(refAttr))!==inst ||
+                     required(tag,'id').getAttribute('sixx.type')!=='SmallInteger'))
+                  throw new Error('Code Professional: неверная ссылка тега на экземпляр блока.');
+              }
+            }
+          }
+        }
+      }
+      return parts;
+    }
+    let parts=auditCodeData(required(main,'codeData'),true,true,null,new Set(mainConditions));
+    let contacts=0;
+    for (const inst of blocks) {
+      const commonConditions=new Set([...mainConditions,...conditionsOf(inst,'commonConditionsLibrary')]);
+      const instanceConditions=new Set([...commonConditions,...conditionsOf(inst,'instanceConditionsLibrary')]);
+      contacts+=auditContacts(inst,instanceConditions);
+      parts+=auditCodeData(required(inst,'commonCodeData'),true,false,inst,commonConditions)+
+        auditCodeData(required(inst,'codeData'),false,false,inst,instanceConditions);
+    }
+    if (!parts) throw new Error('Code Professional: отсутствуют секции C++ кода.');
+    return {parts,contacts,objects:ids.size};
+  }
+  function utf16le(s) {
+    const v=new Uint8Array(2+s.length*2); v[0]=255;v[1]=254;
+    for(let i=0;i<s.length;i++){const n=s.charCodeAt(i);v[2+2*i]=n&255;v[3+2*i]=n>>>8;}return v;
+  }
+  root.ino2ubiProfessional={build,utf16le,validateParameterDefault,collectStringParameters,parameterEditorOptions,
+    conditionOperandOptions,conditionLinks:CONDITION_LINKS,codePartSections:CODE_PART_SECTIONS,codePartPositions,inspectCodeLayout,
+    parameterTypes:Object.freeze([...RECOGNIZED])};
+})(window);

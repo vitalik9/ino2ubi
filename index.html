@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0f1419">
+  <meta name="description" content="Конвертер Arduino (.ino) в пользовательские блоки FLProg (.ubi). Работает в браузере, без сервера.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="ino2ubi">
+  <title>ino2ubi — конвертер Arduino в блоки FLProg</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="apple-touch-icon" href="icons/icon.svg">
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="header-row">
+        <div>
+          <h1>ino2ubi</h1>
+          <p class="tagline">Конвертер Arduino (.ino) в пользовательские блоки FLProg (.ubi)</p>
+          <p class="version"><strong>Цель: ESP32 · FLProg · Code Professional</strong></p>
+          <p class="version">Версия <span id="versionSpan" data-release-version>—</span> (работает в браузере, без сервера)</p>
+          <p class="version">Дата обновления <time id="lastUpdatedSpan" data-release-date>—</time></p>
+        </div>
+        <div class="actions header-actions">
+          <button type="button" id="btnHelp" class="btn btn-secondary" title="Справка по работе">Справка</button>
+          <button type="button" id="btnAiGuide" class="btn btn-secondary">Инструкция для ИИ</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="main">
+      <section class="panel code-panel">
+        <div class="panel-head">
+          <h2>Код Arduino</h2>
+          <div class="actions">
+            <input type="file" id="fileIno" accept=".ino,.txt,.cpp,.c,.h,.hpp,.json" hidden>
+            <button type="button" id="btnLoad" class="btn btn-secondary">Открыть файл / проект</button>
+            <button type="button" id="btnSaveProject" class="btn btn-secondary" title="Сохранить настройки ролей и редактирование как проект .i2u.json">Сохранить проект</button>
+            <button type="button" id="btnClear" class="btn btn-secondary">Очистить</button>
+            <button type="button" id="btnParse" class="btn btn-primary">Парсить код</button>
+            <button type="button" id="btnParseRemoteXY" class="btn btn-secondary" title="Разобрать .ino, созданный редактором RemoteXY">Парсить RemoteXY</button>
+            <label class="core-label" for="coreVersion">ESP32 Core <select id="coreVersion" aria-label="Версия ESP32 Arduino Core"><option value="2.0.17" selected>2.0.17</option><option value="3.3.11">3.3.11</option></select></label>
+            <button type="button" id="btnCheckEsp32" class="btn btn-secondary">Проверить ESP32</button>
+          </div>
+        </div>
+        <textarea id="codeInput" class="code-input" placeholder="Вставьте Arduino-скетч (setup, loop, переменные, функции)…"></textarea>
+      </section>
+
+      <section class="panel right-panel">
+        <div class="tabs">
+          <button type="button" class="tab active" data-tab="variables">Переменные</button>
+          <button type="button" class="tab" data-tab="functions">Функции</button>
+          <button type="button" class="tab" data-tab="generation">Код и условия</button>
+          <button type="button" class="tab" data-tab="package">Пакет</button>
+        </div>
+
+        <div id="tabVariables" class="tab-content active">
+          <p class="hint">Найденные переменные и #define. Двойной клик по строке — редактирование.</p>
+          <div class="table-wrap">
+            <table class="data-table" id="varTable">
+              <thead>
+                <tr>
+                  <th>Имя</th>
+                  <th>Тип</th>
+                  <th>Роль</th>
+                  <th>Псевдоним</th>
+                  <th>По умолчанию</th>
+                  <th>Свойства</th>
+                </tr>
+              </thead>
+              <tbody id="varBody"></tbody>
+            </table>
+          </div>
+          <div class="parameter-candidates">
+            <button type="button" id="btnSuggestParameters" class="btn btn-secondary">Найти пользовательские параметры</button>
+            <p id="parameterCandidatesStatus" class="status" role="status" hidden></p>
+            <div id="parameterCandidates" hidden>
+              <div class="table-wrap">
+                <table class="data-table" aria-label="Кандидаты в пользовательские параметры">
+                  <thead>
+                    <tr>
+                      <th>Выбор</th>
+                      <th>Имя</th>
+                      <th>Тип</th>
+                      <th>Значение</th>
+                      <th>Форма</th>
+                      <th>Область</th>
+                      <th>Назначение</th>
+                      <th>Свойства</th>
+                    </tr>
+                  </thead>
+                  <tbody id="parameterCandidatesBody"></tbody>
+                </table>
+              </div>
+              <div class="actions">
+                <button type="button" id="btnApplyParameterCandidates" class="btn btn-primary" disabled>Подтвердить выбранные</button>
+                <button type="button" id="btnCancelParameterCandidates" class="btn btn-secondary">Отмена</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="tabFunctions" class="tab-content">
+          <p class="hint">Обычный код: пользовательские функции (двойной клик — редактирование). RemoteXY: просмотр автоматически создаваемых setup() и loop(); для изменения логики редактируйте исходный скетч.</p>
+          <div class="table-wrap">
+            <table class="data-table" id="funcTable">
+              <thead>
+                <tr>
+                  <th>Имя</th>
+                  <th>Возврат</th>
+                  <th>Параметры</th>
+                  <th>Тело</th>
+                </tr>
+              </thead>
+              <tbody id="funcBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <section id="tabPackage" class="tab-content">
+          <button type="button" class="btn btn-secondary" id="togglePackage">Создать мультиблок</button>
+          <div id="packageControls" hidden>
+            <div class="form-row"><label for="packageName">Название пакета</label><input id="packageName"></div>
+            <p id="packageActiveBlock" class="hint"></p>
+            <ul id="packageTree" class="generation-list" aria-label="Дерево пакета"></ul>
+            <div class="actions">
+              <button type="button" class="btn btn-secondary" id="addPackageBlock">Добавить блок</button>
+              <button type="button" class="btn btn-secondary" id="addPackageFolder">Добавить папку</button>
+            </div>
+            <form id="packageNodeEditor" class="generation-list" hidden>
+              <div class="form-row"><label for="packageNodeName">Имя блока или папки</label><input id="packageNodeName" required></div>
+              <div class="form-row"><label for="packageNodeParent">Расположение</label><select id="packageNodeParent"></select></div>
+              <div class="actions">
+                <button class="btn btn-primary">Сохранить</button>
+                <button type="button" class="btn btn-secondary" id="packageMoveUp">Выше</button>
+                <button type="button" class="btn btn-secondary" id="packageMoveDown">Ниже</button>
+                <button type="button" class="btn btn-secondary" id="deletePackageNode">Удалить</button>
+              </div>
+            </form>
+            <div class="generation-list">
+              <h3>Общие параметры пакета</h3>
+              <ul id="packageParameters"></ul>
+              <div class="form-row"><label for="packageParameterKey">Имя параметра в C++</label><input id="packageParameterKey"></div>
+              <div class="actions">
+                <button type="button" class="btn btn-secondary" id="addPackageParameter">Добавить параметр</button>
+                <button type="button" class="btn btn-secondary" id="editPackageGeneration">Общий код и условия пакета</button>
+              </div>
+            </div>
+          </div>
+          <p id="packageStatus" class="status" role="status"></p>
+        </section>
+
+        <section id="tabGeneration" class="tab-content">
+          <p id="packageGenerationContext" class="hint" hidden></p>
+          <p id="generationUnavailable" class="hint">Разберите обычный Arduino-скетч, чтобы настроить код и условия.</p>
+          <div id="generationControls" hidden>
+            <div class="generation-list">
+              <h3>Распределение кода</h3>
+              <div class="field checkbox-field">
+                <input type="checkbox" id="autoCommonCode" checked>
+                <label for="autoCommonCode">Автоматически выделять общий код</label>
+              </div>
+              <p id="autoCommonCodeHint" class="hint">Для многоразового одиночного блока проверяются обращения в скетче и во всех дополнительных фрагментах. Причины сохранения объявлений у экземпляра показаны в распределении кода.</p>
+              <div class="actions">
+                <button type="button" class="btn btn-secondary" id="editCommonCode">Редактировать общий код</button>
+                <button type="button" class="btn btn-secondary" id="toggleCodeLayout" aria-controls="codeLayout" aria-expanded="false">Показать распределение</button>
+              </div>
+              <div id="codeLayout" hidden></div>
+            </div>
+            <div class="generation-list">
+              <h3>Условия</h3>
+              <ul id="generationConditions" aria-label="Условия"></ul>
+              <button type="button" class="btn btn-secondary" id="addGenerationCondition">Добавить условие</button>
+            </div>
+            <div class="generation-list">
+              <h3>Фрагменты кода</h3>
+              <ul id="generationFragments" aria-label="Фрагменты кода"></ul>
+              <button type="button" class="btn btn-secondary" id="addGenerationFragment">Добавить фрагмент</button>
+            </div>
+            <div class="generation-list">
+              <h3>Видимость параметров</h3>
+              <ul id="generationVisibility" aria-label="Видимость параметров"></ul>
+            </div>
+            <div class="generation-list">
+              <h3>Видимость входов и выходов</h3>
+              <ul id="generationContactVisibility" aria-label="Видимость входов и выходов"></ul>
+            </div>
+            <div class="generation-list" id="generationVisibilityGroupSettings">
+              <h3>Групповая видимость и код</h3>
+              <ul id="generationVisibilityGroups" aria-label="Группы видимости"></ul>
+              <div class="actions">
+                <button type="button" class="btn btn-secondary" id="addValueSourceGroup">Настроить источник значения</button>
+                <button type="button" class="btn btn-secondary" id="addChannelCountGroup">Настроить количество каналов</button>
+              </div>
+            </div>
+            <p id="generationStatus" class="status" role="status" hidden></p>
+            <form id="generationEditor" hidden></form>
+          </div>
+        </section>
+
+        <div id="remoteXYEepromBox" class="settings" hidden>
+          <h3>RemoteXY — настройки</h3>
+          <label style="display:block;margin-bottom:10px"><input type="checkbox" id="remoteXYBidirectional" checked> Двустороннее управление (входы _set / _apply для переключателей и полей ввода)</label>
+          <p class="hint">Выход элемента показывает общее значение ESP32. Вход _set задаёт новое значение, _apply применяет его по фронту 0→1. Для следующей команды верните _apply в 0.</p>
+          <p id="remoteXYEepromStatus" class="hint"></p>
+          <label id="remoteXYEepromOffsetLabel" for="remoteXYEepromOffset" hidden>Смещение EEPROM</label>
+          <input id="remoteXYEepromOffset" type="number" value="0" min="0" max="4096" hidden>
+        </div>
+        <div class="settings">
+          <h3>Настройки блока</h3>
+          <div class="field">
+            <label for="blockName">Название блока</label>
+            <input type="text" id="blockName" value="Custom Block" placeholder="Имя блока в FLProg">
+          </div>
+          <div class="field">
+            <label for="blockDesc">Описание блока</label>
+            <textarea id="blockDesc" rows="3" placeholder="Описание (подсказка в FLProg)">Автоматически сгенерированный блок</textarea>
+          </div>
+          <div id="professionalSettings" class="professional-settings">
+            <p class="hint">Экспорт только Code Professional. Код, помещающийся в UBI, остаётся внутри блока. Внешние заголовки проверяются как зависимости; отсутствующие библиотеки автоматически не выдумываются.</p>
+          </div>
+          <div class="field checkbox-field">
+            <input type="checkbox" id="allowMultipleInstances" value="1">
+            <label for="allowMultipleInstances">Использовать блок несколько раз в одном проекте FLProg</label>
+          </div>
+          <p class="hint">По умолчанию галочка снята: FLProg разрешит только один экземпляр блока. Если её включить, проверяется изоляция состояния между экземплярами (глобальные массивы встроенных типов изолируются автоматически).</p>
+          <div class="field checkbox-field">
+            <input type="checkbox" id="enableInput" value="1">
+            <label for="enableInput">Вход En (условие выполнения кода в Loop: if(En))</label>
+          </div>
+        </div>
+
+        <button type="button" id="btnGenerate" class="btn btn-accent btn-block">Сгенерировать Code Professional .ubi</button>
+        <p id="formatHelp" class="hint">Экспорт Code Professional: один файл .ubi. Проверьте импорт и компиляцию в FLProg.</p>
+        <p id="status" class="status"></p>
+        <div id="esp32Diagnostics" class="esp32-diagnostics" role="region" aria-label="Результаты проверки кода" aria-live="polite" hidden></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Справка -->
+  <div id="modalHelp" class="modal" hidden>
+    <div class="modal-backdrop"></div>
+    <div class="modal-box modal-help" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+      <h3 id="helpTitle">Справка по работе с конвертером</h3>
+      <div class="help-content">
+        <details class="full-guide" id="helpOverview" open>
+          <summary><strong>Основная справка — актуальная сборка INO2UBI</strong></summary>
+          <p>INO2UBI <span data-release-version>—</span>. Дата обновления <time data-release-date>—</time>.</p>
+          <p><strong>Обычный блок:</strong> откройте или вставьте Arduino <code>.ino</code>, выберите «Парсить код», проверьте интерфейс и диагностику ESP32, затем экспортируйте <code>Code Professional (.ubi)</code> и импортируйте его в FLProg.</p>
+          <p><strong>Имя и описание блока:</strong> файл начинается с многострочного комментария <code>/* ... */</code>, первая содержательная строка — <code>Название блока: EnglishName</code>. В том же комментарии описываются алгоритм, входы, выходы, параметры, сбои и зависимости.</p>
+          <p><strong>Метки объявлений:</strong> <code>// in</code> — вход, <code>// out</code> — выход, <code>// variable</code> — внутреннее состояние, <code>// par: Русская подпись</code> — параметр. Маркер должен быть в одной строке с C++-объявлением.</p>
+          <p><strong>Русская подпись и отдельная справка параметра:</strong></p>
+          <pre><code>float bedLengthM = 4.0f; // par: Длина грядки, м | description: Длина для расчёта площади грядки.</code></pre>
+          <p>Текст после <code>par:</code> становится названием параметра, а после <code>| description:</code> — отдельным полем <code>description</code> в экспортируемом <code>.ubi</code>. Общий комментарий блока не заменяет индивидуальное описание параметра.</p>
+          <p><strong>RadioButton</strong> — выбор одного варианта; <code>choices:</code> допускается перед <code>description:</code> или после него:</p>
+          <pre><code>uint8_t Mode = 1; // par: Режим | choices: 0=Выкл; 1=Авто | description: Выберите режим.</code></pre>
+          <p>В <code>choices:</code> требуется минимум два варианта <code>число=Подпись</code>, разделённые <code>;</code>. Начальное значение должно присутствовать среди вариантов. Старый вариант <code>// par: Подпись</code> остаётся допустимым, но отдельное описание пустое.</p>
+          <p><strong>Настройки экспорта:</strong> «Использовать блок несколько раз» по умолчанию выключено (<code>isUseItOnce=True</code>); включение разрешает повторные экземпляры, но не устраняет конфликты общих аппаратных ресурсов. «Вход En» добавляет условие выполнения пользовательского <code>loop()</code>; при <code>En=false</code> выходы автоматически не сбрасываются.</p>
+          <p><strong>Ядро и сеть:</strong> ESP32 Arduino Core <code>2.0.17</code> используется по умолчанию; <code>3.3.11</code> — отдельный выбор в диагностике. Wi-Fi в обычной схеме FLProg подключают внешние штатные блоки, пользовательский блок не должен повторно управлять подключением.</p>
+          <p><strong>RemoteXY:</strong> используйте «Парсить RemoteXY» для ESP32 Core 2.0.17 и RemoteXY 4.1.11. Поддерживается один экземпляр без En. Кнопка «Найти пользовательские параметры» анализирует пользовательский код. Подготовка скетча, подключение и двустороннее управление описаны в инструкции для ИИ.</p>
+          <p><strong>Диагностика:</strong> Tree-sitter проверяет синтаксис C++, дополнительные анализаторы — ограничения преобразования FLProg, параметры, имена, размеры и простую инициализацию глобальных массивов, совместимость API ESP32 и режимы экземпляров. Проверки выполняются при разборе, явной проверке и экспорте. Красные сообщения блокируют экспорт. Нажмите строку сообщения для перехода к исходному коду или настройке; при неоднозначном положении строка не указывается. Исправьте причину по рекомендации и повторно разберите код.</p>
+          <p>Основная панель показывает ошибки; неблокирующие предупреждения анализаторов не означают отказ от экспорта. Проверка не заменяет C++-компилятор, не гарантирует корректность типов, имён, библиотек, всех инициализаторов и алгоритма. Программа запускается локально через <code>index.html</code>, без сервера и интеграции с компилятором.</p>
+          <p><strong>Проверка:</strong> после экспорта проверьте <code>name</code> и <code>description</code> параметров в .ubi, затем видимость в свойствах FLProg и фактическую компиляцию для выбранной ESP32. Результаты диагностики конвертера сами по себе не доказывают работу на плате.</p>
+          <p>Для сохранения редактируемого проекта используйте <code>.i2u.json</code>; это не замена экспортируемому <code>.ubi</code>.</p>
+        </details>
+        <details class="ai-guide" id="aiGuide">
+          <summary><strong>Инструкция для ИИ</strong></summary>
+          <div class="actions">
+            <button type="button" id="btnCopyAiGuide" class="btn btn-secondary">Копировать</button>
+            <button type="button" id="btnDownloadAiGuide" class="btn btn-secondary">Скачать TXT</button>
+          </div>
+          <p id="aiGuideStatus" class="status" role="status" hidden></p>
+          <textarea id="aiGuideText" class="ai-guide-source" aria-label="Текст инструкции для ИИ" readonly spellcheck="false"></textarea>
+        </details>
+        <p class="help-credit">Разработано при помощи ChatGPT</p>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary" id="modalHelpClose">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modalEdit" class="modal" hidden>
+    <div class="modal-backdrop"></div>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modalEditTitle">
+      <h3 id="modalEditTitle">Редактирование</h3>
+      <div id="modalEditBody"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" id="modalCancel">Отмена</button>
+        <button type="button" class="btn btn-primary" id="modalSave">Сохранить</button>
+      </div>
+    </div>
+  </div>
+
+  <template id="parameterEditorTemplate">
+    <p id="parameterEditorHint" class="hint" hidden>Выберите строку и подтвердите её, чтобы применить правки к проекту.</p>
+    <div class="form-row"><label for="parameterName">Имя в FLProg</label><input id="parameterName" type="text"></div>
+    <div class="form-row"><label for="parameterType">Тип</label><select id="parameterType"></select></div>
+    <div class="form-row"><label for="parameterScope">Область</label><select id="parameterScope"></select></div>
+    <div class="form-row"><label for="parameterForm">Форма</label><select id="parameterForm"></select></div>
+    <div class="form-row">
+      <label for="parameterDefault">По умолчанию</label><input id="parameterDefault" type="text">
+      <label for="parameterBooleanDefault" hidden>По умолчанию</label><select id="parameterBooleanDefault" hidden></select>
+    </div>
+    <div class="form-row"><label for="parameterDescription">Описание</label><textarea id="parameterDescription" rows="3"></textarea></div>
+    <div id="parameterBounds" hidden>
+      <div class="form-row"><label for="parameterMinimum">Минимум</label><input id="parameterMinimum" type="text"></div>
+      <div class="form-row"><label for="parameterMaximum">Максимум</label><input id="parameterMaximum" type="text"></div>
+    </div>
+    <fieldset id="parameterChoices" hidden>
+      <legend>Варианты выбора</legend>
+      <div id="parameterChoiceRows"></div>
+      <button type="button" class="btn btn-secondary" id="btnAddParameterChoice">Добавить вариант</button>
+    </fieldset>
+    <p id="parameterEditorStatus" class="status" role="alert" hidden></p>
+  </template>
+
+  <script src="constants.js"></script>
+  <script src="parser.js"></script>
+  <script src="string-params.js"></script>
+  <script src="flprog-header-catalog.js"></script>
+  <script src="library-audit.js"></script>
+  <script src="flprog-api-audit.js"></script>
+  <script src="professional.js"></script>
+  <script src="parameter-candidates.js"></script>
+  <script src="professional-template-data.js"></script>
+  <script src="conversion-safety.js"></script>
+  <script src="runtime-safety.js"></script>
+  <script src="compat.js"></script>
+  <script src="esp32.js"></script>
+  <script src="diagnostics.js"></script>
+  <script src="vendor/tree-sitter/tree-sitter.js"></script>
+  <script src="vendor/tree-sitter/wasm-data.js"></script>
+  <script src="cpp-syntax.js"></script>
+  <script src="remotexy.js"></script>
+  <script src="condition-editor.js"></script>
+  <script src="package-editor.js"></script>
+  <script src="ai-guide.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
