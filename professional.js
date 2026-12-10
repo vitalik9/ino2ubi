@@ -103,7 +103,9 @@
       controlled.add(group.selector);
     }
     function substitute(source,replacements) {
-      return source.replace(/@(\w+)@/g,(_,key)=>{
+      const structural=maskCppRawLiterals(source);
+      return source.replace(/@(\w+)@/g,(match,key,offset)=>{
+        if (structural[offset]!=='@') return match;
         if (!Object.hasOwn(replacements,key) || replacements[key]===undefined)
           throw new Error('Группа видимости: нет значения для @'+key+'@.');
         return replacements[key];
@@ -124,7 +126,7 @@
       }
       if (group.kind==='source') {
         controller(group,'boolean');
-        if (!group.source.includes('@value@')) throw new Error('Укажите @value@ для подстановки источника значения.');
+        if (!maskCppRawLiterals(group.source).includes('@value@')) throw new Error('Укажите @value@ для подстановки источника значения.');
         bind(group.valueParameter,'parameter',addBranch('Параметр','==',false,{value:group.valueParameter}));
         bind(group.input,'input',addBranch('Вход','==',true,{value:group.input}));
       } else if (group.kind==='count') {
@@ -1365,7 +1367,7 @@
     //   compat.js diagnostics instead of being exported without UUID).
     function constructorObjectNames(declaration) {
       const line=String(declaration||'').trim();
-      const match=line.match(/^([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)\s+([^;]+);$/);
+      const match=line.match(/^([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)\s+([\s\S]+);$/);
       if (!match) return [];
       const type=match[1];
       // String is a C++ class with real constructors, although it is also a
@@ -1404,9 +1406,9 @@
     for (const raw of state.static_declarations||[]) {
       const decl=typeof raw==='string'?raw:(raw.code||raw.text||'');
       if (!/^\s*static\s+/.test(decl) || (singleBlockPackage && options.allowMultipleInstances!==true)) continue;
-      const m=decl.match(/^\s*static\s+(?:(?:const|volatile)\s+)*(?:bool|boolean|byte|char|short|int|long|float|double|u?int(?:8|16|32)_t|unsigned\s+(?:char|short|int|long))\s+([A-Za-z_]\w*)\s*(?:\[[1-9][0-9]*\])?\s*(?:=|;|\{)/);
-      if (!m) throw new Error('Code Professional: неподдерживаемое глобальное static-объявление: '+decl);
-      const name=m[1];
+      const m=maskNonCode(decl).match(/^\s*static\s+(?:(?:const|volatile)\s+)*(?:bool|boolean|byte|char|short|int|long|float|double|u?int(?:8|16|32)_t|unsigned\s+(?:char|short|int|long))\s+([A-Za-z_]\w*)\s*(?:\[[1-9][0-9]*\])?\s*(?:=|;|\{)/);
+      const name=cppInferredRawCharArray(decl) || m?.[1];
+      if (!name) throw new Error('Code Professional: неподдерживаемое глобальное static-объявление: '+decl);
       if (staticObjects.has(name) || variables[name] || constructorObjects.has(name) ||
           defines.some(d=>d.name===name) || helpers.some(([key,f])=>(f.name||key)===name))
         throw new Error('Конфликт имени глобальной static-переменной '+name);
@@ -1577,7 +1579,7 @@
         if (alias) declarationPositions.set(alias.name,entry.position);
         for (const name of constructorObjectNames(extraLines[entry.index])) declarationPositions.set(name,entry.position);
       } else if (entry.kind==='static') {
-        const name=staticLines[entry.index]?.match(/\b([A-Za-z_]\w*)\s*(?:\[|\{|=|;)/)?.[1];
+        const name=maskNonCode(staticLines[entry.index]||'').match(/\b([A-Za-z_]\w*)\s*(?:\[|\{|=|;)/)?.[1];
         if (name) declarationPositions.set(name,entry.position);
       }
     }
@@ -1811,7 +1813,9 @@
       if (!dt || (!dt.getAttribute('sixx.type') && !dt.getAttribute(refAttr)))
         throw new Error('Code Professional: у контакта или параметра отсутствует ссылка на тип данных.');
     }
-    const xml=new XMLSerializer().serializeToString(b.doc);
+    // XML normalizes literal CR characters on read. A character reference
+    // preserves the original line endings in code and other string values.
+    const xml=new XMLSerializer().serializeToString(b.doc).replace(/\r/g,'&#13;');
     const checked=new DOMParser().parseFromString(xml,'application/xml');
     ensureXml(checked);
     auditProfessionalStructure(checked);

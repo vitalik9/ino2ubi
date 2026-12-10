@@ -138,7 +138,8 @@
     ];
     for (const raw of declarations) {
       const decl = String(raw || '');
-      const match = decl.match(/\b([A-Za-z_][A-Za-z_0-9]*)\s*((?:\[[^\]]*\]\s*)+)\s*(?==|;)/);
+      if (cppInferredRawCharArray(decl)) continue;
+      const match = arrayDeclarator(decl);
       if (!match) continue;
       for (const dim of match[2].matchAll(/\[([^\]]*)\]/g)) {
         const size = dim[1].trim();
@@ -151,7 +152,7 @@
     // reconstructs the real declaration without losing its [size].
     if (typeof parseArduinoCode === 'function' && parsed) {
       const current = parseArduinoCode(source);
-      const freshArrays = (current.static_declarations || []).filter(d => /\[[^\]]*\]/.test(d));
+      const freshArrays = (current.static_declarations || []).filter(arrayDeclarator);
       for (const decl of freshArrays) {
         const overflow = literalArrayOverflow(decl);
         if (overflow) addError('Массив ' + overflow.name + '[' + overflow.size + ']: слишком много элементов инициализации (' + overflow.count + ').');
@@ -163,7 +164,8 @@
         }
       }
     }
-    if (/\b(?:bufferSize|BufferSize)\b/.test(source) && /\[[1-9][0-9]*\]/.test(source))
+    const structural = maskNonCode(source);
+    if (/\b(?:bufferSize|BufferSize)\b/.test(structural) && /\[[1-9][0-9]*\]/.test(structural))
       warnings.push('При использовании отдельного bufferSize ограничивайте его фактической ёмкостью массива, чтобы избежать выхода за границы.');
     return { errors, warnings };
   }
@@ -237,10 +239,10 @@
   // silently. Block them with an explicit location instead.
   // Name of a global array from a parser declaration such as `const int values[10] = {0};`.
   const PRIMITIVE_ARRAY_ELEMENTS = /^(?:int|long|short|char|bool|boolean|byte|float|double|String|u?int(?:8|16|32)_t)$/;
-  function arrayDeclName(decl) {
-    const head = String(decl).split('=')[0];
-    const m = head.match(/([A-Za-z_]\w*)\s*\[/);
-    return m ? m[1] : null;
+  function arrayDeclarator(decl) {
+    const source = String(decl), initializer = findParameterDefault(source);
+    const head = maskNonCode(initializer < 0 ? source : source.slice(0, initializer));
+    return /\b([A-Za-z_]\w*)\s*((?:\[[^\]]*\]\s*)+)\s*(?:PROGMEM\s*)?(?=;|\{|$)/.exec(head);
   }
 
   function validateConverterInput(code, parsed, enableInput, allowMultipleInstances = false, { checkFlow = true } = {}) {
@@ -286,8 +288,9 @@
       if (promotedDeclarations.get('static_declarations')?.has(index)) continue;
       const decl=String(raw).trim();
       if (!/^static\s+/.test(decl)) continue;
+      if (cppInferredRawCharArray(decl)) continue;
       const primitive=/^static\s+(?:(?:const|volatile)\s+)*(?:bool|boolean|byte|char|short|int|long|float|double|u?int(?:8|16|32)_t|unsigned\s+(?:char|short|int|long))\s+[A-Za-z_]\w*\s*(?:\[[1-9][0-9]*\]\s*)?(?:=\s*[^;]+|\{[^;]*\})?;$/;
-      if (!primitive.test(decl))
+      if (!primitive.test(maskNonCode(decl)))
         errors.push('Глобальная static-конструкция не может быть безопасно изолирована по экземплярам: '+decl.slice(0,90));
     }
     if (/\b(?:enum|struct|class|union)\s+[A-Za-z_]\w*\s*[{;:]/.test(declarations))
@@ -317,8 +320,8 @@
     const arrayNames = [];
     for (const raw of (fresh.static_declarations || [])) {
       const d = String(raw).trim();
-      if (!/\[[^\]]*\]/.test(d) || /^static\b/.test(d)) continue;
-      const nm = arrayDeclName(d);
+      if (/^static\b/.test(d)) continue;
+      const nm = arrayDeclarator(d)?.[1];
       if (nm) arrayNames.push(nm);
     }
     {
@@ -351,9 +354,8 @@
     }
     const structural = typeof maskNonCode === 'function' ? maskNonCode(String(code)) : String(code);
     // Early detection of unsupported arbitrary globals without preventing include directives.
-    const full = String(code || '');
     // CPP-MULTILINE is reported with its line by conversion-safety.js; keep a fallback if it is absent.
-    if (!root.ino2ubiConversionSafety && /^\s*#define[^\n]*\\\s*$/m.test(full))
+    if (!root.ino2ubiConversionSafety && /^\s*#define[^\n]*\\\s*$/m.test(structural))
       errors.push('Многострочный #define с продолжением строки пока не поддерживается безопасно.');
     if (/\b(?:WiFi|Wire|Serial|Serial1|Serial2)\s*\.\s*begin\s*\(/.test(structural))
       warnings.push('Общий аппаратный ресурс: убедитесь, что Wi-Fi, I2C или UART инициализируется единственным владельцем.');
@@ -364,19 +366,21 @@
           hit.advice + ' Либо снимите галочку «Использовать блок несколько раз в одном проекте».');
     }
     // An unrecognized annotated input/output/parameter must never disappear.
-    for (const line of globals.split('\n')) {
-      if (!/\/\/\s*(?:in|out|par|input|output|parameter)(?=\s*(?::|$))/i.test(line)) continue;
-      const decl = line.split('//')[0].trim();
+    maskComments(globals, pos=>{
+      const end = globals.indexOf('\n', pos);
+      const comment = globals.slice(pos, end < 0 ? globals.length : end);
+      if (!/^\/\/\s*(?:in|out|par|input|output|parameter)(?=\s*(?::|$))/i.test(comment)) return;
+      const decl = cleanGlobals.slice(globals.lastIndexOf('\n', pos-1)+1, pos).trim();
       const m = decl.match(/\b([A-Za-z_]\w*)\s*(?:=[^;]*|\{[^;]*\})?;\s*$/);
       if (m && !Object.prototype.hasOwnProperty.call(fresh.variables||{},m[1]))
         errors.push('Помеченное объявление '+m[1]+' не распознано как контакт/параметр FLProg: экспорт заблокирован.');
-    }
+    });
     // The generator groups variables, constructors and helpers; reject known
     // dependency-on-source-order patterns rather than moving declarations blindly.
     const knownGlobals = Object.keys(fresh.variables || {});
     for (const raw of fresh.extra_declarations || []) {
       const declaration = String(raw);
-      const initializer = declaration.replace(/^[^=(]*[=(]/,'');
+      const initializer = maskNonCode(declaration).replace(/^[^=(]*[=(]/,'');
       const firstName = knownGlobals.find(n => new RegExp('\\b'+n+'\\b').test(initializer));
       if (firstName && !/^PubSubClient\s/.test(declaration) &&
           !(Array.isArray(parsed.declaration_order) && parsed.declaration_order.length))
@@ -416,8 +420,8 @@
       if (vars.En && vars.En.role !== 'input') taken.push('переменная/параметр En');
       if ((parsed.defines || []).some(d => d.name === 'En')) taken.push('#define En');
       if (Object.entries(parsed.functions || {}).some(([key, f]) => (f.name || key) === 'En')) taken.push('функция En');
-      if ((fresh.extra_declarations || []).some(d => /(?:^|[\s*&,])En\s*(?:[;=({,\[]|$)/.test(String(d)))) taken.push('глобальный объект En');
-      if ((fresh.static_declarations || []).some(d => /\bEn\s*(?:[;=\[,])/.test(String(d)))) taken.push('глобальный массив/static En');
+      if ((fresh.extra_declarations || []).some(d => /(?:^|[\s*&,])En\s*(?:[;=({,\[]|$)/.test(maskNonCode(String(d))))) taken.push('глобальный объект En');
+      if ((fresh.static_declarations || []).some(d => /\bEn\s*(?:[;=\[,])/.test(maskNonCode(String(d))))) taken.push('глобальный массив/static En');
       if (pins.some(([n, v]) => v.role !== 'parameter' && n !== 'En' && (v.alias || n) === 'En')) taken.push('контакт с псевдонимом En');
       if (taken.length)
         errors.push('Имя En занято (' + taken.join(', ') + '): автоматический вход En создать нельзя. Переименуйте идентификатор в коде или отключите галочку En.');
@@ -436,19 +440,19 @@
     if (new Set(aliases).size !== aliases.length) errors.push('Повторяются названия входов или выходов.');
     for (const [key, fn] of Object.entries(parsed.functions || {})) {
       const fnName = fn.name || key;
-      if (/(?:^|,)\s*[^,]*?=/.test(fn.params || ''))
+      if (splitFunctionParameters(fn.params || '').some(p=>findParameterDefault(p)>=0))
         warnings.push('Функция ' + fnName + ' имеет параметры по умолчанию: FLProg может не сохранить значения по умолчанию; передавайте их явно при вызове.');
-      if (/[.]{3}|\(\s*\*/.test(fn.params || ''))
+      if (/[.]{3}|\(\s*\*/.test(maskNonCode(fn.params || '')))
         warnings.push('Функция ' + fnName + ' использует параметры, требующие ручной проверки после конвертации.');
     }
-    if (/\bdelay\s*\(/.test(code)) warnings.push('delay() блокирует выполнение других блоков FLProg.');
-    if (/\bfor\s*\(\s*;\s*;\s*\)/.test(maskNonCode(code)))
+    if (/\bdelay\s*\(/.test(structural)) warnings.push('delay() блокирует выполнение других блоков FLProg.');
+    if (/\bfor\s*\(\s*;\s*;\s*\)/.test(structural))
       warnings.push('Бесконечный цикл может остановить выполнение схемы FLProg.');
     // Conditionals outside functions are already blocked above; inside function
     // bodies they are kept verbatim and only need a review.
     if (cppDirectives(code).some(d=>d.depth && /^(?:if|ifdef|ifndef)$/.test(d.kind)))
       warnings.push('Условная компиляция #if/#ifdef внутри функций сохраняется; проверьте результат после импорта.');
-    if (/^\s*#define\s+\w+\(/m.test(code))
+    if (/^\s*#define\s+\w+\(/m.test(structural))
       warnings.push('Функциональный макрос #define: проверьте сохранение определения и вызовов в итоговом C++ FLProg.');
     // conversion-safety.js / runtime-safety.js produce ID-tagged findings with line numbers.
     // Professional keeps complete signatures and the parser's declaration order.
@@ -466,29 +470,13 @@
 
   // Preserve comments and strings when substituting identifiers for edited pin aliases.
   function replaceCodeIdentifiers(code, map) {
-    let result = '', i = 0, state = 'code';
-    while (i < code.length) {
-      const ch = code[i], next = code[i + 1];
-      if (state === 'code') {
-        if (ch === '/' && next === '/') { state = 'line'; result += '//'; i += 2; continue; }
-        if (ch === '/' && next === '*') { state = 'block'; result += '/*'; i += 2; continue; }
-        if (ch === '"' || ch === "'") { state = ch; result += ch; i++; continue; }
-        if (/[A-Za-z_]/.test(ch)) {
-          let j = i + 1;
-          while (j < code.length && /[A-Za-z0-9_]/.test(code[j])) j++;
-          const word = code.slice(i, j);
-          result += Object.prototype.hasOwnProperty.call(map, word) ? map[word] : word;
-          i = j; continue;
-        }
-      } else if (state === 'line' && ch === '\n') state = 'code';
-      else if (state === 'block' && ch === '*' && next === '/') {
-        result += '*/'; i += 2; state = 'code'; continue;
-      } else if ((state === '"' || state === "'") && ch === '\\') {
-        result += code.slice(i, i + 2); i += 2; continue;
-      } else if (ch === state) state = 'code';
-      result += ch; i++;
+    let result = '', cursor = 0;
+    for (const {text,pos} of cppTokens(code)) {
+      if (!/^[A-Za-z_]\w*$/.test(text) || !Object.prototype.hasOwnProperty.call(map,text)) continue;
+      result += code.slice(cursor,pos) + map[text];
+      cursor = pos + text.length;
     }
-    return result;
+    return result + code.slice(cursor);
   }
 
   root.ino2ubiCompat = { readText, openSourceFile, makeProject, restoreSettings, validateProjectState,

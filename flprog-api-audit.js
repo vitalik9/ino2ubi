@@ -3,24 +3,9 @@
  */
 (function(root){
  'use strict';
- function mask(code){
-  // Keep length/offsets, mask C++ comments and literals to avoid false positives.
-  let out='',i=0,state='code';
-  while(i<code.length){
-   const c=code[i],n=code[i+1];
-   if(state==='line'){if(c==='\n'){out+='\n';state='code';}else out+=' ';i++;continue;}
-   if(state==='block'){if(c==='*'&&n==='/'){out+='  ';i+=2;state='code';}else{out+=c==='\n'?'\n':' ';i++;}continue;}
-   if(state==='string'||state==='char'){if(c==='\\'){out+='  ';i+=Math.min(2,code.length-i);continue;}if((state==='string'&&c==='"')||(state==='char'&&c==="'"))state='code';out+=c==='\n'?'\n':' ';i++;continue;}
-   if(c==='/'&&n==='/'){out+='  ';i+=2;state='line';continue;}
-   if(c==='/'&&n==='*'){out+='  ';i+=2;state='block';continue;}
-   if(c==='"'||c==="'"){state=c==='"'?'string':'char';out+=' ';i++;continue;}
-   out+=c;i++;
-  }
-  return out;
- }
  function analyze(source){
-  const original=String(source||''), clean=mask(original), warnings=[],errors=[],infos=[];
-  const includes=new Set([...original.matchAll(/^\s*#\s*include\s*[<"]([^>"]+)[>"]/gm)].map(x=>x[1].toLowerCase()));
+  const original=String(source||''), clean=maskNonCode(original), warnings=[],errors=[],infos=[];
+  const includes=new Set(cppIncludeHeaders(original).map(header=>header.toLowerCase()));
   function add(msg){if(!warnings.includes(msg))warnings.push(msg);}
   const hints=[
    {type:'FlprogHardwarePwmPin',header:'flprogHardwarePwm.h',library:'Flprog_HardwarePWM'},

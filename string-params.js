@@ -70,7 +70,7 @@
       if (!aliases.has(name)) {
         const stem = (strings.has(name) ? '__ino2ubi_string_' : '__ino2ubi_numeric_') + name;
         let alias = stem, i = 2;
-        while (new RegExp('\\b' + alias + '\\b').test(text) || [...aliases.values()].includes(alias)) alias = stem + '_' + i++;
+        while (new RegExp('\\b' + alias + '\\b').test(masked) || [...aliases.values()].includes(alias)) alias = stem + '_' + i++;
         aliases.set(name, alias);
       }
       replacements.push({start, end:pos + name.length, alias:aliases.get(name)});

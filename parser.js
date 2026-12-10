@@ -6,68 +6,74 @@ const PRIMITIVE_TYPE_REGEX = new RegExp(
   '^(' + PRIMITIVE_TYPES_LIST.map(t => t.replace(/\s+/g, '\\s+')).join('|') + ')\\b\\s+([\\s\\S]+)$'
 );
 
-function maskComments(text,onLineComment) {
-  // Length-preserving scanner. A URL, "//" or "/*" inside a C++ string is not a comment.
-  let result = '', pos = 0, state = 'normal', escaped = false;
-  while (pos < text.length) {
-    const c = text[pos], next = text[pos + 1];
-    if (state === 'line') {
-      if (c === '\n') {
-        if (text[pos-1]!=='\\' && !(text[pos-1]==='\r' && text[pos-2]==='\\')) state='normal';
-        result += c;
-      } else result += ' ';
-      pos++; continue;
-    }
-    if (state === 'block') {
-      if (c === '*' && next === '/') { result += '  '; pos += 2; state = 'normal'; }
-      else { result += c === '\n' ? '\n' : ' '; pos++; }
-      continue;
-    }
-    if (state === 'string' || state === 'char') {
-      result += c;
-      if (escaped) escaped = false;
-      else if (c === '\\') escaped = true;
-      else if ((state === 'string' && c === '"') || (state === 'char' && c === "'")) state = 'normal';
-      pos++; continue;
-    }
-    if (c === '/' && next === '/') { onLineComment?.(pos); state = 'line'; result += '  '; pos += 2; continue; }
-    if (c === '/' && next === '*') { state = 'block'; result += '  '; pos += 2; continue; }
-    if (c==='R' && next==='"') {
-      const head=/^R"([^\s()\\]{0,16})\(/.exec(text.slice(pos,pos+19));
-      if (head) {
-        const end=')'+head[1]+'"';
-        const close=text.indexOf(end,pos+head[0].length);
-        if (close!==-1) {
-          result+=text.slice(pos,close+end.length);
-          pos=close+end.length;
-          continue;
-        }
-      }
-    }
-    if (c === '"') state = 'string';
-    else if (c === "'") state = 'char';
-    result += c; pos++;
+// Match C++11 raw openers at token boundaries, then find their exact closing delimiter.
+function cppRawLiteralAt(source, pos) {
+  const opener = /(?:u8|[uUL])?R"((?:(?![$@\x60()\\])[!-~]){0,16})\(/y;
+  opener.lastIndex = pos;
+  const head = opener.exec(source);
+  if (!head) return null;
+  const close = ')' + head[1] + '"';
+  const stop = source.indexOf(close, opener.lastIndex);
+  return {end:stop < 0 ? source.length : stop + close.length, close, closed:stop >= 0};
+}
+
+function* cppLexemes(source) {
+  const pattern = /\/\/(?:\\\r?\n|[^\r\n])*|\/\*|(?:u8|[uUL])?"(?:\\(?:\r?\n|[^\r\n])|[^"\\\r\n])*"|(?:u8|[uUL])?'(?:\\(?:\r?\n|[^\r\n])|[^'\\\r\n])*'|[A-Za-z_]\w*|\d[\w.']*|::|->|\|\||&&|\+\+|--|[^\s]/g;
+  let match;
+  while ((match = pattern.exec(source))) {
+    const [token] = match, pos = match.index;
+    let kind;
+    if (token === '/*') {
+      const stop = source.indexOf('*/', pattern.lastIndex);
+      pattern.lastIndex = stop < 0 ? source.length : stop + 2;
+      kind = 'block';
+    } else if (token.startsWith('//')) kind = 'line';
+    else if (/^(?:u8|[uUL])?R$/.test(token)) {
+      const raw = cppRawLiteralAt(source, pos);
+      if (raw) { pattern.lastIndex = raw.end; kind = 'raw'; }
+    } else if (/^(?:u8|[uUL])?["']/.test(token)) kind = 'literal';
+    yield {text:source.slice(pos, pattern.lastIndex), pos, kind};
   }
-  return result;
+}
+
+function maskCppLexemes(source, hide) {
+  let result = '', cursor = 0;
+  for (const token of cppLexemes(source)) {
+    if (!hide(token)) continue;
+    result += source.slice(cursor, token.pos) + token.text.replace(/[^\r\n]/g, ' ');
+    cursor = token.pos + token.text.length;
+  }
+  return result + source.slice(cursor);
+}
+
+function maskComments(text, onLineComment) {
+  return maskCppLexemes(text, ({kind,pos})=>{
+    if (kind === 'line') onLineComment?.(pos);
+    return kind === 'line' || kind === 'block';
+  });
 }
 
 function maskNonCode(text) {
-  // Keeps structural braces only; strings containing braces should not close a function.
-  return maskCppLiterals(maskComments(text));
+  return maskCppLexemes(text, token=>Boolean(token.kind));
 }
 
-function maskCppLiterals(text) {
-  return text.replace(/(?:u8|[uUL])?R"([^\s()\\]{0,16})\([\s\S]*?\)\1"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g,
-    match => match.replace(/[^\n]/g, ' '));
+function maskCppRawLiterals(text) {
+  return maskCppLexemes(text, token=>token.kind === 'raw');
 }
 
-function cppTokens(source,commentsMasked=false) {
-  const pattern = /(?:u8|[uUL])?R"([^\s()\\]{0,16})\([\s\S]*?\)\1"|(?:u8|[uUL])?"(?:\\.|[^"\\])*"|(?:u8|[uUL])?'(?:\\.|[^'\\])*'|[A-Za-z_]\w*|\d[\w.']*|::|->|\|\||&&|\+\+|--|[^\s]/g;
-  return Array.from((commentsMasked?source:maskComments(source)).matchAll(pattern), m => ({text:m[0], pos:m.index}));
+function cppTokens(source) {
+  return Array.from(cppLexemes(source))
+    .filter(({kind})=>kind !== 'line' && kind !== 'block')
+    .map(({text,pos})=>({text,pos}));
+}
+
+function cppIncludeHeaders(source) {
+  return cppDirectives(source).filter(d=>d.kind === 'include')
+    .map(d=>/^#[ \t]*include[ \t]*[<"]([^>"]+)[>"]/.exec(d.raw)?.[1]).filter(Boolean);
 }
 
 function cppDirectives(source) {
-  const uncommented=maskComments(source), structural=maskCppLiterals(uncommented);
+  const uncommented=maskComments(source), structural=maskNonCode(uncommented);
   let cursor=0, depth=0;
   return Array.from(structural.matchAll(/^[ \t]*#(?:[^\r\n]*\\\r?\n)*[^\r\n]*/gm),m=>{
     for (;cursor<m.index;cursor++) {
@@ -152,7 +158,7 @@ function cppLocalBindings(source, watched=new Set(), formalNames=new Set(), regi
   const noComments=maskComments(source);
   const branchEnds=[], activeBranches=[];
   const directives=noComments.includes('#')
-    ? maskCppLiterals(noComments).matchAll(/^[ \t]*#(?:[^\r\n]*\\\r?\n)*[^\r\n]*/gm) : [];
+    ? maskNonCode(noComments).matchAll(/^[ \t]*#(?:[^\r\n]*\\\r?\n)*[^\r\n]*/gm) : [];
   let clean='', afterDirective=0;
   for (const match of directives) {
     clean+=noComments.slice(afterDirective,match.index)+match[0].replace(/[^\r\n]/g,' ');
@@ -166,7 +172,7 @@ function cppLocalBindings(source, watched=new Set(), formalNames=new Set(), regi
     if (directive!=='endif') activeBranches.push(match.index);
   }
   clean+=noComments.slice(afterDirective);
-  const tokens=cppTokens(clean,true), size=tokens.length;
+  const tokens=cppTokens(clean), size=tokens.length;
   const text=i=>tokens[i]?.text || '';
   const pos=i=>tokens[i]?.pos ?? source.length;
   const id=i=>/^[A-Za-z_]\w*$/.test(text(i));
@@ -613,22 +619,7 @@ function parseFunctionParams(paramsStr) {
 }
 
 function findParameterDefault(text) {
-  let paren = 0, brace = 0, bracket = 0, inString = null, escaped = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (inString) {
-      if (escaped) escaped = false;
-      else if (ch === '\\') escaped = true;
-      else if (ch === inString) inString = null;
-      continue;
-    }
-    if (ch === '"' || ch === "'") { inString = ch; continue; }
-    if (ch === '(') paren++; else if (ch === ')') paren--;
-    else if (ch === '{') brace++; else if (ch === '}') brace--;
-    else if (ch === '[') bracket++; else if (ch === ']') bracket--;
-    else if (ch === '=' && paren === 0 && brace === 0 && bracket === 0) return i;
-  }
-  return -1;
+  return cppTopLevelSeparators(text, '=')[0] ?? -1;
 }
 
 function parseFunctions(code, entries = {}) {
@@ -696,109 +687,57 @@ function parseFunctions(code, entries = {}) {
   return functions;
 }
 
-function splitTopLevel(text, delimiter) {
-  const parts = [];
-  let buf = [];
+function cppTopLevelSeparators(source, delimiter) {
+  const masked = maskNonCode(source), positions = [];
   let paren = 0, bracket = 0, brace = 0;
-  let inString = false, stringChar = '', escape = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (inString) {
-      buf.push(ch);
-      if (escape) escape = false;
-      else if (ch === '\\') escape = true;
-      else if (ch === stringChar) inString = false;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      inString = true;
-      stringChar = ch;
-      buf.push(ch);
-      continue;
-    }
+  for (let i = 0; i < masked.length; i++) {
+    const ch = masked[i];
     if (ch === '(') paren++;
     else if (ch === ')') paren = Math.max(paren - 1, 0);
     else if (ch === '[') bracket++;
     else if (ch === ']') bracket = Math.max(bracket - 1, 0);
     else if (ch === '{') brace++;
     else if (ch === '}') brace = Math.max(brace - 1, 0);
-    if (ch === delimiter && paren === 0 && bracket === 0 && brace === 0) {
-      const part = buf.join('').trim();
-      if (part) parts.push(part);
-      buf = [];
-    } else buf.push(ch);
+    if (ch === delimiter && !paren && !bracket && !brace) positions.push(i);
   }
-  const tail = buf.join('').trim();
-  if (tail) parts.push(tail);
-  return parts;
+  return positions;
+}
+
+function splitTopLevel(text, delimiter) {
+  let start = 0;
+  return [...cppTopLevelSeparators(text, delimiter), text.length].map(end=>{
+    const part = text.slice(start, end).trim();
+    start = end + 1;
+    return part;
+  }).filter(Boolean);
 }
 
 function splitInitializer(decl) {
-  let paren = 0, bracket = 0, brace = 0;
-  let inString = false, stringChar = '', escape = false;
-  for (let idx = 0; idx < decl.length; idx++) {
-    const ch = decl[idx];
-    if (inString) {
-      if (escape) escape = false;
-      else if (ch === '\\') escape = true;
-      else if (ch === stringChar) inString = false;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      inString = true;
-      stringChar = ch;
-      continue;
-    }
-    if (ch === '(') paren++;
-    else if (ch === ')') paren = Math.max(paren - 1, 0);
-    else if (ch === '[') bracket++;
-    else if (ch === ']') bracket = Math.max(bracket - 1, 0);
-    else if (ch === '{') brace++;
-    else if (ch === '}') brace = Math.max(brace - 1, 0);
-    if (ch === '=' && paren === 0 && bracket === 0 && brace === 0) {
-      const namePart = decl.slice(0, idx).trim();
-      const valuePart = decl.slice(idx + 1).trim();
-      return [namePart, valuePart || null];
-    }
-  }
-  return [decl.trim(), null];
+  const idx = findParameterDefault(decl);
+  return idx < 0 ? [decl.trim(), null] : [decl.slice(0, idx).trim(), decl.slice(idx + 1).trim() || null];
 }
 
 function splitStatements(text) {
-  const statements = [];
-  let buf = [];
-  let paren = 0, bracket = 0, brace = 0;
-  let inString = false, stringChar = '', escape = false;
-  let startIdx = 0;
-  for (let idx = 0; idx < text.length; idx++) {
-    const ch = text[idx];
-    if (inString) {
-      buf.push(ch);
-      if (escape) escape = false;
-      else if (ch === '\\') escape = true;
-      else if (ch === stringChar) inString = false;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      inString = true;
-      stringChar = ch;
-      buf.push(ch);
-      continue;
-    }
-    if (ch === '(') paren++;
-    else if (ch === ')') paren = Math.max(paren - 1, 0);
-    else if (ch === '[') bracket++;
-    else if (ch === ']') bracket = Math.max(bracket - 1, 0);
-    else if (ch === '{') brace++;
-    else if (ch === '}') brace = Math.max(brace - 1, 0);
-    if (ch === ';' && paren === 0 && bracket === 0 && brace === 0) {
-      const statement = buf.join('').trim();
-      if (statement) statements.push([statement, startIdx]);
-      buf = [];
-      startIdx = idx + 1;
-    } else buf.push(ch);
-  }
-  return statements;
+  let start = 0;
+  return cppTopLevelSeparators(text, ';').map(end=>{
+    const item = [text.slice(start, end).trim(), start];
+    start = end + 1;
+    return item;
+  }).filter(([statement])=>statement);
+}
+
+// Only a single unsized const char array with a narrow raw string initializer
+// may retain its compiler-inferred bound. Adjacent narrow strings are allowed.
+function cppInferredRawCharArray(declaration) {
+  const source = maskComments(declaration).trimStart();
+  const head = /^(?:static\s+)?const\s+char\s+(?:PROGMEM\s+)?([A-Za-z_]\w*)\s*\[\s*\]\s*(?:PROGMEM\s*)?=/.exec(source);
+  if (!head) return null;
+  const initializer = source.slice(head[0].length);
+  const tokens = Array.from(cppLexemes(initializer));
+  if (tokens.pop()?.text !== ';' || !tokens.some(token=>token.kind === 'raw')) return null;
+  return tokens.every(({text,kind,pos})=>kind === 'raw'
+    ? /^(?:u8)?R"/.test(text) && cppRawLiteralAt(initializer,pos).closed
+    : kind === 'literal' && /^(?:u8)?"/.test(text)) ? head[1] : null;
 }
 
 function parseGlobalSection(section) {

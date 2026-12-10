@@ -170,8 +170,12 @@
     };
   }
 
+  function hasRemoteXY(source) {
+    return /\bRemoteXY_CONF_PROGMEM\b/.test(maskNonCode(source));
+  }
+
   function sketchTarget(code) {
-    return { label: /\bRemoteXY_CONF_PROGMEM\b/.test(code) ? 'Скетч RemoteXY' : 'Скетч Arduino' };
+    return { label: hasRemoteXY(code) ? 'Скетч RemoteXY' : 'Скетч Arduino' };
   }
 
   function rejectChecks(code, result, target = sketchTarget(code)) {
@@ -317,7 +321,7 @@
       if (packageProject) {
         buildPackage(currentPackage(), { exporting: true });
         result = { errors: [] };
-      } else if (/\bRemoteXY_CONF_PROGMEM\b/.test(code)) {
+      } else if (hasRemoteXY(code)) {
         assertCppSyntax(code);
         if (getCoreVersion() !== '2.0.17') throw new Error('RemoteXY адаптер проверяется только для ESP32 Core 2.0.17.');
         const workspace = prepareRemoteWorkspace({ ...captureWorkspace(), parsedSource: code },
@@ -387,7 +391,7 @@
         const source = normalizeSource(data.code);
         const { en, multiple, core, eeprom, bidirectional } = captureWorkspace();
         const ws = { ...emptyWorkspace(), name: data.name || 'Custom Block', source, en, multiple, core, eeprom, bidirectional };
-        if (/\bRemoteXY_CONF_PROGMEM\b/.test(source)) {
+        if (hasRemoteXY(source)) {
           assertCppSyntax(source, { loaded: true });
           const remote = prepareRemoteWorkspace({ ...ws, parsedSource: source, description: undefined });
           showWorkspace(remote);
@@ -439,7 +443,7 @@
       bidirectional: Boolean(data.settings.remoteXYBidirectional ?? true) };
     if (last === null) return { workspace, checks: null };
     let checks;
-    if (/\bRemoteXY_CONF_PROGMEM\b/.test(last)) {
+    if (hasRemoteXY(last)) {
       if (data.settings.remoteXYBidirectional == null) {
         const { input, output, complex, other } = window.parseRemoteXYWiFi(last).sections;
         const sourceNames = new Set([...input, ...output, ...complex, ...other].map(field => field.name));
@@ -989,7 +993,7 @@
   // in the general parser so old workflows and saved projects still work.
   if (btnParseRemoteXY) btnParseRemoteXY.addEventListener('click', function () {
     const code = codeInput.value;
-    if (!/\bRemoteXY_CONF_PROGMEM\b/.test(code)) {
+    if (!hasRemoteXY(code)) {
       const message = code.trim()
         ? 'Не найдена RemoteXY_CONF_PROGMEM. Вставьте полный Arduino-код из редактора RemoteXY.'
         : 'Вставьте или откройте Arduino-код, созданный редактором RemoteXY.';
@@ -1018,13 +1022,13 @@
       showDiagnosticFailure(error, { source: code });
       return;
     }
-    if (packageProject && /\bRemoteXY_CONF_PROGMEM\b/.test(code)) {
+    if (packageProject && hasRemoteXY(code)) {
       setStatus('Скетч RemoteXY открывается в режиме одиночного блока.', true);
       return;
     }
     // Dedicated RemoteXY parser: these generated sketches require a packed
     // GUI structure and FLProg-owned Wi-Fi, not ordinary #define processing.
-    if (/\bRemoteXY_CONF_PROGMEM\b/.test(code)) {
+    if (hasRemoteXY(code)) {
       try {
         const sameSource = remoteXYMode && parsedSource === code;
         const workspace = prepareRemoteWorkspace({ ...captureWorkspace(), parsedSource: code,
@@ -1214,7 +1218,7 @@
 
   function reconcileSketch(code, lastSource, previous, revalidate = false) {
     const { leading_comment, ...fresh } = window.parseArduinoCode(code);
-    if (lastSource === null || (!revalidate && /\bRemoteXY_CONF_PROGMEM\b/.test(lastSource)))
+    if (lastSource === null || (!revalidate && hasRemoteXY(lastSource)))
       return { leading_comment, draft: fresh, validate: false, notices: [] };
     if (code === lastSource && !revalidate) return { leading_comment, draft: previous, validate: false, notices: [] };
 
@@ -1447,7 +1451,7 @@
       if (!code.trim()) throw new Error('Вставьте код Arduino.');
       assertCppSyntax(code);
       if (parsedSource !== code) {
-        if (/\bRemoteXY_CONF_PROGMEM\b/.test(code)) {
+        if (hasRemoteXY(code)) {
           prepareRemoteWorkspace({ ...captureWorkspace(), parsedSource: code },
             remoteXYMode ? { previous: state, previousSource: parsedSource } : undefined);
         } else {
@@ -1556,7 +1560,7 @@
     if (activePackageBlock === null) throw new Error('Сначала добавьте или откройте блок пакета.');
     const source = normalizeSource(data.code);
     assertCppSyntax(source, { loaded: true });
-    if (/\bRemoteXY_CONF_PROGMEM\b/.test(source)) throw new Error('Скетч RemoteXY открывается в режиме одиночного блока.');
+    if (hasRemoteXY(source)) throw new Error('Скетч RemoteXY открывается в режиме одиночного блока.');
     const { leading_comment, draft, notices } = reconcileSketch(source, parsedSource, state);
     if (!['setup', 'loop'].every(name => draft.entry_points.includes(name))) throw new Error('Для блока нужны функции Arduino setup() и loop().');
     const ws = { ...captureWorkspace(), source, parsedSource: source, state: draft,

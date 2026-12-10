@@ -118,7 +118,7 @@
         ['I2C',/\bWire\s*\.\s*begin\s*\(/g],
         ['SPI',/\bSPI\s*\.\s*begin\s*\(/g]
       ]) {
-        const hits=[...setup.body.matchAll(re)];
+        const hits=[...maskNonCode(setup.body).matchAll(re)];
         if (hits.length>1) emit(setup.start+hits[1].index,'RESOURCE-DUPLICATE',
           label+' инициализируется несколько раз в setup(); проверьте управление общим ресурсом.');
       }

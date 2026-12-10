@@ -103,8 +103,9 @@
 
   function lex(source, checkBrackets, directives = []) {
     const openings = [];
-    const token = /\/\/(?:\\\r?\n|[^\r\n])*|\/\*|(?:u8|[uUL])?R"[^\s()\\]{0,16}\(|[A-Za-z_]\w*|\d[\w.']*|["'()[\]{}]/g;
+    const token = /\/\/(?:\\\r?\n|[^\r\n])*|\/\*|[A-Za-z_]\w*|\d[\w.']*|["'()[\]{}]/g;
     const masked = [];
+    let hasRawLiteral = false;
     let cursor = 0, directiveIndex = 0, match;
     while ((match = token.exec(source))) {
       const [value] = match;
@@ -115,11 +116,12 @@
         const stop = source.indexOf('*/', end);
         if (stop < 0) return issue(offset, 'Не закрыт комментарий /*.', 'Добавьте */ в конце комментария.');
         end = stop + 2;
-      } else if (value.includes('R"')) {
-        const close = ')' + value.slice(value.indexOf('"') + 1, -1) + '"';
-        const stop = source.indexOf(close, end);
-        if (stop < 0) return issue(offset, 'Не закрыт сырой строковый литерал.', `Завершите литерал последовательностью ${close}.`);
-        end = stop + close.length;
+      } else if (/^(?:u8|[uUL])?R$/.test(value) && source[end] === '"') {
+        const raw = cppRawLiteralAt(source, offset);
+        if (!raw) return issue(offset, 'Недопустимый разделитель сырого строкового литерала.', 'Используйте до 16 допустимых символов в разделителе.');
+        if (!raw.closed) return issue(offset, 'Не закрыт сырой строковый литерал.', 'Завершите литерал последовательностью ' + raw.close + '.');
+        end = raw.end;
+        hasRawLiteral = true;
       } else if (value === '"' || value === "'") {
         const literal = (value === '"' ? /"(?:\\(?:\r?\n|[^\r\n])|[^"\\\r\n])*"/y :
           /'(?:\\(?:\r?\n|[^\r\n])|[^'\\\r\n])*'/y);
@@ -148,7 +150,7 @@
       return issue(offset, `Не закрыта скобка ${value}.`, `Добавьте соответствующую скобку ${closing.get(value)}.`);
     }
     masked.push(source.slice(cursor));
-    return { masked: masked.join('') };
+    return { masked: masked.join(''), hasRawLiteral };
   }
 
   function flowIssue(rootNode, prefixLength, bodySection) {
@@ -231,9 +233,32 @@
     }
   }
 
+  function projectRawStringRuns(source, masked) {
+    const runs = [];
+    let run;
+    for (const {text,pos,kind} of cppLexemes(source)) {
+      if (kind !== 'raw' && !(kind === 'literal' && /^(?:u8|[uUL])?"/.test(text))) {
+        run = undefined;
+        continue;
+      }
+      if (!run) runs.push(run = {start:pos, end:pos, raw:false});
+      run.end = pos + text.length;
+      run.raw ||= kind === 'raw';
+    }
+    for (const {start,end,raw} of runs) {
+      if (!raw) continue;
+      const replacement = blank(source.slice(start,end-2)) + '""';
+      source = source.slice(0,start) + replacement + source.slice(end);
+      masked = masked.slice(0,start) + replacement + masked.slice(end);
+    }
+    return {source,masked};
+  }
+
   function inspect(source, body, template, bodySection, flow) {
     const placeholders = [];
+    const templateCode = template ? maskCppRawLiterals(source) : source;
     const input = template ? source.replace(/@(?:value|input|output|parameter|index)@/g, (placeholder, start) => {
+      if (templateCode[start] !== '@') return placeholder;
       placeholders.push([start, start + placeholder.length]);
       return 'x' + blank(placeholder.slice(1));
     }) : source;
@@ -260,9 +285,16 @@
       let problem = lexical.offset !== undefined ? lexical : null;
       if (!problem && !hasStructuralMacro) {
         let projected = maskCppDirectives(maskComments(active), directives);
-        const masked = maskCppDirectives(lexical.masked, directives);
+        let masked = maskCppDirectives(lexical.masked, directives);
         for (const { 0: word, index: offset } of masked.matchAll(attributes)) {
           projected = projected.slice(0, offset) + blank(word) + projected.slice(offset + word.length);
+        }
+        // Lexing verified the delimiters. Use a single empty string for each
+        // adjacent string sequence containing a raw token, at its original end.
+        if (lexical.hasRawLiteral) {
+          const result = projectRawStringRuns(projected, masked);
+          projected = result.source;
+          masked = result.masked;
         }
         problem = treeIssue(projected, masked, body, bodySection, flow);
       }

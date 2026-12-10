@@ -17,7 +17,7 @@
   // an arbitrary numeric macro defines an array length.
   function numericDefineAdvice(code, name) {
     const escaped = escapeRegex(name);
-    const directive = new RegExp('^[ \t]*#\\s*define\\s+' + escaped + '\\b([^\\r\\n]*)', 'm').exec(code);
+    const directive = new RegExp('^[ \t]*#\\s*define\\s+' + escaped + '\\b([^\\r\\n]*)', 'm').exec(maskCppRawLiterals(code));
     if (!directive) return 'Замените числовой макрос литералом или обычной переменной с пометкой // variable.';
     const raw = directive[1].replace(/\/\/.*$/, '').trim();
     const literal = /^[+\-]?(?:0[xX][0-9a-fA-F]+|0[bB][01]+|\d+(?:\.\d+)?)(?:[uUlLfF]*)$/.test(raw);
@@ -103,6 +103,7 @@
 
   function locate(code, message) {
     const clean = mask(code);
+    const directives = maskCppRawLiterals(maskComments(code));
     let m, idx = -1, advice = '';
     if ((m = message.match(/^(?:FlprogHardwarePwmPin|ModbusRTU)\s+([A-Za-z_]\w*)\.([A-Za-z_]\w*)\(\):/))) {
       // Find the exact member call, not the first occurrence of the class.
@@ -136,12 +137,12 @@
       idx = findByRegex(clean, new RegExp('\\b' + escapeRegex(m[1]) + '\\b'));
       advice = 'Добавьте подходящий #include или проверьте транзитивную зависимость в FLProg.';
     } else if ((m = message.match(/^Заголовок\s+(\S+)\s+(?:встречается|найден|отсутствует)/))) {
-      idx = findByRegex(code, new RegExp('^[ \t]*#\\s*include\\s*[<\"]' + escapeRegex(m[1]) + '[>\"]', 'm'));
+      idx = findByRegex(directives, new RegExp('^[ \t]*#\\s*include\\s*[<\"]' + escapeRegex(m[1]) + '[>\"]', 'm'));
     } else if (/^Повторные #include:/.test(message)) {
       m = message.match(/^Повторные #include:\s*([^,\s.]+)/);
-      if (m) idx = findByRegex(code, new RegExp('^[ \t]*#\\s*include\\s*[<\"]' + escapeRegex(m[1]) + '[>\"]', 'm'));
+      if (m) idx = findByRegex(directives, new RegExp('^[ \t]*#\\s*include\\s*[<\"]' + escapeRegex(m[1]) + '[>\"]', 'm'));
     } else if ((m = message.match(/^#define\s+([A-Za-z_]\w*)/))) {
-      idx = findByRegex(code, new RegExp('^[ \t]*#\\s*define\\s+' + escapeRegex(m[1]) + '\\b', 'm'));
+      idx = findByRegex(directives, new RegExp('^[ \t]*#\\s*define\\s+' + escapeRegex(m[1]) + '\\b', 'm'));
       advice = numericDefineAdvice(code, m[1]);
     } else if ((m = message.match(/^Конфликт имени массива\s+([A-Za-z_]\w*):/))) {
       const name = m[1];
@@ -201,7 +202,7 @@
       idx = findByRegex(clean, /\besp_now_(recv|send)_info_t\b/);
       advice = /2\.0\.17/.test(message) ? 'Для Core 2.0.17 используйте void onRecv(const uint8_t* mac, const uint8_t* data, int len).' : 'Сверьте сигнатуру обратного вызова с esp_now.h вашего Core 3.3.11.';
     } else if (/^Обнаружен код ESP8266/.test(message)) {
-      idx = findByRegex(code, /ESP8266WiFi\.h|ESP8266WebServer/);
+      idx = findByRegex(directives, /ESP8266WiFi\.h|ESP8266WebServer/);
       advice = 'Замените ESP8266 API на соответствующий ESP32 API.';
     } else if (/^В коде есть WiFi/.test(message)) {
       idx = findByRegex(clean, /\bWiFi\s*\./);
@@ -284,13 +285,13 @@
         ? 'Блок не может воспроизвести #if/#ifdef вне функций: оставьте нужную ветку и удалите директивы условной компиляции.'
         : 'Директивы вне верхней секции и #undef/#pragma/#error/#line не переносятся в .ubi: удалите их или перенесите #define/#include перед setup().';
     } else if (/^Условная компиляция/.test(message)) {
-      idx = findByRegex(code, /^[ \t]*#\s*(?:if|ifdef|ifndef)\b/m);
+      idx = findByRegex(directives, /^[ \t]*#\s*(?:if|ifdef|ifndef)\b/m);
       advice = 'Условные директивы внутри функций сохраняются как есть; проверьте результат после импорта.';
     } else if (/^Функциональн(?:ые|ый) макрос/.test(message)) {
-      idx = findByRegex(code, /^[ \t]*#\s*define\s+\w+\(/m);
+      idx = findByRegex(directives, /^[ \t]*#\s*define\s+\w+\(/m);
       advice = 'Проверьте, что #define NAME(x) остался без пробела между именем и скобкой; многострочные макросы запрещены.';
     } else if (/^Библиотека ESP32_NOW/.test(message)) {
-      idx = findByRegex(code, /ESP32_NOW\.h|\bESP_NOW_Peer\b/);
+      idx = findByRegex(directives, /ESP32_NOW\.h|\bESP_NOW_Peer\b/);
       advice = 'Используйте штатный <esp_now.h> или проверьте установленную версию сторонней библиотеки.';
     } else if (/^Неподдерживаемый глобальный тип C\+\+/.test(message)) {
       idx = findByRegex(clean, /\b(?:long\s+long|(?:u?int64_t)|unsigned\s+(?:int|char|short)|signed\s+char|int8_t|size_t)\s+[*&\w]/);
@@ -318,7 +319,7 @@
       advice = 'Объекту нужны аргументы конструктора (Type name(args);), иначе UUID каждого экземпляра гарантировать нельзя; для классов без аргументов задайте их явно или создавайте объект в setup().';
     } else if ((m = message.match(/^(?:Параметр|Некорректное [^:]*параметра) ([A-Za-z_]\w*)\b/))) {
       // Default-value problems of a // par variable or #define: point at its declaration.
-      idx = findByRegex(code, new RegExp('^[ \\t]*(?:#\\s*define\\s+' + escapeRegex(m[1]) + '\\b|[^\\n/]*\\b' + escapeRegex(m[1]) + '\\b\\s*(?:=|;))', 'm'));
+      idx = findByRegex(clean, new RegExp('^[ \\t]*(?:#\\s*define\\s+' + escapeRegex(m[1]) + '\\b|[^\\n/]*\\b' + escapeRegex(m[1]) + '\\b\\s*(?:=|;))', 'm'));
       advice = 'Укажите допустимое значение по умолчанию для типа параметра (bool: true/false/0/1; целые — литерал в пределах типа).';
     } else if ((m=message.match(/^Помеченное объявление ([A-Za-z_]\w*) не распознано/))) {
       idx = findByRegex(clean, new RegExp('\\b'+escapeRegex(m[1])+'\\b'));

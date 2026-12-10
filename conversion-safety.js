@@ -14,7 +14,7 @@
     // Match directives at the beginning of a line, including indented directives.
     const re = /^[ \t]*#[ \t]*(if|ifdef|ifndef|elif|else|endif|undef|include_next|pragma|error|warning|line|define)\b([^\r\n]*)/gm;
     let hit;
-    const active = maskComments(source);
+    const active = maskCppRawLiterals(maskComments(source));
     const code = typeof maskNonCode === 'function' ? maskNonCode(source) : source;
     while ((hit = re.exec(active))) {
       const kind = hit[1].toLowerCase(), tail = hit[2];
@@ -44,9 +44,9 @@
     const firstCode=plain.search(/\S/);
     const owned=new Set([...Object.keys(parsed.variables||{}),
       ...Object.values(parsed.functions||{}).map(f=>f.name),
-      ...(parsed.static_declarations||[]).map(line=>String(line).match(/\b(\w+)\s*(?:\[|\{|=|;)/)?.[1]),
+      ...(parsed.static_declarations||[]).map(line=>maskNonCode(String(line)).match(/\b(\w+)\s*(?:\[|\{|=|;)/)?.[1]),
       ...(parsed.extra_declarations||[]).map(line=>cppTypeAlias(String(line))?.name||
-        String(line).match(/^\s*[\w:]+\s+([A-Za-z_]\w*)\s*(?:\(|\{|=|;)/)?.[1])]);
+        maskNonCode(String(line)).match(/^\s*[\w:]+\s+([A-Za-z_]\w*)\s*(?:\(|\{|=|;)/)?.[1])]);
     const definitions=new Map((parsed.defines||[]).map(d=>[d.name,d]));
     const macroSpecs=new Map(), managedPositions=new Map(), directiveMacros=new Map(), replacementNames=new Map();
     let firstDefine=Infinity;
@@ -185,7 +185,7 @@
       const name = info.name || key;
       const params = info.params || '';
       const pos = typeof info.start === 'number' ? info.start : source.indexOf(name + '(');
-      if (/(^|,)\s*\.\.\.|\(\s*\*/.test(params))
+      if (/(^|,)\s*\.\.\.|\(\s*\*/.test(maskNonCode(params)))
         result.push(makeIssue(source, Math.max(0,pos), 'CPP-FUNCTION', 'параметры функции ' + name + ' содержат variadic или указатель на функцию; это не поддержано генератором параметров FLProg.'));
       if (typeof splitTopLevel === 'function') {
         const list = splitTopLevel(params, ',');
@@ -289,7 +289,8 @@
     const extraDeclarations=(parsed.extra_declarations||[]).map(x=>String(x));
     const foreign=[...staticDeclarations,...extraDeclarations];
     const foreignNames=[];
-    for (const decl of foreign) {
+    for (const raw of foreign) {
+      const decl=maskNonCode(raw);
       // Names from arrays and elementary constructor/object declarations.
       const a=decl.match(/\b([A-Za-z_]\w*)\s*\[[^\]]*\]/);
       const ctor=decl.match(/^\s*(?:[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*\s+)+([A-Za-z_]\w*)\s*\(/);
@@ -305,13 +306,14 @@
           result.push(makeIssue(source,source.search(new RegExp('\\b'+escapeRe(name)+'\\b')), 'GLOBAL-ORDER',
             'инициализатор '+name+' зависит от '+foreignName+': FLProg хранит обычные, static и объектные объявления в разных группах и может изменить порядок.'));
     }
-    for(const decl of foreign) {
+    for(const raw of foreign) {
+      const decl=maskNonCode(raw);
       for(const name of Object.keys(vars)) {
         if(vars[name].role!=='variable') continue;
         const index=decl.indexOf('=');
         const args=index>=0?decl.slice(index+1):/\b[A-Za-z_]\w*\s*\(/.test(decl)?decl.slice(decl.indexOf('(')):'';
         if(new RegExp('\\b'+escapeRe(name)+'\\b').test(maskNonCode(args)))
-          result.push(makeIssue(source, Math.max(0,source.indexOf(decl)), 'GLOBAL-ORDER',
+          result.push(makeIssue(source, Math.max(0,source.indexOf(raw)), 'GLOBAL-ORDER',
             'глобальное объявление зависит от '+name+': порядок групп объявлений не гарантирует исходную последовательность.'));
       }
     }

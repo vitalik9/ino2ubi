@@ -7,35 +7,6 @@
 
   const TARGET = Object.freeze({ board: 'ESP32', core: '2.0.17', id: 'esp32-arduino-2.0.17' });
 
-  // Keep lengths/positions of code and replace comments, quotes and char literals.
-  function maskNonCodeSafe(code) {
-    if (typeof maskNonCode === 'function') return maskNonCode(code);
-    let out = '', i = 0, mode = 'code', escaped = false;
-    while (i < code.length) {
-      const ch = code[i], next = code[i + 1];
-      if (mode === 'line') {
-        if (ch === '\n') {out += '\n'; mode = 'code';} else out += ' ';
-        i++; continue;
-      }
-      if (mode === 'block') {
-        if (ch === '*' && next === '/') { out += '  '; i += 2; mode = 'code'; }
-        else {out += ch === '\n' ? '\n' : ' '; i++;}
-        continue;
-      }
-      if (mode === 'string' || mode === 'char') {
-        if (escaped) escaped = false;
-        else if (ch === '\\') escaped = true;
-        else if ((mode === 'string' && ch === '"') || (mode === 'char' && ch === "'")) mode = 'code';
-        out += ch === '\n' ? '\n' : ' '; i++; continue;
-      }
-      if (ch === '/' && next === '/') {out += '  '; i += 2; mode = 'line'; continue;}
-      if (ch === '/' && next === '*') {out += '  '; i += 2; mode = 'block'; continue;}
-      if (ch === '"' || ch === "'") {mode = ch === '"' ? 'string' : 'char'; out += ' '; i++; continue;}
-      out += ch; i++;
-    }
-    return out;
-  }
-
   // Count top-level arguments in each call to a named function.
   // Masked input preserves nested parentheses, but ignores comment/string commas.
   function callArgumentCounts(masked, name) {
@@ -63,7 +34,7 @@
   // instances to avoid confusing unrelated objects with network clients.
   function checkBlockingNetworkCalls(source) {
     const code = String(source || '');
-    const clean = maskNonCodeSafe(code);
+    const clean = maskNonCode(code);
     const instances = new Map();
     const definitions = /\b(?:WiFiClientSecure|WiFiClient|HTTPClient)\s*\*?\s*([A-Za-z_]\w*)\s*(?=[;=(])/g;
     let definition;
@@ -138,7 +109,8 @@
 
   function checkEsp32Core2017(source, parsed) {
     const code = String(source || '');
-    const clean = maskNonCodeSafe(code);
+    const clean = maskNonCode(code);
+    const includes = new Set(cppIncludeHeaders(code));
     const errors = [], warnings = [];
     const addError = (message) => { if (!errors.includes(message)) errors.push(message); };
     const addWarning = (message) => { if (!warnings.includes(message)) warnings.push(message); };
@@ -205,7 +177,7 @@
     if (/\besp_task_wdt_config_t\b/.test(clean))
       addError('esp_task_wdt_config_t недоступен в Arduino-ESP32 2.0.17 (ESP-IDF 4.4); используйте esp_task_wdt_init(timeout_s, panic).');
     for (const header of ['Network.h', 'NetworkClient.h', 'NetworkClientSecure.h', 'NetworkServer.h', 'NetworkUdp.h', 'NetworkUDP.h', 'ESP_I2S.h', 'ESP_SR.h', 'Zigbee.h', 'Matter.h']) {
-      if (new RegExp('^\\s*#\\s*include\\s*[<"]' + header.replace('.', '\\.') + '[>"]', 'm').test(code))
+      if (includes.has(header))
         addError('#include <' + header + '>: заголовок Core 3.x отсутствует в 2.0.17. Используйте стандартные <WiFi.h>, <WiFiClient.h>, <WiFiClientSecure.h>, <WiFiUdp.h>, <WebServer.h>, <driver/i2s.h>.');
     }
     if (/\b(?:NetworkClient|NetworkClientSecure|NetworkServer|NetworkUDP|NetworkInterface)\b/.test(clean))
@@ -218,9 +190,9 @@
       addWarning('SYSTEM_EVENT_* устарели; в Core 2.0.17 используйте ARDUINO_EVENT_* (например ARDUINO_EVENT_WIFI_STA_GOT_IP).');
     if (/\bhallRead\s*\(/.test(clean))
       addWarning('hallRead(): доступен в 2.0.17 только на классическом ESP32 (не на S2/S3/C3/C6).');
-    if (/\bWebServer\b/.test(clean) && !/^\s*#\s*include\s*[<"]WebServer\.h[>"]/m.test(code))
+    if (/\bWebServer\b/.test(clean) && !includes.has('WebServer.h'))
       addWarning('Используется WebServer без #include <WebServer.h>.');
-    if (/\bHTTPClient\b/.test(clean) && !/^\s*#\s*include\s*[<"]HTTPClient\.h[>"]/m.test(code))
+    if (/\bHTTPClient\b/.test(clean) && !includes.has('HTTPClient.h'))
       addWarning('Используется HTTPClient без #include <HTTPClient.h>.');
 
     if (/\besp_now_register_send_cb\s*\(/.test(clean)) {
@@ -237,19 +209,19 @@
       addError('esp_now_recv_info_t недоступен в Arduino-ESP32 2.0.17. Используйте приёмный callback: void onRecv(const uint8_t* mac, const uint8_t* data, int len).');
     if (/\besp_now_send_info_t\b/.test(clean))
       addError('esp_now_send_info_t относится к более новому ESP-IDF; для Core 2.0.17 callback отправки принимает const uint8_t* mac.');
-    if (/\bESP_NOW_Peer\b/.test(clean) || /^\s*#\s*include\s*[<"]ESP32_NOW\.h[>"]/m.test(code))
+    if (/\bESP_NOW_Peer\b/.test(clean) || includes.has('ESP32_NOW.h'))
       addWarning('Библиотека ESP32_NOW.h / ESP_NOW_Peer не входит в стандартный ESP-NOW API Core 2.0.17. Используйте <esp_now.h> или проверьте установленную стороннюю библиотеку.');
-    if (/^\s*#\s*include\s*[<"]ESP8266WiFi\.h[>"]/m.test(code) || /\bESP8266WebServer\b/.test(clean))
+    if (includes.has('ESP8266WiFi.h') || /\bESP8266WebServer\b/.test(clean))
       addError('Обнаружен код ESP8266. Для ESP32 используйте <WiFi.h> и WebServer (при необходимости).');
 
     if (/\bledcWrite\s*\(/.test(clean) && !/\bledcSetup\s*\(/.test(clean) &&
         !/\bledcAttachPin\s*\(/.test(clean)) {
       addWarning('ledcWrite() в Core 2.0.17 принимает номер канала, не GPIO. Убедитесь, что канал ранее настроен через ledcSetup и ledcAttachPin.');
     }
-    if (/\bWiFi\s*\./.test(clean) && !/^\s*#\s*include\s*[<"]WiFi\.h[>"]/m.test(code))
+    if (/\bWiFi\s*\./.test(clean) && !includes.has('WiFi.h'))
       addWarning('В коде есть WiFi.*, но нет явного #include <WiFi.h>.');
     if (/\besp_now_(?:init|register_recv_cb|send|add_peer)\s*\(/.test(clean) &&
-        !/^\s*#\s*include\s*[<"]esp_now\.h[>"]/m.test(code))
+        !includes.has('esp_now.h'))
       addWarning('Используется ESP-NOW без явного #include <esp_now.h>.');
 
     const functions = Object.values(parsed && parsed.functions || {});
@@ -278,7 +250,8 @@
   }
   function checkEsp32Core3311(source, parsed) {
     const code=String(source||'');
-    const clean=maskNonCodeSafe(code);
+    const clean=maskNonCode(code);
+    const includes = new Set(cppIncludeHeaders(code));
     const errors=[], warnings=[];
     const addError=m=>{ if(!errors.includes(m)) errors.push(m); };
     const addWarning=m=>{ if(!warnings.includes(m)) warnings.push(m); };
@@ -297,16 +270,16 @@
       if(call.count!==2) addError('timerAttachInterrupt(): для Core 3.3.11 нужны (timer, callback).');
     for(const call of callArgumentCounts(clean,'timerAlarm'))
       if(call.count!==4) addError('timerAlarm(): для Core 3.3.11 нужны 4 аргумента.');
-    if(/^\s*#\s*include\s*[<"]ESP8266WiFi\.h[>"]/m.test(code)||/\bESP8266WebServer\b/.test(clean))
+    if(includes.has('ESP8266WiFi.h')||/\bESP8266WebServer\b/.test(clean))
       addError('Обнаружен код ESP8266: для ESP32 нужны совместимые библиотеки (проверка не учитывает ветки #ifdef/#else — оставьте только код ESP32).');
     // A-07: message starts with "ledcWrite():" so diagnostics.js can locate the line.
     if(/\bledcWrite\s*\(/.test(clean))
       addWarning('ledcWrite(): в Core 3.x принимает GPIO, а в Core 2.x — канал. Проверьте смысл аргумента.');
     // A-06: checks that existed only in the Core 2.0.17 branch, adapted to Core 3.3.11.
-    if(/\bWiFi\s*\./.test(clean) && !/^\s*#\s*include\s*[<"]WiFi\.h[>"]/m.test(code))
+    if(/\bWiFi\s*\./.test(clean) && !includes.has('WiFi.h'))
       addWarning('В коде есть WiFi.*, но нет явного #include <WiFi.h>.');
     if(/\besp_now_(?:init|register_recv_cb|register_send_cb|send|add_peer)\s*\(/.test(clean) &&
-        !/^\s*#\s*include\s*[<"]esp_now\.h[>"]/m.test(code))
+        !includes.has('esp_now.h'))
       addWarning('Используется ESP-NOW без явного #include <esp_now.h>.');
     if(/\besp_task_wdt_init\s*\(/.test(clean))
       addWarning('esp_task_wdt_init(): в Core 3.x принимает указатель на esp_task_wdt_config_t, а не (timeout, panic). Проверьте вызов.');

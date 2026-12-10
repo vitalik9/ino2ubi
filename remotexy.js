@@ -11,9 +11,14 @@
     return found ? found[1] : defaultValue;
   }
   // Parse only active directives / API calls. Never auto-switch between network modes.
-  function withoutComments(source) {
-    return source.replace(/("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g,
-      (all, literal) => literal || all.replace(/[^\r\n]/g, ' '));
+  function adapterCode(source, keepStrings = false) {
+    if (typeof maskNonCode === 'function')
+      return keepStrings ? maskCppRawLiterals(maskComments(source)) : maskNonCode(source);
+    // The service-only adapter can also be loaded without the sketch parser.
+    const tokens = /(?:u8|[uUL])?R"((?:(?![$@\x60()\\])[!-~]){0,16})\([\s\S]*?\)\1"|((?:u8|[uUL])?"(?:\\[\s\S]|[^"\\])*"|(?:u8|[uUL])?'(?:\\[\s\S]|[^'\\])*')|\/\/(?:\\\r?\n|[^\r\n])*|\/\*[\s\S]*?\*\/|[A-Za-z_]\w*|\d[\w.']*/g;
+    return source.replace(tokens, (text, delimiter, literal) =>
+      delimiter !== undefined || text.startsWith('/') || (literal && !keepStrings)
+        ? text.replace(/[^\r\n]/g, ' ') : text);
   }
   function cxxString(literal, title, allowEmpty = false) {
     if (!/^"(?:\\.|[^"\\])*"$/.test(literal || '')) fail('неверная строка ' + title + '.');
@@ -24,7 +29,7 @@
     } catch (error) { fail('строка ' + title + ' должна быть обычной строкой в двойных кавычках.'); }
   }
   function readConnection(source) {
-    const clean = withoutComments(source);
+    const clean = adapterCode(source, true);
     const definitions = Array.from(clean.matchAll(/^\s*#define\s+(REMOTEXY_MODE__\w+)\b[^\r\n]*$/gm), m => m[1]);
     if (definitions.length > 1) fail('задано несколько режимов REMOTEXY_MODE__: оставьте ровно один.');
     const modeByMacro = /^REMOTEXY_MODE__(?:WIFI|ESP32CORE_WIFI|ESP8266CORE_ESP8266WIFI|ESP8266WIFI_LIB)$/;
@@ -118,16 +123,21 @@
   }
   function readRemoteXY(source) {
     const connection = readConnection(source);
-    if (!/#include\s*<RemoteXY\.h>/.test(source)) fail('не найден #include <RemoteXY.h>.');
+    const included = typeof cppIncludeHeaders === 'function' ? cppIncludeHeaders(source).includes('RemoteXY.h')
+      : /^[ \t]*#\s*include\s*[<"]RemoteXY\.h[>"]/m.test(adapterCode(source, true));
+    if (!included) fail('не найден #include <RemoteXY.h>.');
     // The official RemoteXY editor may insert a line comment immediately
     // after '=', before the opening '{':
     // uint8_t const PROGMEM RemoteXY_CONF_PROGMEM[] = // 300 bytes V19
     //   {255, ...};
     // Permit whitespace and C/C++ comments in that specific gap, while
     // keeping the declaration and byte initializer strictly validated.
-    const confMatch = source.match(/\buint8_t\s+const\s+PROGMEM\s+RemoteXY_CONF_PROGMEM\s*\[\s*\]\s*=\s*(?:(?:\/\/[^\r\n]*(?:\r?\n|$)|\/\*[\s\S]*?\*\/)\s*)*\{([\s\S]*?)\}\s*;/);
+    const structural = adapterCode(source);
+    const confMatch = structural.match(/\buint8_t\s+const\s+PROGMEM\s+RemoteXY_CONF_PROGMEM\s*\[\s*\]\s*=\s*(?:(?:\/\/[^\r\n]*(?:\r?\n|$)|\/\*[\s\S]*?\*\/)\s*)*\{([\s\S]*?)\}\s*;/);
     if (!confMatch) fail('не найден массив RemoteXY_CONF_PROGMEM формата uint8_t const PROGMEM []. Проверьте, что вставлен полный Arduino-скетч с массивом и его байтами.');
-    const numText = confMatch[1].replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ').trim();
+    const bytesOffset = confMatch.index + confMatch[0].indexOf('{') + 1;
+    const numText = source.slice(bytesOffset, bytesOffset + confMatch[1].length)
+      .replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ').trim();
     if (!/^\s*\d+\s*(?:,\s*\d+\s*)*,?\s*$/.test(numText)) fail('массив интерфейса должен содержать только числа от 0 до 255.');
     const bytes = numText.split(',').map(x => x.trim()).filter(Boolean).map(Number);
     if (bytes.length < 10 || bytes.some(v => !Number.isInteger(v) || v < 0 || v > 255)) fail('неверные байты конфигурации.');
@@ -137,11 +147,13 @@
     if (bytes[0] !== 254 && bytes[0] !== 255)
       fail('неподдерживаемая версия конфигурации RemoteXY: ' + bytes[0] + '.');
     // EEPROM and complex-variable descriptors are validated after struct parsing.
-    const struct = source.match(/\bstruct\s*\{([\s\S]*?)\}\s*RemoteXY\s*;/);
+    const struct = structural.match(/\bstruct\s*\{([\s\S]*?)\}\s*RemoteXY\s*;/);
     if (!struct) fail('не найдена структура ... RemoteXY;');
     const sections = { input: [], output: [], other: [], complex: [] };
     let section = null;
-    for (const line of struct[1].split(/\r?\n/)) {
+    const fieldsOffset = struct.index + struct[0].indexOf('{') + 1;
+    const fields = source.slice(fieldsOffset, fieldsOffset + struct[1].length);
+    for (const line of fields.split(/\r?\n/)) {
       if (/\/\/\s*input\s+variables/i.test(line)) { section = 'input'; continue; }
       if (/\/\/\s*output\s+variables/i.test(line)) { section = 'output'; continue; }
       if (/\/\/\s*other\s+variable/i.test(line)) { section = 'other'; continue; }
