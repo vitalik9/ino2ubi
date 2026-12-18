@@ -153,7 +153,7 @@ function cppNameAccess(tokens, index, isValueName, allowQualifier=false) {
 
 // Recognize bindings in statement bodies without resolving C++ types or overloads.
 // Offsets refer to the original text and are shared by tag and parameter rewriting.
-function cppLocalBindings(source, watched=new Set(), formalNames=new Set(), region='body', isGlobalValue=()=>false) {
+function cppLocalBindings(source, watched=new Set(), formalNames=new Set(), region='body', isGlobalValue=()=>false, knownTypes=new Set()) {
   source=String(source || '');
   const noComments=maskComments(source);
   const branchEnds=[], activeBranches=[];
@@ -202,6 +202,7 @@ function cppLocalBindings(source, watched=new Set(), formalNames=new Set(), regi
   }
   function bind(i, start, end, rename=true, scalar) {
     const name=text(i);
+    if (knownTypes.has(name)) ambiguous(i,'локальное имя скрывает пользовательский тип');
     for (const branch of branchEnds) {
       if (branch.start<pos(i) && pos(i)<branch.end && branch.end<pos(end) &&
           tokens.slice(start,end).some((t,j)=>t.pos>=branch.end && t.text===name && cppNameAccess(tokens,start+j)==='plain'))
@@ -250,10 +251,14 @@ function cppLocalBindings(source, watched=new Set(), formalNames=new Set(), regi
     }
     const deduced=text(i)==='decltype' && text(i+1)==='(' && pairs.has(i+1);
     const typeStart=i;
-    const known=deduced || primitive.has(text(i)) || /^(?:u?int(?:8|16|32|64)_t|ptrdiff_t)$/.test(text(i));
+    let typeEnd=i+(text(i)==='::'?1:0)+1;
+    while (text(typeEnd)==='::' && id(typeEnd+1)) typeEnd+=2;
+    const typeName=tokens.slice(i+(text(i)==='::'?1:0),typeEnd).map(t=>t.text).join('');
+    const isolatedType=knownTypes.has(typeName);
+    const known=isolatedType || deduced || primitive.has(text(i)) || /^(?:u?int(?:8|16|32|64)_t|ptrdiff_t)$/.test(text(i));
     let ambiguousTemplate=false;
     if (known) {
-      i=deduced?pairs.get(i+1)+1:i+1;
+      i=deduced?pairs.get(i+1)+1:isolatedType?typeEnd:i+1;
       while (qualifiers.has(text(i)) || /^(?:signed|unsigned|char|short|int|long|double)$/.test(text(i))) i++;
     } else {
       if (keywords.has(text(i))) return;
@@ -330,7 +335,7 @@ function cppLocalBindings(source, watched=new Set(), formalNames=new Set(), regi
           continue;
         }
       }
-      const scalar=known && !deduced && name===part.first && next!=='[' ? {
+      const scalar=known && !isolatedType && !deduced && name===part.first && next!=='[' ? {
         type:tokens.slice(typeStart,i).map(t=>t.text).filter(t=>!qualifiers.has(t)).join(' '),
         editableInitializer:!tokens.slice(start,i).some(t=>['const','static','constexpr','constinit','thread_local'].includes(t.text))
       } : undefined;
@@ -569,6 +574,306 @@ function splitFunctionParameters(source) {
   return parts;
 }
 
+const CPP_STRUCT_SCALAR=/^(?:bool|boolean|byte|char|short|int|long|unsigned(?:\s+(?:int|long|short|char))?|float|double|u?int(?:8|16|32)_t)$/;
+const CPP_STRUCT_TYPE='(?:unsigned\\s+(?:int|long|short|char)|(?:::\\s*)?[A-Za-z_]\\w*(?:\\s*::\\s*[A-Za-z_]\\w*)*)';
+const CPP_STRUCT_DECLARATOR=new RegExp('^((?:(?:const|volatile)\\s+)*('+CPP_STRUCT_TYPE+')\\s+)([\\s\\S]+)$');
+
+function cppResolveManagedType(names,type) {
+  const path=type.replace(/\s*::\s*/g,'::').replace(/^::/,'').split('::');
+  let record=names.get(path[0]);
+  for (const name of path.slice(1)) record=record?.nested?.get(name);
+  return record;
+}
+
+function cppStructInitializer(value,type,depth=0) {
+  if (depth>32 || !value) return false;
+  if (value.startsWith('{') && value.endsWith('}')) {
+    const body=value.slice(1,-1);
+    if (!body.trim()) return true;
+    const commas=cppTopLevelSeparators(body,',');
+    const elements=[];
+    let start=0;
+    for (const end of [...commas,body.length]) {
+      const element=body.slice(start,end).trim();
+      if (element) elements.push(element);
+      else if (end!==body.length) return false;
+      start=end+1;
+    }
+    if (type.element)
+      return elements.length<=type.length && elements.every(element=>cppStructInitializer(element,type.element,depth+1));
+    if (type.members)
+      return type.aggregate && elements.length<=type.members.length &&
+        elements.every((element,i)=>cppStructInitializer(element,type.members[i],depth+1));
+    return elements.length===1 && !elements[0].startsWith('{') &&
+      cppStructInitializer(elements[0],type,depth+1);
+  }
+  if (type.element || type.members) return false;
+  if (/^(?:true|false|'(?:[^'\\\r\n]|\\(?:x[0-9a-fA-F]+|[0-7]{1,3}|[abfnrtv?'"\\]))')$/.test(value)) return true;
+  const numbers=globalThis.ino2ubiNumberLiterals;
+  return !value.includes("'") && !!numbers?.isNumericLiteral(value.replace(/^([+-])\s+/, '$1'));
+}
+
+function cppStructObject(text,type) {
+  const match=/^([A-Za-z_]\w*)\s*((?:\[\s*[1-9][0-9]*\s*\]\s*)*)([\s\S]*)$/.exec(text);
+  if (!match || match[1]===type.name) return null;
+  const lengths=Array.from(match[2].matchAll(/\d+/g),m=>Number(m[0]));
+  if (lengths.length>32 || lengths.some(length=>!Number.isSafeInteger(length))) return null;
+  for (const length of lengths.reverse()) type={element:type,length};
+  const tail=match[3].trim();
+  if (tail && ((!tail.startsWith('=') && !tail.startsWith('{')) ||
+      !cppStructInitializer(tail.replace(/^=\s*/,''),type))) return null;
+  return {name:match[1],type,initialized:!!tail};
+}
+
+// Keep the original declaration. Only record the local identifiers which
+// the UUID emitter must leave alone, and the members needed to check braces.
+function cppSimpleStruct(declaration,globals) {
+  const protectedOffsets=new Set();
+  const fieldNames=new Set();
+  function struct(text,offset,parents) {
+    const head=/^(typedef\s+)?struct(?:\s+([A-Za-z_]\w*))?\s*\{/.exec(text);
+    if (!head || parents.length>=32 || (parents.length && head[1]) || (!head[1] && !head[2])) return null;
+    // Find the closing brace of the definition independently of an inline object's initializer.
+    const plain=maskNonCode(text);
+    let close=head[0].length, depth=1;
+    for (;close<plain.length && depth;close++) {
+      if (plain[close]==='{') depth++;
+      if (plain[close]==='}') depth--;
+    }
+    if (depth || !text.endsWith(';') || plain.includes('#')) return null;
+    const rawTail=text.slice(close,-1);
+    const tail=rawTail.trimStart().trimEnd();
+    if (head[1] && (!/^[A-Za-z_]\w*$/.test(tail) || (head[2] && head[2]!==tail))) return null;
+    const record={name:head[2]||tail,fields:new Set(),nested:new Map(),members:[],aggregate:true,protectedOffsets};
+    const body=text.slice(head[0].length,close-1);
+    let start=0;
+    function member(object,position) {
+      if (!object || object.name===record.name || record.fields.has(object.name)) return false;
+      record.fields.add(object.name);
+      fieldNames.add(object.name);
+      protectedOffsets.add(position);
+      record.members.push(object.type);
+      if (object.initialized) record.aggregate=false;
+      return true;
+    }
+    for (const end of cppTopLevelSeparators(body,';')) {
+      const raw=body.slice(start,end);
+      const part=raw.trim();
+      const position=offset+head[0].length+start+raw.search(/\S/);
+      start=end+1;
+      if (/^struct\b/.test(part)) {
+        const child=struct(part+';',position,[record,...parents]);
+        if (!child || child.name===record.name || record.fields.has(child.name) ||
+            (child.inline && !member(child.inline,child.objectPosition))) return null;
+        record.nested.set(child.name,child);
+        record.fields.add(child.name);
+        fieldNames.add(child.name);
+        continue;
+      }
+      const field=CPP_STRUCT_DECLARATOR.exec(part);
+      if (!field) return null;
+      const [,prefix,typeText,decl]=field;
+      let type=CPP_STRUCT_SCALAR.test(typeText)?{}:null;
+      if (!type && !typeText.startsWith('::')) {
+        const root=typeText.split('::')[0].trim();
+        for (const scope of [record,...parents]) {
+          const enclosing=scope.name===root;
+          const path=enclosing?new Map([[root,scope]]):scope.nested;
+          if (enclosing || path.has(root) || scope.fields.has(root)) {
+            type=cppResolveManagedType(path,typeText);
+            if (!type) return null;
+            if (!enclosing || scope!==(parents.at(-1)||record))
+              protectedOffsets.add(position+prefix.lastIndexOf(typeText));
+            break;
+          }
+        }
+      }
+      type=type || cppResolveManagedType(globals,typeText);
+      if (!type || type===record || parents.includes(type) || type.values || type.methods ||
+          !member(cppStructObject(decl,type),position+prefix.length)) return null;
+    }
+    if (body.slice(start).trim()) return null;
+    if (parents.length) protectedOffsets.add(offset+head[0].indexOf(head[2],head[0].indexOf('struct')+6));
+    if (!head[1] && tail) {
+      record.inline=cppStructObject(tail,record);
+      if (!record.inline || record.fields.has(record.inline.name)) return null;
+      record.object=record.inline.name;
+      record.objectPosition=offset+close+rawTail.length-rawTail.trimStart().length;
+    }
+    return record;
+  }
+  const text=maskComments(String(declaration));
+  const offset=text.search(/\S/);
+  if (offset===-1) return null;
+  const record=struct(text.trim(),offset,[]);
+  if (record) record.fields=fieldNames;
+  return record;
+}
+
+// Named enums with literal integer values or references to earlier enumerators.
+function cppSimpleEnum(declaration) {
+  const text=maskComments(String(declaration)).trim();
+  const m=/^enum\s+(?:(class|struct)\s+)?([A-Za-z_]\w*)\s*(?::\s*(bool|char|short|int|long|unsigned(?:\s+(?:char|short|int|long))?|u?int(?:8|16|32|64)_t))?\s*\{([^{}#]*)\}\s*;$/.exec(text);
+  if (!m) return null;
+  const [,scope,name,,body]=m, values=new Set();
+  const parts=body.split(',');
+  if (!parts[parts.length-1].trim()) parts.pop();
+  for (const part of parts) {
+    const item=/^\s*([A-Za-z_]\w*)\s*(?:=\s*([+-]?(?:0[xX][0-9a-fA-F]+|0[bB][01]+|[0-9]+)[uUlL]*|[A-Za-z_]\w*))?\s*$/.exec(part);
+    if (!item || values.has(item[1]) || item[1]===name || (item[2] && /^[A-Za-z_]/.test(item[2]) && !values.has(item[2]))) return null;
+    values.add(item[1]);
+  }
+  return values.size?{name,scoped:Boolean(scope),values,fields:scope?values:new Set()}:null;
+}
+// Named, self-contained classes. Keep offsets for the existing UUID emitter
+// so method parameters are protected only in their own method.
+function cppSimpleClass(declaration) {
+  if (!/^\s*class\b/.test(declaration) || cppDirectives(declaration).length) return null;
+  const tokens=cppTokens(declaration), text=i=>tokens[i]?.text || '';
+  const identifier=/^[A-Za-z_]\w*$/;
+  const name=text(1);
+  if (!identifier.test(name) || text(2)!=='{') return null;
+  const pairs=new Map(), stack=[];
+  const ends=new Map([['(',')'],['{','}'],['[',']']]);
+  for (let i=2;i<tokens.length;i++) {
+    if (ends.has(text(i))) stack.push(i);
+    else if ([')','}',']'].includes(text(i))) {
+      const open=stack.pop();
+      if (ends.get(text(open))!==text(i)) return null;
+      pairs.set(open,i);
+    }
+  }
+  const end=pairs.get(2);
+  if (end===undefined || stack.length) return null;
+  const trailer=tokens.slice(end+1).map(token=>token.text);
+  const object=trailer.length===2 && identifier.test(trailer[0]) ? trailer[0] : undefined;
+  if ((object ? trailer[1]!==';' || object===name : trailer.length!==1 || trailer[0]!==';')) return null;
+  const scalar='(?:bool|boolean|byte|char|short|int|long|unsigned(?: (?:int|long|short|char))?|float|double|u?int(?:8|16|32)_t)';
+  const qualifiers='(?:(?:const|volatile) )*';
+  const memberType=qualifiers+'(?:'+scalar+'|'+name+')';
+  const fieldHead=new RegExp('^'+qualifiers+scalar+' ([A-Za-z_]\\w*)$');
+  const methodHead=new RegExp('^(?:void|'+memberType+'(?: [&*])?) ([A-Za-z_]\\w*)$');
+  const parameter=new RegExp('^'+memberType+'(?: [&*])? ([A-Za-z_]\\w*)$');
+  const fields=new Set(), methods=[], dataFields=new Set(), methodNames=new Set(), initializers=[];
+  // Constructs needing another name resolver or bindings not proved by
+  // cppLocalBindings are out of scope here.
+  const unsupported=/^(?:class|struct|union|enum|using|typedef|template|friend|static|thread_local|extern|asm|decltype|auto|goto|\[)$/;
+  const simpleRange=(start,stop)=>!tokens.slice(start,stop).some(token=>unsupported.test(token.text));
+  const words=(start,stop)=>tokens.slice(start,stop).map(token=>token.text).join(' ');
+  for (let i=3;i<end;) {
+    if (text(i)===';') { i++; continue; }
+    if (/^(?:public|private|protected)$/.test(text(i)) && text(i+1)===':') { i+=2; continue; }
+    let head=i;
+    while (head<end && !['(','=','{',';'].includes(text(head))) head++;
+    const prefix=words(i,head);
+    if (text(head)!=='(') {
+      const field=fieldHead.exec(prefix)?.[1];
+      if (!field || field===name || fields.has(field) || methodNames.has(field)) return null;
+      let stop=head;
+      if (text(head)==='{') stop=(pairs.get(head) ?? end)+1;
+      else if (text(head)==='=') {
+        for (stop++; stop<end && ![';',','].includes(text(stop)); stop++)
+          if (pairs.has(stop)) stop=pairs.get(stop);
+      }
+      if (text(stop)!==';' || !simpleRange(head,stop)) return null;
+      fields.add(field); dataFields.add(field);
+      i=stop+1;
+      continue;
+    }
+    const constructor=prefix===name || prefix==='explicit '+name;
+    const method=constructor ? name : methodHead.exec(prefix)?.[1];
+    if (!method || (!constructor && (method===name || dataFields.has(method)))) return null;
+    if (!constructor) { fields.add(method); methodNames.add(method); }
+    const close=pairs.get(head);
+    if (close===undefined) return null;
+    const names=new Set();
+    if (close!==head+1 && words(head+1,close)!=='void') {
+      let start=head+1;
+      for (let j=start;j<=close;j++) {
+        if (text(j)!==',' && j!==close) continue;
+        const arg=parameter.exec(words(start,j))?.[1];
+        if (!arg || arg===name || names.has(arg)) return null;
+        names.add(arg);
+        start=j+1;
+      }
+    }
+    let body=close+1;
+    if (!constructor && text(body)==='const') body++;
+    if (text(body)==='noexcept') body++;
+    if (constructor && text(body)===':') {
+      const members=new Set();
+      do {
+        const field=text(++body), open=++body;
+        const finish=pairs.get(open);
+        if (!identifier.test(field) || members.has(field) || !['(','{'].includes(text(open)) ||
+            finish===undefined || !simpleRange(open+1,finish)) return null;
+        members.add(field);
+        initializers.push(field);
+        body=finish+1;
+      } while (text(body)===',');
+    }
+    const finish=pairs.get(body);
+    if (text(body)!=='{' || finish===undefined || !simpleRange(body+1,finish)) return null;
+    methods.push({params:tokens[head].pos, body:tokens[body].pos+1, end:tokens[finish].pos, names});
+    i=finish+1;
+  }
+  if (!initializers.every(field=>dataFields.has(field))) return null;
+  return {name,object,fields,methods};
+}
+
+// Parenthesized global construction is accepted only with unmistakable
+// scalar literals, so a function declaration cannot be tagged as an object.
+function cppClassObject(declaration,name) {
+  const text=maskComments(declaration).trim();
+  const m=new RegExp('^'+name+'\\s+([A-Za-z_]\\w*)\\s*(?:\\(([\\s\\S]*)\\)|\\{([\\s\\S]*)\\})?\\s*;$').exec(text);
+  if (!m || m[1]===name || (m[2]!==undefined && !m[2].trim())) return null;
+  const values=m[2] ?? m[3] ?? '';
+  const literal=/^(?:true|false|'(?:[^'\\]|\\.)'|[+-]?(?:0[xX][\da-fA-F]+|0[bB][01]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)[uUlLfF]*)$/;
+  return splitFunctionParameters(values).every(value=>literal.test(value)) ? m[1] : null;
+}
+
+function cppManagedDeclarations(parsed) {
+  const records=new Map(), names=new Map(), objects=new Map(), aliases=new Set();
+  for (const entry of parsed.extra_declarations||[]) {
+    const raw=typeof entry==='string'?entry:(entry.code||entry.text||'');
+    const record=cppSimpleStruct(raw,names)||cppSimpleEnum(raw)||cppSimpleClass(raw);
+    if (record) {
+      records.set(raw,record);
+      names.set(record.name,record);
+      continue;
+    }
+    const alias=cppTypeAlias(raw);
+    if (alias) {
+      const target=cppResolveManagedType(names,alias.type);
+      if (target) {
+        names.set(alias.name,target);
+        aliases.add(raw);
+      }
+      continue;
+    }
+    const decl=CPP_STRUCT_DECLARATOR.exec(maskComments(raw).trim());
+    if (!decl || !decl[3].endsWith(';') || /^(?:const|volatile)\s/.test(decl[1])) continue;
+    const type=cppResolveManagedType(names,decl[2]);
+    const object=type?.members && cppStructObject(decl[3].slice(0,-1).trimEnd(),type);
+    if (object) objects.set(raw,object);
+  }
+  return {records,names,objects,aliases};
+}
+
+// Only mask complete declarations which were actually retained by the parser.
+function cppSupportedStructSource(source, managed) {
+  const text=maskCppDirectives(maskNonCode(source),cppDirectives(source));
+  const supported=new Set([...managed.records.keys(),...managed.objects.keys()].map(x=>maskNonCode(x).trim()));
+  if (!supported.size) return text;
+  let result=text;
+  for (const [statement,start] of splitStatements(text)) {
+    if (!supported.has(statement.trim()+';')) continue;
+    const offset=text.indexOf(statement,start);
+    result=result.slice(0,offset)+result.slice(offset,offset+statement.length).replace(/[^\r\n]/g,' ')+result.slice(offset+statement.length);
+  }
+  return result;
+}
+
 function cppTypeAlias(declaration) {
   const masked=maskNonCode(declaration).trim();
   const using=masked.match(/^using\s+([A-Za-z_]\w*)\s*=\s*([\w\s:<>,*[\]&]+);$/);
@@ -740,6 +1045,27 @@ function cppInferredRawCharArray(declaration) {
     : kind === 'literal' && /^(?:u8)?"/.test(text)) ? head[1] : null;
 }
 
+// Narrow string-literal pointer arrays only. Keep the full C++ declaration;
+// no FLProg scalar mapping, inferred bound or pointer ownership conversion.
+function cppStringPointerArray(declaration) {
+  const source = maskComments(String(declaration)).trim();
+  const head = /^(?:static\s+)?const\s+char\s*\*\s*(?:const\s+)?([A-Za-z_]\w*)\s*\[\s*([0-9]*)\s*\]\s*=\s*\{/.exec(source);
+  if (!head) return null;
+  const tokens = [...cppLexemes(source.slice(head[0].length))];
+  if (tokens.pop()?.text !== ';' || tokens.pop()?.text !== '}') return null;
+  let count = 0, inElement = false;
+  for (const token of tokens) {
+    if (token.kind === 'literal' && /^(?:u8)?"/.test(token.text)) {
+      if (!inElement) count++;
+      inElement = true;
+    } else if (token.text === ',' && inElement) inElement = false;
+    else return null;
+  }
+  if (!count) return null;
+  if (head[2] && (!/^[1-9][0-9]*$/.test(head[2]) || BigInt(head[2]) < BigInt(count) || BigInt(head[2]) > 0xffffffffn)) return null;
+  return head[1];
+}
+
 function parseGlobalSection(section) {
   const directives=cppDirectives(section);
   const globalIncludes=directives.filter(d=>d.depth===0 && d.kind==='include')
@@ -791,10 +1117,13 @@ function parseGlobalSection(section) {
   function roleLabel(line, role) {
     if (role === 'parameter') return parameterMetadata(line).alias;
     const token = role === 'input' ? '(?:in|input)' : role === 'output' ? '(?:out|output)' : null;
-    if (!token) return '';
-    const match = line.match(new RegExp('^\\/\\/\\s*' + token + '\\b\\s*(?::|[-–—])\\s*(.+)$', 'i'));
-    const candidate = match ? match[1].trim() : '';
-    return /^[A-Za-z_][A-Za-z_0-9]*$/.test(candidate) ? candidate : '';
+    if (!token) return undefined;
+    const match = line.match(new RegExp('^\\/\\/\\s*' + token + '\\b\\s*(?::|[-–—])\\s*(.*)$', 'i'));
+    // A bare role marker uses the C++ name. An explicit empty label is
+    // meaningful for Professional contacts. Keep the legacy nonempty alias rules.
+    if (!match) return undefined;
+    const candidate = match[1].trim();
+    return candidate === '' || /^[A-Za-z_][A-Za-z_0-9]*$/.test(candidate) ? candidate : undefined;
   }
 
   const defines = [];
@@ -836,6 +1165,11 @@ function parseGlobalSection(section) {
     const stmt = statement.trim();
     if (!stmt || stmt.startsWith('#')) continue;
     const anchorIdx = maskedSection.indexOf(statement, startIdx);
+    if (cppStringPointerArray(stmt + ';')) {
+      const index = staticDeclarations.push(stmt + ';') - 1;
+      declarationOrder.push({kind:'static', index, position:anchorIdx});
+      continue;
+    }
     // Прототипы функций и объявления объектов вида Type Name(args);
     // Раньше мы их просто пропускали, теперь сохраняем как extra_declarations,
     // чтобы, например, строки вида "U8G2_ST7920_128X64_1_HW_SPI u8g2(...);" попадали в блок declare.
@@ -899,7 +1233,7 @@ function parseGlobalSection(section) {
           default: valuePart,
           role,
           qualifiers: qualifierText.trim(),
-          alias: roleLabel(lineText, role) || varName,
+          alias: role === 'parameter' ? (roleLabel(lineText, role) || varName) : (roleLabel(lineText, role) ?? varName),
           choices: role === 'parameter' ? parameterChoices(lineText) : null,
           description: role === 'parameter' ? parameterDescription(lineText) : '',
           position: anchorIdx

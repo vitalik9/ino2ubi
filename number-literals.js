@@ -12,7 +12,7 @@
     char: [-128n,127n]
   };
   const integerTypes = new Set([...Object.keys(decimalLimits), 'int']);
-  const skipTypes = new Set(['String','bool','boolean','float','double']);
+  const floatingBody = /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/;
   function parseInteger(raw) {
     const source = String(raw ?? '').trim();
     // A C++ integral literal with optional sign and legal unsigned/long suffix.
@@ -37,6 +37,15 @@
     else value = BigInt(clean);
     return match[1] === '-' ? -value : value;
   }
+
+  function isFloatingLiteral(raw) {
+    // Unlike a SIXX float default, a C++ floating token needs a point or an exponent.
+    const source = String(raw).trim();
+    return /[.eE]/.test(source) && floatingBody.test(source.replace(/[fFlL]$/, ''));
+  }
+  function isNumericLiteral(raw) {
+    try { parseInteger(raw); return true; } catch (_) { return isFloatingLiteral(raw); }
+  }
   function parseCharacterLiteral(raw) {
     const source=String(raw||'').trim();
     if (!/^'(?:\\.|[^'\\])'$/.test(source) && !/^'\\(?:x[0-9a-fA-F]{1,2}|[0-7]{1,3})'$/.test(source))
@@ -57,11 +66,12 @@
   }
   function normalizeFloat(raw,name) {
     const value=String(raw??'0').trim();
-    if (!/^[+-]?(?:(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)[fF]?$/.test(value))
+    const scalar = value.replace(/[fF]$/, '');
+    if (!floatingBody.test(scalar))
       throw new Error('Некорректное вещественное значение параметра '+name+': '+value+'. Ожидался конечный числовой литерал.');
-    const number=Number(value.replace(/[fF]$/,''));
+    const number=Number(scalar);
     if (!Number.isFinite(number)) throw new Error('Некорректное вещественное значение параметра '+name+': '+value+'. Переполнение.');
-    return value.replace(/[fF]$/,'');
+    return scalar;
   }
   function normalizeInteger(raw, type, board, name) {
     const display = String(raw ?? '').trim();
@@ -105,5 +115,5 @@
     }
     return errors;
   }
-  root.ino2ubiNumberLiterals = {parseInteger,parseCharacterLiteral,normalizeBoolean,normalizeFloat,normalizeInteger,normalizeValue,validateParameters};
+  root.ino2ubiNumberLiterals = {parseInteger,isFloatingLiteral,isNumericLiteral,parseCharacterLiteral,normalizeBoolean,normalizeFloat,normalizeInteger,normalizeValue,validateParameters};
 })(typeof window !== 'undefined' ? window : globalThis);

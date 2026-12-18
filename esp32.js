@@ -109,11 +109,35 @@
 
   function checkEsp32Core2017(source, parsed) {
     const code = String(source || '');
-    const clean = maskNonCode(code);
+    const directives = cppDirectives(code);
+    const clean = maskCppDirectives(maskNonCode(code), directives);
     const includes = new Set(cppIncludeHeaders(code));
     const errors = [], warnings = [];
-    const addError = (message) => { if (!errors.includes(message)) errors.push(message); };
+    const positions = new Map();
+    const addError = (message, offset) => {
+      if (!errors.includes(message)) errors.push(message);
+      if (Number.isInteger(offset) && !positions.has(message)) positions.set(message, offset);
+    };
     const addWarning = (message) => { if (!warnings.includes(message)) warnings.push(message); };
+    const localFunctions = parsed?.functions || parseFunctions(code);
+    const localMacros = new Set(directives.map(directive => cppMacroDefinition(directive.raw)?.name));
+    const calls = name => Object.hasOwn(localFunctions, name) || localMacros.has(name) ? [] :
+      callArgumentCounts(clean, name).filter(call => !/[.:>]\s*$/.test(clean.slice(0, call.offset)));
+
+    for (const [name, advice] of [
+      ['analogWriteFreq', 'Проверьте analogWriteFrequency() или настройте канал LEDC.'],
+      ['analogWriteRange', 'Проверьте analogWriteResolution() и пересчитайте диапазон заполнения.'],
+      ['timer1_enable', 'Для ESP32 используйте API timerBegin() и timerAlarmWrite().'],
+      ['timer1_write', 'Сверьте аппаратный таймер ESP32 и единицы периода.'],
+      ['timer1_attachInterrupt', 'Проверьте сигнатуру timerAttachInterrupt() в Core 2.0.17.']
+    ]) {
+      const [call] = calls(name);
+      if (call) {
+        const message = name + '(): штатный API ESP8266 недоступен в Arduino-ESP32 2.0.17. ' + advice;
+        addWarning(message);
+        positions.set(message, call.offset);
+      }
+    }
 
     const newCoreCalls = [
       ['ledcAttach', 'Используйте ledcSetup(channel, frequency, resolution) и ledcAttachPin(pin, channel).'],
@@ -126,17 +150,17 @@
       ['timerAlarm', 'Используйте timerAlarmWrite(timer, ticks, autoreload) и timerAlarmEnable(timer).']
     ];
     for (const [fn, advice] of newCoreCalls) {
-      if (new RegExp('\\b' + fn + '\\s*\\(').test(clean))
-        addError(fn + '(): несовместимо с Arduino-ESP32 2.0.17. ' + advice);
+      const [call] = calls(fn);
+      if (call) addError(fn + '(): несовместимо с Arduino-ESP32 2.0.17. ' + advice, call.offset);
     }
 
-    for (const call of callArgumentCounts(clean, 'timerBegin')) {
+    for (const call of calls('timerBegin')) {
       if (call.count !== 3)
-        addError('timerBegin(): для Core 2.0.17 нужны 3 аргумента — timerBegin(timerIndex, divider, countUp).');
+        addError('timerBegin(): для Core 2.0.17 нужны 3 аргумента — timerBegin(timerIndex, divider, countUp).', call.offset);
     }
-    for (const call of callArgumentCounts(clean, 'timerAttachInterrupt')) {
+    for (const call of calls('timerAttachInterrupt')) {
       if (call.count !== 3)
-        addError('timerAttachInterrupt(): для Core 2.0.17 нужны 3 аргумента — (timer, callback, edge).');
+        addError('timerAttachInterrupt(): для Core 2.0.17 нужны 3 аргумента — (timer, callback, edge).', call.offset);
     }
 
     // API, появившиеся только в Arduino-ESP32 3.x (в 2.0.17 их нет).
@@ -147,33 +171,18 @@
       ['esp_task_wdt_reconfigure', 'Функция нового ESP-IDF 5.x; в 2.0.17 используйте esp_task_wdt_init(timeout_s, panic).']
     ];
     for (const [fn, advice] of only3x) {
-      if (new RegExp('\\b' + fn + '\\s*\\(').test(clean))
-        addError(fn + '(): несовместимо с Arduino-ESP32 2.0.17. ' + advice);
+      const [call] = calls(fn);
+      if (call) addError(fn + '(): несовместимо с Arduino-ESP32 2.0.17. ' + advice, call.offset);
     }
-    for (const call of callArgumentCounts(clean, 'ledcSetup'))
-      if (call.count !== 3)
-        addError('ledcSetup(): для Core 2.0.17 нужны 3 аргумента — ledcSetup(channel, frequency, resolution).');
-    for (const call of callArgumentCounts(clean, 'ledcChangeFrequency'))
-      if (call.count !== 3)
-        addError('ledcChangeFrequency(): для Core 2.0.17 нужны 3 аргумента — (channel, frequency, resolution).');
-    for (const call of callArgumentCounts(clean, 'analogWrite'))
-      if (call.count !== 2)
-        addError('analogWrite(): для Core 2.0.17 нужны 2 аргумента — (pin, value).');
-    for (const call of callArgumentCounts(clean, 'analogWriteFrequency'))
-      if (call.count !== 1)
-        addError('analogWriteFrequency(): для Core 2.0.17 нужен 1 аргумент — (frequency).');
-    for (const call of callArgumentCounts(clean, 'analogWriteResolution'))
-      if (call.count !== 1)
-        addError('analogWriteResolution(): для Core 2.0.17 нужен 1 аргумент — (bits).');
-    for (const call of callArgumentCounts(clean, 'ledcAttachPin'))
-      if (call.count !== 2)
-        addError('ledcAttachPin(): для Core 2.0.17 нужны 2 аргумента — ledcAttachPin(pin, channel).');
-    for (const call of callArgumentCounts(clean, 'timerAlarmWrite'))
-      if (call.count !== 3)
-        addError('timerAlarmWrite(): для Core 2.0.17 нужны 3 аргумента — (timer, ticks, autoreload).');
-    for (const call of callArgumentCounts(clean, 'esp_task_wdt_init'))
-      if (call.count !== 2)
-        addError('esp_task_wdt_init(): для Core 2.0.17 (ESP-IDF 4.4) нужны 2 аргумента — (timeout_s, panic).');
+    for (const [name, count, signature] of [
+      ['ledcSetup', 3, 'channel, frequency, resolution'], ['ledcChangeFrequency', 3, 'channel, frequency, resolution'],
+      ['analogWrite', 2, 'pin, value'], ['analogWriteFrequency', 1, 'frequency'], ['analogWriteResolution', 1, 'bits'],
+      ['ledcAttachPin', 2, 'pin, channel'], ['timerAlarmWrite', 3, 'timer, ticks, autoreload'],
+      ['esp_task_wdt_init', 2, 'timeout_s, panic']
+    ]) for (const call of calls(name)) {
+      if (call.count !== count)
+        addError(name + '(): Core 2.0.17 ожидает ' + name + '(' + signature + ').', call.offset);
+    }
     if (/\besp_task_wdt_config_t\b/.test(clean))
       addError('esp_task_wdt_config_t недоступен в Arduino-ESP32 2.0.17 (ESP-IDF 4.4); используйте esp_task_wdt_init(timeout_s, panic).');
     for (const header of ['Network.h', 'NetworkClient.h', 'NetworkClientSecure.h', 'NetworkServer.h', 'NetworkUdp.h', 'NetworkUDP.h', 'ESP_I2S.h', 'ESP_SR.h', 'Zigbee.h', 'Matter.h']) {
@@ -246,7 +255,7 @@
 
     for (const warning of checkBlockingNetworkCalls(code).warnings) addWarning(warning);
 
-    return { target: TARGET, errors, warnings, ok: errors.length === 0 };
+    return { target: TARGET, errors, warnings, positions, ok: errors.length === 0 };
   }
   function checkEsp32Core3311(source, parsed) {
     const code=String(source||'');

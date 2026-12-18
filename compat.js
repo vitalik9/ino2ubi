@@ -6,6 +6,16 @@
   'use strict';
   const sourceExtensions = /\.(ino|txt|cpp|c|hpp|h)$/i;
   const record = value => value && typeof value === 'object' && !Array.isArray(value);
+  const profileForCore = core => ARDUINO_PROFILES.find(profile => profile.core === core);
+  const profileForId = id => ARDUINO_PROFILES.find(profile => profile.id === id);
+  const defaultProfile = () => profileForCore(DEFAULT_ARDUINO_CORE);
+
+  function sourcePlatformSettings(settings) {
+    const profile = profileForId(settings?.sourceProfile);
+    const board = settings?.sourcePlatform ?? profile?.board;
+    if (!ARDUINO_PROFILES.some(candidate => candidate.board === board)) return {};
+    return { sourcePlatform: board, ...(profile?.board === board && { sourceProfile: profile.id }) };
+  }
 
   function validateProjectState(parsed) {
     const validEditorEntry = info => record(info) && ['name', 'type', 'role', 'alias', 'default', 'value', 'body', 'params', 'return_type']
@@ -19,6 +29,8 @@
     }
     if (parsed.commonCode !== undefined && !record(parsed.commonCode))
       throw new Error('В файле проекта повреждены настройки общего кода.');
+    if (parsed.physicalPins !== undefined) root.ino2ubiProfessional.validatePhysicalPins(parsed.physicalPins);
+    if (parsed.specialArrays !== undefined) root.ino2ubiProfessional.validateSpecialArrays(parsed.specialArrays);
   }
 
   function readText(bytes) {
@@ -50,6 +62,8 @@
       if (parsedSource !== null && typeof parsedSource !== 'string')
         throw new Error('В файле проекта повреждён последний разобранный скетч.');
       return { kind: 'project', code: data.code, parsedSource, settings: data.settings || {}, parsed: data.parsed,
+        ...(data.reverseImport === undefined ? {} : { reverseImport: data.reverseImport }),
+        ...(data.adaptation === undefined ? {} : { adaptation: data.adaptation }),
         ...(data.package === undefined ? {} : { package: data.package }) };
     }
     if (!sourceExtensions.test(name)) throw new Error('Поддерживаются .ino, .txt, .cpp, .c, .h, .hpp и .i2u.json.');
@@ -66,7 +80,8 @@
       blockDescription: String(s.blockDescription || ''),
       enableInput: s.enableInput === true,
       allowMultipleInstances: s.allowMultipleInstances === true,
-      targetProfile: /^esp32-arduino-(?:2\.0\.17|3\.3\.11)$/.test(s.targetProfile || '') ? s.targetProfile : 'esp32-arduino-2.0.17'
+      ...sourcePlatformSettings(s),
+      targetProfile: (profileForId(s.targetProfile) || defaultProfile()).id
     };
   }
 
@@ -82,7 +97,8 @@
         enableInput: !!settings.enableInput, allowMultipleInstances: settings.allowMultipleInstances === true, remoteXYEepromOffset: settings.remoteXYEepromOffset || '0',
         ...(typeof settings.remoteXYBidirectional === 'boolean' ? { remoteXYBidirectional: settings.remoteXYBidirectional } : {}),
         ...(Number.isInteger(settings.activeBlockId) ? { activeBlockId: settings.activeBlockId } : {}),
-        exportMode: settings.exportMode || 'professional', professionalHeader: settings.professionalHeader || '', professionalHeaderFilename: settings.professionalHeaderFilename || '', targetProfile: settings.targetProfile || 'esp32-arduino-2.0.17' }
+        ...sourcePlatformSettings(settings),
+        exportMode: settings.exportMode || 'professional', professionalHeader: settings.professionalHeader || '', professionalHeaderFilename: settings.professionalHeaderFilename || '', targetProfile: (profileForId(settings.targetProfile) || defaultProfile()).id }
     };
   }
 
@@ -98,37 +114,59 @@
       duplicates: [...new Set(duplicates)], missing: [...new Set(missing)], objects: ids.size };
   }
 
-  // Arduino macros are emitted by FLProg into a shared generated sketch.
-  // A renamed #define can collide with a declaration or stop being usable as
-  // an array bound. For the FLProg 8 / ESP32 profile enforce literal C-array
-  // extents and avoid numeric object-like macros entirely.
-  // Only count unambiguous scalar literal initializers. Macro expansion,
-  // aggregate elements, strings and complex expressions need a compiler.
-  function literalArrayOverflow(declaration) {
-    const m = /^\s*(?:(?:static|const|volatile)\s+)*(?:bool|boolean|byte|char|short|int|long|unsigned\s+long|float|double|u?int(?:8|16|32)_t)\s+([A-Za-z_]\w*)\s*\[\s*([1-9][0-9]*)\s*\]\s*=?\s*\{([\s\S]*)\}\s*;\s*$/.exec(declaration);
-    if (!m) return null;
-    const elements = splitTopLevel(m[3], ',');
-    const literal = /^(?:true|false|'(?:\\.|[^'\\])'|[+-]?\s*(?:0[xX][0-9a-fA-F]+|0[bB][01]+|[0-9]+)(?:[uUlL]{0,3})|[+-]?\s*(?:(?:[0-9]+\.[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|[0-9]+[eE][+-]?[0-9]+)[fFlL]?)$/;
-    if (!elements.every(element => literal.test(element))) return null;
-    return BigInt(elements.length) > BigInt(m[2]) ? { name: m[1], size: m[2], count: elements.length } : null;
+  // Code Professional keeps ordinary macros in C++ with instance-scoped names.
+  // Prove a positive integral array extent without changing the original tokens.
+  function arrayExtent(raw, defines = []) {
+    let value = raw.trim();
+    if (/^[A-Za-z_]\w*$/.test(value)) {
+      const matches = defines.filter(define => define.name === value);
+      if (matches.length !== 1 || matches[0].role === 'parameter') return null;
+      const define = matches[0];
+      const macro = define.raw ? cppMacroDefinition(define.raw) : define;
+      if (!macro || macro.name !== value || macro.parameters) return null;
+      value = String(macro.value ?? '').trim();
+    }
+    // Redundant grouping around one token does not introduce other operands.
+    while (value.startsWith('(') && value.endsWith(')')) value = value.slice(1, -1).trim();
+    try {
+      const size = root.ino2ubiNumberLiterals.parseInteger(value);
+      return size > 0n && size <= 0xffffffffn ? size : null;
+    } catch (_) { return null; }
   }
 
-  function checkArrayAndDefineSafety(code, parsed) {
+  function isolatedStaticName(declaration, defines) {
+    const rawArray = cppInferredRawCharArray(declaration) || cppStringPointerArray(declaration);
+    if (rawArray) return rawArray;
+    const match = /^\s*static\s+(?:(?:const|volatile)\s+)*(?:bool|boolean|byte|char|short|int|long|float|double|u?int(?:8|16|32)_t|unsigned\s+(?:char|short|int|long))\s+([A-Za-z_]\w*)\s*(?:\[([^\]]*)\]\s*)?(?:=\s*[^;]+|\{[^;]*\})?;\s*$/.exec(maskNonCode(declaration));
+    return match && (match[2] === undefined || arrayExtent(match[2], defines) !== null) ? match[1] : null;
+  }
+
+  function effectiveArrayDefines(source, parsed) {
+    const defines = parsed?.defines || [];
+    if (!defines.some(define => define.raw)) return defines;
+    // Professional prefers the current source over the saved raw directive.
+    const sourceDefines = new Map(cppDirectives(source).filter(d => d.kind === 'define' && !d.depth)
+      .map(d => [cppMacroDefinition(d.raw)?.name, d.raw]));
+    return defines.map(define => define.raw && sourceDefines.has(define.name) ?
+      { ...define, raw: sourceDefines.get(define.name) } : define);
+  }
+  // Only count unambiguous scalar literal initializers. Macro expansion,
+  // aggregate elements, strings and complex expressions need a compiler.
+  function literalArrayOverflow(declaration, defines) {
+    const m = /^\s*(?:(?:static|const|volatile)\s+)*(?:bool|boolean|byte|char|short|int|long|unsigned\s+long|float|double|u?int(?:8|16|32)_t)\s+([A-Za-z_]\w*)\s*\[([^\]]+)\]\s*=?\s*\{([\s\S]*)\}\s*;\s*$/.exec(declaration);
+    if (!m) return null;
+    const size = arrayExtent(m[2], defines);
+    if (size === null) return null;
+    const elements = splitTopLevel(m[3], ',');
+    if (!elements.every(element => /^(?:true|false|'(?:\\.|[^'\\])')$/.test(element) ||
+        root.ino2ubiNumberLiterals.isNumericLiteral(element.replace(/^([+-])\s+/, '$1')))) return null;
+    return BigInt(elements.length) > size ? { name: m[1], size: m[2].trim(), count: elements.length } : null;
+  }
+
+  function checkArrayAndDefineSafety(code, parsed, definitions = effectiveArrayDefines(String(code || ''), parsed)) {
     const errors = [], warnings = [];
     const addError = message => { if (!errors.includes(message)) errors.push(message); };
     const source = String(code || '');
-    const definitions = (parsed && parsed.defines) || [];
-    for (const d of definitions) {
-      const name = String(d.name || '').trim();
-      const value = String(d.value || '').trim();
-      if (!name) continue;
-      // A numeric literal and common numeric expressions (parentheses,
-      // shifts, arithmetic) are banned, whether or not used in an array.
-      const numeric = /^(?:\(?[+\-~]*\s*(?:\d|0[xX][a-fA-F0-9]))/.test(value) ||
-        ['long', 'float'].includes(d.type);
-      if (numeric && d.role !== 'parameter')
-        addError('#define ' + name + ': числовой макрос несовместим с правилами ino2ubi / FLProg 9.8.0. Способ замены зависит от назначения макроса — см. «Как исправить» ниже.');
-    }
 
     // Check declarations already extracted by the parser, not references such
     // as eventState[head]. This keeps diagnostics focused on C array extents.
@@ -138,13 +176,13 @@
     ];
     for (const raw of declarations) {
       const decl = String(raw || '');
-      if (cppInferredRawCharArray(decl)) continue;
+      if (cppInferredRawCharArray(decl) || cppStringPointerArray(decl)) continue;
       const match = arrayDeclarator(decl);
       if (!match) continue;
       for (const dim of match[2].matchAll(/\[([^\]]*)\]/g)) {
         const size = dim[1].trim();
-        if (!/^[1-9][0-9]*$/.test(size))
-          addError('Массив ' + match[1] + '[' + size + ']: указывайте размер явным положительным числом, например [' + '32' + '].');
+        if (arrayExtent(size, definitions) === null)
+          addError('Массив ' + match[1] + '[' + size + ']: указывайте размер явным положительным числом или макросом с таким целочисленным литералом.');
       }
     }
     // A project saved by the old parser may contain a scalar variable for
@@ -154,7 +192,7 @@
       const current = parseArduinoCode(source);
       const freshArrays = (current.static_declarations || []).filter(arrayDeclarator);
       for (const decl of freshArrays) {
-        const overflow = literalArrayOverflow(decl);
+        const overflow = literalArrayOverflow(decl, definitions);
         if (overflow) addError('Массив ' + overflow.name + '[' + overflow.size + ']: слишком много элементов инициализации (' + overflow.count + ').');
       }
       const savedArrays = new Set((parsed.static_declarations || []).map(d => String(d).replace(/\s+/g, ' ').trim()));
@@ -245,8 +283,11 @@
     return /\b([A-Za-z_]\w*)\s*((?:\[[^\]]*\]\s*)+)\s*(?:PROGMEM\s*)?(?=;|\{|$)/.exec(head);
   }
 
-  function validateConverterInput(code, parsed, enableInput, allowMultipleInstances = false, { checkFlow = true } = {}) {
-    const safety = checkArrayAndDefineSafety(code, parsed);
+  function validateConverterInput(code, parsed, enableInput, allowMultipleInstances = false,
+                                  { checkFlow = true, allowExistingEnableContact = false, nativeContacts,
+                                    board = 'esp32', runtimeSource = code } = {}) {
+    const definitions = effectiveArrayDefines(String(code || ''), parsed);
+    const safety = checkArrayAndDefineSafety(code, parsed, definitions);
     const flow = checkFlow ? checkSharedExecutionSafety(root.ino2ubiSyntax?.maskInactive(code) ?? code) : { errors: [], warnings: [] };
     const loops = checkWhileSafety(code);
     const errors = [...safety.errors, ...flow.errors, ...loops.errors];
@@ -258,16 +299,30 @@
     const known = new Set(typeof PRIMITIVE_TYPES !== 'undefined' ? PRIMITIVE_TYPES : []);
     const typeAliases=new Map((fresh.extra_declarations||[]).map(line=>cppTypeAlias(String(line)))
       .filter(Boolean).map(({name,type})=>[name,type]));
+    const managed=cppManagedDeclarations(fresh);
     function knownScalar(name) {
       for (let i=0;i<typeAliases.size && typeAliases.has(name);i++) name=typeAliases.get(name);
-      return known.has(name);
+      return known.has(name)||!!cppResolveManagedType(managed.names,name);
     }
     const declarations = cleanGlobals.replace(/^[ \t]*#(?:include|define|pragma)[^\n]*/gm, '');
+    let outsideRecords = cppSupportedStructSource(globals,managed);
+    // Mask only complete proven declarations actually retained in the parsed
+    // raw-array list. Other pointers keep the existing blocking diagnostic.
+    const retainedStringArrays = new Set((fresh.static_declarations || [])
+      .filter(cppStringPointerArray).map(d => maskComments(d).trim()));
+    if (retainedStringArrays.size) {
+      const rawGlobals = maskCppDirectives(maskComments(globals), cppDirectives(globals));
+      for (const [statement,start] of splitStatements(rawGlobals)) {
+        if (!retainedStringArrays.has(statement.trim()+';')) continue;
+        const offset = rawGlobals.indexOf(statement,start);
+        outsideRecords = outsideRecords.slice(0,offset) + outsideRecords.slice(offset,offset+statement.length).replace(/[^\r\n]/g,' ') + outsideRecords.slice(offset+statement.length);
+      }
+    }
     // 64-bit and uncommon primitive types must never be silently mapped to 32-bit.
-    if (/\b(?:long\s+long|(?:u?int64_t)|unsigned\s+(?:int|char|short)|signed\s+char|int8_t|size_t)\s+[A-Za-z_*&]/.test(declarations))
+    if (/\b(?:long\s+long|(?:u?int64_t)|unsigned\s+(?:int|char|short)|signed\s+char|int8_t|size_t)\s+[A-Za-z_*&]/.test(outsideRecords))
       errors.push('Неподдерживаемый глобальный тип C++: безопасное отображение типа в FLProg не доказано; используйте поддерживаемый тип либо отдельную реализацию.');
     // Pointers, references, multidimensional indirection, pointer qualifiers.
-    if (/(?:^|[;{}\n])\s*(?:(?:static|extern|const|volatile|unsigned|signed|struct)\s+)*(?:[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*(?:\s*<[^;{}]+>)?(?:\s+[A-Za-z_]\w*)?)\s*[*&]+\s*(?:const\s+|volatile\s+|[*&]\s*)*[A-Za-z_]\w*/m.test(declarations))
+    if (/(?:^|[;{}\n])\s*(?:(?:static|extern|const|volatile|unsigned|signed|struct)\s+)*(?:[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*(?:\s*<[^;{}]+>)?(?:\s+[A-Za-z_]\w*)?)\s*[*&]+\s*(?:const\s+|volatile\s+|[*&]\s*)*[A-Za-z_]\w*/m.test(outsideRecords))
       errors.push('Глобальный указатель/ссылка C++: безопасная генерация и изоляция пока не поддерживаются. Это сознательное ограничение: указатель, общий для нескольких экземпляров блока, может привести к конфликту (например, глобальный hw_timer_t* timer). Защита сохранена; вынесите логику в вызовы API FLProg или в локальные переменные функций.');
     // Simple primitive static globals are isolated with FLProg UUID tags in Professional.
     // Reject any non-primitive/static object, function-local static with nontrivial
@@ -288,25 +343,22 @@
       if (promotedDeclarations.get('static_declarations')?.has(index)) continue;
       const decl=String(raw).trim();
       if (!/^static\s+/.test(decl)) continue;
-      if (cppInferredRawCharArray(decl)) continue;
-      const primitive=/^static\s+(?:(?:const|volatile)\s+)*(?:bool|boolean|byte|char|short|int|long|float|double|u?int(?:8|16|32)_t|unsigned\s+(?:char|short|int|long))\s+[A-Za-z_]\w*\s*(?:\[[1-9][0-9]*\]\s*)?(?:=\s*[^;]+|\{[^;]*\})?;$/;
-      if (!primitive.test(maskNonCode(decl)))
+      if (!isolatedStaticName(decl, definitions))
         errors.push('Глобальная static-конструкция не может быть безопасно изолирована по экземплярам: '+decl.slice(0,90));
     }
-    if (/\b(?:enum|struct|class|union)\s+[A-Za-z_]\w*\s*[{;:]/.test(declarations))
+    if (/\bclass\b|\b(?:enum|struct|union)\s+[A-Za-z_]\w*\s*[{;:]/.test(outsideRecords))
       errors.push('Глобальные enum/struct/class/union требуют отдельного безопасного преобразования.');
     // Template objects reach the declare section untagged: harmless for one instance only.
     if (allowMultipleInstances && /\b(?:std::)?[A-Za-z_]\w*\s*<[^;\n]+>\s+[A-Za-z_]\w*\s*[;=({]/.test(declarations))
       errors.push('Шаблонный глобальный объект: независимость экземпляров не подтверждена. Для режима «один экземпляр» снимите галочку «Использовать блок несколько раз в одном проекте».');
-    // Global arrays of FLProg primitive types (int/float/bool/...) are isolated per instance by the
-    // Professional generator (name_<UUID>). Arrays of any other element type (objects, templates,
-    // pointers) are still refused: their element constructors/names cannot be isolated safely.
+    // Validated arrays of managed structs have already been masked. Keep the
+    // existing primitive whitelist for all remaining global arrays.
     if (allowMultipleInstances) {
       const arrayDecl = /(?:^|[;\n])\s*(?:const\s+|volatile\s+)*([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)\s+[A-Za-z_]\w*\s*\[[^\]]*\]/gm;
       let am;
-      while ((am = arrayDecl.exec(declarations))) {
+      while ((am = arrayDecl.exec(outsideRecords))) {
         if (!PRIMITIVE_ARRAY_ELEMENTS.test(am[1]) && !known.has(am[1])) {
-          errors.push('Глобальный массив: тип элементов «' + am[1] + '» не поддерживается (изолируются только массивы int/float/bool/byte/char/String и т.п.).');
+          errors.push('Глобальный массив: для элементов типа «' + am[1] + '» не подтверждена безопасная изоляция экземпляров.');
           break;
         }
       }
@@ -320,7 +372,7 @@
     const arrayNames = [];
     for (const raw of (fresh.static_declarations || [])) {
       const d = String(raw).trim();
-      if (/^static\b/.test(d)) continue;
+      if (/^static\b/.test(d) && !cppStringPointerArray(d)) continue;
       const nm = arrayDeclarator(d)?.[1];
       if (nm) arrayNames.push(nm);
     }
@@ -361,7 +413,7 @@
       warnings.push('Общий аппаратный ресурс: убедитесь, что Wi-Fi, I2C или UART инициализируется единственным владельцем.');
     // Every instance runs its own setup(): an exclusive resource would be initialised once per instance.
     if (allowMultipleInstances && root.ino2ubiConversionSafety && root.ino2ubiConversionSafety.exclusiveResources) {
-      for (const hit of root.ino2ubiConversionSafety.exclusiveResources(code))
+      for (const hit of root.ino2ubiConversionSafety.exclusiveResources(runtimeSource))
         warnings.push('Риск выполнения [MULTI-RESOURCE] (строка ' + hit.line + '): блок использует ' + hit.what + '; при нескольких экземплярах инициализация/регистрация повторится в каждом экземпляре. ' +
           hit.advice + ' Либо снимите галочку «Использовать блок несколько раз в одном проекте».');
     }
@@ -395,7 +447,7 @@
     // already receive the blocking error above, so do not mislabel them.
     const objectArray = /^\s*(?:const\s+|volatile\s+)*([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)\s+[A-Za-z_]\w*\s*\[[^\]\n]*\]/gm;
     let arrayMatch;
-    while ((arrayMatch=objectArray.exec(declarations))) {
+    while ((arrayMatch=objectArray.exec(outsideRecords))) {
       if (allowMultipleInstances && !known.has(arrayMatch[1]) && !/^(?:int|long|short|char|bool|byte|float|double|unsigned|signed|size_t|u?int(?:8|16|32|64)_t)$/.test(arrayMatch[1])) {
         warnings.push('Массивы объектов C++ требуют ручной проверки нескольких экземпляров: имена не всегда получают UUID.');
         break;
@@ -409,9 +461,12 @@
     const vars = parsed.variables || {};
     const pins = Object.entries(vars).filter(([, value]) => ['input','output','parameter'].includes(value.role));
     for (const [name, val] of pins) {
-      if (val.role === 'input' && enableInput && (val.alias || name) === 'En')
+      const reuseEnableContact = allowExistingEnableContact && name === 'En' && ['bool', 'boolean'].includes(val.type);
+      if (val.role === 'input' && enableInput && (val.alias || name) === 'En' && !reuseEnableContact)
         errors.push('Вход En уже есть в исходном коде, отключите автоматическое добавление En.');
-      if (val.role !== 'parameter' && val.alias !== name &&
+      const original = nativeContacts && Object.hasOwn(nativeContacts, name) ? nativeContacts[name] : undefined;
+      const retainedNativeLabel = original?.role === val.role && original.alias === val.alias;
+      if (val.role !== 'parameter' && val.alias !== name && val.alias !== '' && !retainedNativeLabel &&
           !/^[A-Za-z_][A-Za-z_0-9]*$/.test(val.alias || ''))
         errors.push('Псевдоним для ' + name + ' должен быть допустимым C++ идентификатором.');
     }
@@ -462,7 +517,7 @@
         if (!skip.has(issue.id) && !errors.includes(issue.message)) errors.push(issue.message);
     }
     if (root.ino2ubiRuntimeSafety) {
-      for (const message of root.ino2ubiRuntimeSafety.inspect(code, fresh, { board: 'esp32' }).warnings)
+      for (const message of root.ino2ubiRuntimeSafety.inspect(runtimeSource, fresh, { board }).warnings)
         if (!warnings.includes(message)) warnings.push(message);
     }
     return { errors, warnings };
@@ -479,6 +534,6 @@
     return result + code.slice(cursor);
   }
 
-  root.ino2ubiCompat = { readText, openSourceFile, makeProject, restoreSettings, validateProjectState,
-    inspectGeneratedXml, validateConverterInput, checkArrayAndDefineSafety, checkSharedExecutionSafety, checkWhileSafety, replaceCodeIdentifiers };
+  root.ino2ubiCompat = { readText, openSourceFile, makeProject, restoreSettings, validateProjectState, profileForCore, profileForId, sourcePlatformSettings,
+    inspectGeneratedXml, validateConverterInput, checkArrayAndDefineSafety, checkSharedExecutionSafety, checkWhileSafety, replaceCodeIdentifiers, isolatedStaticName };
 })(typeof window !== 'undefined' ? window : globalThis);

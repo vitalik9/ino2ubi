@@ -20,7 +20,7 @@
         <div>
           <h1>ino2ubi</h1>
           <p class="tagline">Конвертер Arduino (.ino) в пользовательские блоки FLProg (.ubi)</p>
-          <p class="version"><strong>Цель: ESP32 · FLProg · Code Professional</strong></p>
+          <p class="version"><strong>ESP32 и ESP8266 · FLProg · Code Professional</strong></p>
           <p class="version">Версия <span id="versionSpan" data-release-version>—</span> (работает в браузере, без сервера)</p>
           <p class="version">Дата обновления <time id="lastUpdatedSpan" data-release-date>—</time></p>
         </div>
@@ -38,15 +38,89 @@
           <div class="actions">
             <input type="file" id="fileIno" accept=".ino,.txt,.cpp,.c,.h,.hpp,.json" hidden>
             <button type="button" id="btnLoad" class="btn btn-secondary">Открыть файл / проект</button>
+            <input type="file" id="fileUbi" accept=".ubi,.ubl" hidden>
+            <button type="button" id="btnOpenUbi" class="btn btn-secondary">Открыть блок UBI/UBL</button>
             <button type="button" id="btnSaveProject" class="btn btn-secondary" title="Сохранить настройки ролей и редактирование как проект .i2u.json">Сохранить проект</button>
             <button type="button" id="btnClear" class="btn btn-secondary">Очистить</button>
+          </div>
+          <div class="actions code-platform-actions">
             <button type="button" id="btnParse" class="btn btn-primary">Парсить код</button>
             <button type="button" id="btnParseRemoteXY" class="btn btn-secondary" title="Разобрать .ino, созданный редактором RemoteXY">Парсить RemoteXY</button>
-            <label class="core-label" for="coreVersion">ESP32 Core <select id="coreVersion" aria-label="Версия ESP32 Arduino Core"><option value="2.0.17" selected>2.0.17</option><option value="3.3.11">3.3.11</option></select></label>
+            <label class="core-label" for="coreVersion">Платформа <select id="coreVersion" aria-label="Платформа и версия Arduino Core"><option value="2.0.17" selected>ESP32 Core 2.0.17</option><option value="3.3.11">ESP32 Core 3.3.11</option><option value="3.1.2">ESP8266 Core 3.1.2</option></select></label>
             <button type="button" id="btnCheckEsp32" class="btn btn-secondary">Проверить ESP32</button>
           </div>
+          <div class="actions code-adapt-actions">
+            <button type="button" id="btnAdaptCode" class="btn btn-secondary" hidden>Адаптировать код</button>
+            <button type="button" id="btnUndoAdaptation" class="btn btn-secondary" title="Восстановить код и настройки до адаптации. Последующие правки этого блока будут заменены." hidden>Отменить адаптацию</button>
+          </div>
         </div>
-        <textarea id="codeInput" class="code-input" placeholder="Вставьте Arduino-скетч (setup, loop, переменные, функции)…"></textarea>
+        <p id="platformReport" class="hint platform-report" role="status" aria-live="polite"></p>
+        <p id="platformCompatibility" class="hint platform-report platform-compatibility" role="status" hidden></p>
+        <details id="adaptationRemaining" class="ubi-import" hidden>
+          <summary>Ручные правки по предпросмотру адаптации</summary>
+          <ul id="adaptationRemainingList"></ul>
+        </details>
+        <div id="ubiPicker" class="ubi-import" hidden>
+          <div class="form-row">
+            <label for="ubiChoice">Блок или связанный пакет</label>
+            <select id="ubiChoice"></select>
+          </div>
+          <details id="ubiPickerDetails" hidden>
+            <summary>Технические подробности импорта</summary>
+            <ul id="ubiPickerMessages"></ul>
+          </details>
+          <div class="actions">
+            <button type="button" id="btnImportUbi" class="btn btn-primary">Открыть выбранное</button>
+            <button type="button" id="btnExportFullUbl" class="btn btn-secondary" title="Сохранить весь исходный проверенный каталог без изменений, включая вложения и пропущенные FBD" hidden>Экспорт всей библиотеки UBL</button>
+            <button type="button" id="btnCancelUbi" class="btn btn-secondary">Отмена</button>
+          </div>
+        </div>
+        <p id="ubiExportRestriction" class="hint platform-report" role="status" hidden></p>
+        <details id="ubiImportInfo" class="ubi-import" hidden>
+          <summary id="ubiImportSummary">Реконструкция из UBI/UBL</summary>
+          <ul id="ubiImportMessages"></ul>
+          <details id="ubiTechnicalDetails">
+            <summary>Технические подробности</summary>
+            <ul id="ubiTechnicalMessages"></ul>
+          </details>
+          <div class="actions">
+            <button type="button" id="btnDownloadUbiSource" class="btn btn-secondary">Скачать исходный UBI/UBL</button>
+            <button type="button" id="btnExportUbiSelection" class="btn btn-secondary" hidden>Экспортировать выбранный контейнер .ubi</button>
+          </div>
+          <div id="ubiAttachments" class="form-row" hidden>
+            <label for="ubiAttachment">Файл встроенной библиотеки</label>
+            <select id="ubiAttachment"></select>
+            <button type="button" id="btnDownloadUbiAttachment" class="btn btn-secondary">Скачать файл библиотеки</button>
+          </div>
+        </details>
+        <div class="editor-tools" id="importCodeViewTools" hidden>
+          <span id="importCodeViewLabel">Вид кода</span>
+          <span hidden><select id="importCodeView" aria-label="Вид кода" tabindex="-1">
+            <option value="reconstruction">Реконструкция INO</option>
+            <option value="native">Нативный код FLProg</option>
+          </select></span>
+          <button type="button" id="btnCodeReconstruction" class="btn btn-accent" aria-pressed="true" aria-controls="editorFrame">Реконструкция INO</button>
+          <button type="button" id="btnCodeNative" class="btn btn-secondary" aria-pressed="false" aria-controls="nativeCodeView">Нативный код FLProg</button>
+          <button type="button" id="btnCopyReconstructedCode" class="btn btn-secondary parameter-properties">Копировать INO</button>
+          <button type="button" id="btnCopyNativeCode" class="btn btn-secondary parameter-properties" hidden>Копировать нативный код</button>
+          <span id="codeCopyStatus" class="hint" role="status"></span>
+        </div>
+        <pre id="codeCopyFallback" aria-label="Нативный код для ручного копирования" tabindex="0" hidden></pre>
+        <div class="editor-tools" id="editorTools">
+          <label for="editorFunction">Функция</label>
+          <select id="editorFunction" aria-label="Перейти к функции"><option value="">—</option></select>
+          <button type="button" class="btn btn-secondary" id="editorFold" title="Показать свёрнутую функцию в режиме просмотра, не меняя исходный код" disabled>Свернуть функцию</button>
+          <span id="editorLocation" role="status"></span>
+        </div>
+        <div class="editor-frame" id="editorFrame">
+          <div class="editor-gutter" aria-hidden="true"><div id="editorLines"></div></div>
+          <div class="editor-surface">
+            <div id="editorHighlights" aria-hidden="true"></div>
+            <textarea id="codeInput" wrap="off" spellcheck="false" aria-label="Исходный код Arduino" class="code-input" placeholder="Вставьте Arduino-скетч (setup, loop, переменные, функции)…"></textarea>
+            <pre id="editorFolded" hidden aria-label="Свёрнутый обзор кода, только чтение"></pre>
+          </div>
+        </div>
+        <div id="nativeCodeView" class="native-code-view" role="region" aria-label="Нативный код FLProg, только чтение" tabindex="0" hidden></div>
       </section>
 
       <section class="panel right-panel">
@@ -75,7 +149,33 @@
             </table>
           </div>
           <div class="parameter-candidates">
-            <button type="button" id="btnSuggestParameters" class="btn btn-secondary">Найти пользовательские параметры</button>
+            <div class="parameter-toolbar" style="display:flex;flex-wrap:wrap;gap:0.35rem;align-items:center">
+              <button type="button" id="btnSuggestParameters" class="btn btn-secondary">Найти параметры</button>
+              <button type="button" id="btnAddPhysicalPin" class="btn btn-secondary">Добавить пин</button>
+              <button type="button" id="btnAddSpecialArray" class="btn btn-secondary">Добавить массив</button>
+            </div>
+            <form id="physicalPinForm" hidden>
+              <label>Название пина <input id="physicalPinName" required></label>
+              <label id="physicalPinBindingField">Ключ C++ <input id="physicalPinBinding" placeholder="ino2ubi_pin_input"></label>
+              <p id="physicalPinHint" class="hint"></p>
+              <button type="submit" class="btn btn-secondary">Сохранить пин</button>
+              <button type="button" id="btnCancelPhysicalPin" class="btn btn-secondary">Отмена</button>
+            </form>
+            <form id="specialArrayForm" hidden>
+              <label>Название массива <input id="specialArrayName" required></label>
+              <label id="specialArrayBindingField">Ключ C++ <input id="specialArrayBinding" placeholder="ino2ubi_array_values"></label>
+              <label id="specialArrayFilterField">Фильтр типа
+                <select id="specialArrayFilter">
+                  <option value="">Выберите тип</option>
+                  <option value="String">String</option>
+                  <option value="int">Integer</option>
+                  <option value="unsigned long">Unsigned Long Integer</option>
+                </select>
+              </label>
+              <p id="specialArrayHint" class="hint"></p>
+              <button type="submit" class="btn btn-secondary">Сохранить массив</button>
+              <button type="button" id="btnCancelSpecialArray" class="btn btn-secondary">Отмена</button>
+            </form>
             <p id="parameterCandidatesStatus" class="status" role="status" hidden></p>
             <div id="parameterCandidates" hidden>
               <div class="table-wrap">
@@ -234,9 +334,10 @@
         </div>
 
         <button type="button" id="btnGenerate" class="btn btn-accent btn-block">Сгенерировать Code Professional .ubi</button>
-        <p id="formatHelp" class="hint">Экспорт Code Professional: один файл .ubi. Проверьте импорт и компиляцию в FLProg.</p>
+        <p id="formatHelp" class="hint">Code Professional сохраняется в .ubi, связанный каталог в .ubl. Проверьте результат в FLProg.</p>
         <p id="status" class="status"></p>
         <div id="esp32Diagnostics" class="esp32-diagnostics" role="region" aria-label="Результаты проверки кода" aria-live="polite" hidden></div>
+        <button type="button" id="undoQuickFix" class="btn btn-secondary" hidden>Отменить исправление</button>
       </section>
     </main>
   </div>
@@ -250,7 +351,7 @@
         <details class="full-guide" id="helpOverview" open>
           <summary><strong>Основная справка — актуальная сборка INO2UBI</strong></summary>
           <p>INO2UBI <span data-release-version>—</span>. Дата обновления <time data-release-date>—</time>.</p>
-          <p><strong>Обычный блок:</strong> откройте или вставьте Arduino <code>.ino</code>, выберите «Парсить код», проверьте интерфейс и диагностику ESP32, затем экспортируйте <code>Code Professional (.ubi)</code> и импортируйте его в FLProg.</p>
+          <p><strong>Обычный блок:</strong> откройте или вставьте Arduino <code>.ino</code>, выберите профиль и нажмите «Парсить код». Проверьте интерфейс блока и диагностику перед экспортом <code>Code Professional (.ubi)</code>.</p>
           <p><strong>Имя и описание блока:</strong> файл начинается с многострочного комментария <code>/* ... */</code>, первая содержательная строка — <code>Название блока: EnglishName</code>. В том же комментарии описываются алгоритм, входы, выходы, параметры, сбои и зависимости.</p>
           <p><strong>Метки объявлений:</strong> <code>// in</code> — вход, <code>// out</code> — выход, <code>// variable</code> — внутреннее состояние, <code>// par: Русская подпись</code> — параметр. Маркер должен быть в одной строке с C++-объявлением.</p>
           <p><strong>Русская подпись и отдельная справка параметра:</strong></p>
@@ -260,12 +361,13 @@
           <pre><code>uint8_t Mode = 1; // par: Режим | choices: 0=Выкл; 1=Авто | description: Выберите режим.</code></pre>
           <p>В <code>choices:</code> требуется минимум два варианта <code>число=Подпись</code>, разделённые <code>;</code>. Начальное значение должно присутствовать среди вариантов. Старый вариант <code>// par: Подпись</code> остаётся допустимым, но отдельное описание пустое.</p>
           <p><strong>Настройки экспорта:</strong> «Использовать блок несколько раз» по умолчанию выключено (<code>isUseItOnce=True</code>); включение разрешает повторные экземпляры, но не устраняет конфликты общих аппаратных ресурсов. «Вход En» добавляет условие выполнения пользовательского <code>loop()</code>; при <code>En=false</code> выходы автоматически не сбрасываются.</p>
-          <p><strong>Ядро и сеть:</strong> ESP32 Arduino Core <code>2.0.17</code> используется по умолчанию; <code>3.3.11</code> — отдельный выбор в диагностике. Wi-Fi в обычной схеме FLProg подключают внешние штатные блоки, пользовательский блок не должен повторно управлять подключением.</p>
+          <p><strong>Целевая платформа.</strong> Доступны ESP32 Core <code>2.0.17</code> и <code>3.3.11</code>, а также ESP8266 <code>3.1.2</code>. При загрузке INO, разборе кода и импорте UBI/UBL однозначный профиль выбирается автоматически. Если признаков недостаточно, сохраняется текущий выбор. Профиль можно сменить вручную, а при открытии проекта из JSON восстанавливается сохранённое значение.</p>
           <p><strong>RemoteXY:</strong> используйте «Парсить RemoteXY» для ESP32 Core 2.0.17 и RemoteXY 4.1.11. Поддерживается один экземпляр без En. Кнопка «Найти пользовательские параметры» анализирует пользовательский код. Подготовка скетча, подключение и двустороннее управление описаны в инструкции для ИИ.</p>
-          <p><strong>Диагностика:</strong> Tree-sitter проверяет синтаксис C++, дополнительные анализаторы — ограничения преобразования FLProg, параметры, имена, размеры и простую инициализацию глобальных массивов, совместимость API ESP32 и режимы экземпляров. Проверки выполняются при разборе, явной проверке и экспорте. Красные сообщения блокируют экспорт. Нажмите строку сообщения для перехода к исходному коду или настройке; при неоднозначном положении строка не указывается. Исправьте причину по рекомендации и повторно разберите код.</p>
-          <p>Основная панель показывает ошибки; неблокирующие предупреждения анализаторов не означают отказ от экспорта. Проверка не заменяет C++-компилятор, не гарантирует корректность типов, имён, библиотек, всех инициализаторов и алгоритма. Программа запускается локально через <code>index.html</code>, без сервера и интеграции с компилятором.</p>
-          <p><strong>Проверка:</strong> после экспорта проверьте <code>name</code> и <code>description</code> параметров в .ubi, затем видимость в свойствах FLProg и фактическую компиляцию для выбранной ESP32. Результаты диагностики конвертера сами по себе не доказывают работу на плате.</p>
+          <p><strong>Диагностика:</strong> Tree-sitter проверяет синтаксис C++. Дополнительные анализаторы проверяют ограничения FLProg, параметры, массивы, совместимость API выбранной платформы и режимы экземпляров. Красные сообщения блокируют экспорт. Нажмите строку сообщения для перехода к исходному коду или настройке.</p>
+          <p>Панель разделяет ошибки, предупреждения и рекомендации. Предварительный план замены библиотеки появляется при наличии кандидатов. Применение требует подтверждённого правила. Программа запускается локально через <code>index.html</code>. Компиляцию и работу схемы проверьте в FLProg.</p>
+          <p><strong>Проверка:</strong> после экспорта проверьте <code>name</code> и <code>description</code> параметров в .ubi, затем видимость в свойствах FLProg и компиляцию для выбранной платы. Диагностика конвертера дополняет проверку на контроллере.</p>
           <p>Для сохранения редактируемого проекта используйте <code>.i2u.json</code>; это не замена экспортируемому <code>.ubi</code>.</p>
+          <p><strong>Обратная конвертация.</strong> Кнопка «Открыть блок UBI/UBL» принимает <code>.ubi</code> и <code>.ubl</code>. Из смешанного каталога можно выбрать поддерживаемый блок или пакет. Если блок зависит от соседних контейнеров, экспортируйте связанный пакет. Вложенные фрагменты Professional и условия доступны на вкладке «Код и условия». Подробности импорта находятся в свёрнутой панели реконструкции.</p>
         </details>
         <details class="ai-guide" id="aiGuide">
           <summary><strong>Инструкция для ИИ</strong></summary>
@@ -296,6 +398,35 @@
     </div>
   </div>
 
+  <div id="adaptationPreview" class="modal" hidden>
+    <div class="modal-backdrop"></div>
+    <div class="modal-box adaptation-box" role="dialog" aria-modal="true" aria-labelledby="adaptationTitle">
+      <h3 id="adaptationTitle">Предпросмотр адаптации</h3>
+      <p id="adaptationDirection"></p>
+      <ul id="adaptationChanges"></ul>
+      <ul id="adaptationIssues"></ul>
+      <p id="adaptationStatus" class="status" role="alert" hidden></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" id="btnCancelAdaptation">Закрыть</button>
+        <button type="button" class="btn btn-primary" id="btnApplyAdaptation">Применить замены</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="quickFixPreview" class="modal" hidden>
+    <div class="modal-backdrop"></div>
+    <div class="modal-box adaptation-box" role="dialog" aria-modal="true" aria-labelledby="quickFixTitle">
+      <h3 id="quickFixTitle">Предпросмотр исправления</h3>
+      <ul id="quickFixReasons"></ul>
+      <pre id="quickFixChanges" class="quick-fix-changes"></pre>
+      <p id="quickFixStatus" class="status" role="alert" hidden></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" id="cancelQuickFix">Отмена</button>
+        <button type="button" class="btn btn-primary" id="applyQuickFix">Применить</button>
+      </div>
+    </div>
+  </div>
+
   <template id="parameterEditorTemplate">
     <p id="parameterEditorHint" class="hint" hidden>Выберите строку и подтвердите её, чтобы применить правки к проекту.</p>
     <div class="form-row"><label for="parameterName">Имя в FLProg</label><input id="parameterName" type="text"></div>
@@ -320,6 +451,7 @@
   </template>
 
   <script src="constants.js"></script>
+  <script src="number-literals.js"></script>
   <script src="parser.js"></script>
   <script src="string-params.js"></script>
   <script src="flprog-header-catalog.js"></script>
@@ -331,15 +463,32 @@
   <script src="conversion-safety.js"></script>
   <script src="runtime-safety.js"></script>
   <script src="compat.js"></script>
+  <script src="reverse-parser.js"></script>
+  <script src="reverse-project.js"></script>
+  <script src="native-package.js"></script>
   <script src="esp32.js"></script>
+  <script src="esp8266.js"></script>
+  <script src="platform-detection.js"></script>
+  <script src="platform-adaptation.js"></script>
   <script src="diagnostics.js"></script>
+  <script src="platform-compatibility.js"></script>
+  <script src="c-string-check.js"></script>
+  <script src="cpp-warnings.js"></script>
+  <script src="quick-fix.js"></script>
   <script src="vendor/tree-sitter/tree-sitter.js"></script>
   <script src="vendor/tree-sitter/wasm-data.js"></script>
   <script src="cpp-syntax.js"></script>
+  <script src="library-api-usage.js"></script>
+  <script src="library-api-compatibility.js"></script>
+  <script src="library-replacement-rules.js"></script>
+  <script src="library-replacement-preview.js"></script>
+  <script src="library-replacement-apply.js"></script>
+  <script src="library-replacement-controls.js"></script>
   <script src="remotexy.js"></script>
   <script src="condition-editor.js"></script>
   <script src="package-editor.js"></script>
   <script src="ai-guide.js"></script>
-  <script src="app.js"></script>
+  <script src="editor-ui.js"></script>
+  <script src="app.js?v=29.2.8.5"></script>
 </body>
 </html>

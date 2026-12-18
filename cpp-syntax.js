@@ -196,9 +196,86 @@
     const prefix = body ? 'void ino2ubiSyntaxFragment() {\n' : '';
     const suffix = body ? '\n}' : '';
     const parse = code => parser.parse(prefix + code + suffix);
-    const tree = parse(text);
+    let tree = parse(text);
     try {
       if (!tree.rootNode.hasError) return flow ? flowIssue(tree.rootNode, prefix.length, bodySection) : null;
+      // The bundled C++ grammar can mistake a member comparison in a condition
+      // for a template_method (e.g. settings.hour < 0). Retry only the erroneous
+      // condition, with an equal-length relational operator in the syntax-only
+      // projection. Never modify the source or a well-formed template call.
+      const comparisonOffsets = new Set();
+      const pending = [tree.rootNode];
+      while (pending.length) {
+        const node = pending.pop();
+        if (node.type === 'template_method' && node.parent?.type === 'field_expression') {
+          const field = node.parent;
+          const args = node.childForFieldName('arguments');
+          const opener = args?.firstChild;
+          let condition = field.parent;
+          while (condition && !['condition_clause', 'compound_statement', 'translation_unit'].includes(condition.type))
+            condition = condition.parent;
+          const argument = args?.namedChildren;
+          const isExpression = argument?.length === 1 && /^(?:number_literal|identifier|field_expression|binary_expression|unary_expression|parenthesized_expression|subscript_expression|call_expression)$/.test(argument[0].type);
+          const offset = opener?.startIndex - prefix.length;
+          if (condition?.type === 'condition_clause' && condition.hasError &&
+              field.parent?.type !== 'call_expression' && isExpression && opener?.type === '<' &&
+              offset >= 0 && masked[offset] === '<') comparisonOffsets.add(offset);
+        }
+        // A misparsed template can be valid in isolation but leave an ERROR
+        // sibling in its enclosing condition, so inspect that whole condition.
+        if (node.hasError || node.type === 'condition_clause' ||
+            node.parent?.type === 'condition_clause' || node.type === 'field_expression')
+          pending.push(...node.namedChildren);
+      }
+      // With two member comparisons in one condition the grammar can lose
+      // the entire if node. Recover only simple member comparisons whose
+      // right operand ends at a logical operator or a closing parenthesis.
+      const tokens = Array.from(cppLexemes(text)).filter(t => t.kind !== 'line' && t.kind !== 'block');
+      const parens = [];
+      for (let i = 0; i < tokens.length; i++) {
+        const { text: token, pos } = tokens[i];
+        if (token === '(') parens.push(['if', 'while'].includes(tokens[i - 1]?.text) || Boolean(parens.at(-1)));
+        else if (token === ')') parens.pop();
+        else if (token === '<' && parens.at(-1) && /^[A-Za-z_]\w*$/.test(tokens[i - 1]?.text || '') &&
+                 ['.', '->'].includes(tokens[i - 2]?.text)) {
+          let rhs = i + 1;
+          if (['+', '-'].includes(tokens[rhs]?.text)) rhs++;
+          if (/^(?:[A-Za-z_]\w*|\d[\w.']*)$/.test(tokens[rhs]?.text || '') &&
+              [')', '&&', '||'].includes(tokens[rhs + 1]?.text)) comparisonOffsets.add(pos);
+        }
+      }
+      if (comparisonOffsets.size) {
+        const chars = text.split('');
+        for (const offset of comparisonOffsets) chars[offset] = '>';
+        const projected = chars.join('');
+        let retry = parse(projected);
+        try {
+          // Confirm every substituted token really became a relational
+          // binary expression, rather than another grammatical construct.
+          const verified = new Set();
+          const nodes = [retry.rootNode];
+          while (nodes.length) {
+            const node = nodes.pop();
+            if (node.type === 'binary_expression') {
+              const op = node.childForFieldName('operator');
+              const offset = op?.startIndex - prefix.length;
+              if (op?.type === '>' && comparisonOffsets.has(offset)) verified.add(offset);
+            }
+            nodes.push(...node.namedChildren);
+          }
+          if (verified.size === comparisonOffsets.size) {
+            if (!retry.rootNode.hasError)
+              return flow ? flowIssue(retry.rootNode, prefix.length, bodySection) : null;
+            // Keep checking real syntax errors in the disambiguated tree.
+            // The projection is length-preserving, so diagnostics still point
+            // to the original source and the existing semicolon check works.
+            tree.delete();
+            tree = retry;
+            retry = null;
+            text = projected;
+          }
+        } finally { retry?.delete(); }
+      }
       let node = tree.rootNode;
       while (node.type !== 'ERROR' && !node.isMissing) {
         const child = node.children.find(item => item.hasError || item.isMissing || item.type === 'ERROR');
@@ -327,5 +404,19 @@
     return branchStructure(directives) ? source : project(source, directives, null, true);
   }
 
-  root.ino2ubiSyntax = { initialize, check, maskInactive };
+  function withTree(source, read) {
+    if (!parser) return;
+    const directives = cppDirectives(source);
+    let projected = maskCppDirectives(maskComments(source), directives);
+    if (Array.from(cppLexemes(projected)).some(token => token.kind === 'raw'))
+      projected = projectRawStringRuns(projected, maskNonCode(projected)).source;
+    const tree = parser.parse(projected);
+    try {
+      if (!tree.rootNode.hasError) return read(tree.rootNode);
+    } finally {
+      tree.delete();
+    }
+  }
+
+  root.ino2ubiSyntax = { initialize, check, maskInactive, withTree };
 })(window);

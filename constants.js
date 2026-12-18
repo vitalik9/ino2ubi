@@ -1,11 +1,19 @@
 /**
  * Константы ino2ubi — конвертер Arduino в блоки FLProg
  */
-const VERSION = '2.17.1';
-const LAST_UPDATED = '2026-12-08';
+const VERSION = '2.23';
+const LAST_UPDATED = '2026-12-17';
 const LAST_UPDATED_LABEL = new Intl.DateTimeFormat('ru-RU', {
   year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC'
 }).format(new Date(LAST_UPDATED));
+
+// Keep the two existing Core values for old workspace records and controls.
+const DEFAULT_ARDUINO_CORE = '2.0.17';
+const ARDUINO_PROFILES = Object.freeze([
+  Object.freeze({ board: 'ESP32', core: DEFAULT_ARDUINO_CORE, id: 'esp32-arduino-2.0.17' }),
+  Object.freeze({ board: 'ESP32', core: '3.3.11', id: 'esp32-arduino-3.3.11' }),
+  Object.freeze({ board: 'ESP8266', core: '3.1.2', id: 'esp8266-arduino-3.1.2' })
+]);
 
 const PRIMITIVE_TYPES = new Set([
   'int', 'long', 'unsigned long', 'bool', 'boolean', 'float', 'double',

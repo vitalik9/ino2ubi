@@ -131,10 +131,11 @@
       save.type = 'submit';
       save.className = 'btn btn-primary';
       save.textContent = 'Сохранить';
-      actions.append(save, button('Отмена', () => { cancel(); status(''); }));
+      if (makeDraft) actions.append(save);
+      actions.append(button(makeDraft ? 'Отмена' : 'Закрыть', () => { cancel(); status(''); }));
       if (onDelete) actions.appendChild(button('Удалить', () => commit(project, onDelete)));
       form.append(message, actions);
-      form.onsubmit = event => { event.preventDefault(); commit(project, makeDraft); };
+      form.onsubmit = event => { event.preventDefault(); if (makeDraft) commit(project, makeDraft); };
       form.hidden = false;
       form.querySelector('input, select, textarea')?.focus();
     }
@@ -254,6 +255,19 @@
     function editFragment(project, index) {
       const items = project.codeParts || [];
       const existing = items[index];
+      if (existing?.nativeReadOnly) {
+        editor(project, 'Нативный фрагмент · ' + existing.name, () => {
+          const hint = document.createElement('p');
+          hint.textContent = [sections[existing.section], positions[existing.position],
+            existing.condition && (existing.conditionType === 'false' ? 'Если ложно: ' : 'Если истинно: ') + existing.condition]
+            .filter(Boolean).join(' · ');
+          form.appendChild(hint);
+          const source = field(form, 'Код C++ · только чтение', 'textarea', existing.source);
+          source.readOnly = true;
+          source.dataset.syntaxField = 'fragment';
+        });
+        return;
+      }
       editor(project, existing ? 'Редактирование фрагмента' : 'Новый фрагмент', () => {
         const name = field(form, 'Имя фрагмента', 'input', existing?.name);
         const scope = select(form, 'Область фрагмента', scopeOptions(), existing?.scope || 'instance');
@@ -270,7 +284,7 @@
         refreshPosition(existing?.position);
         section.addEventListener('change', () => refreshPosition(position.value));
         scope.addEventListener('change', () => { refreshPosition(position.value); attached.refresh(); });
-        return () => ({ ...project, codeParts: replaceAt(items, index, { name: name.value.trim(), scope: scope.value,
+        return () => ({ ...project, codeParts: replaceAt(items, index, { ...existing, name: name.value.trim(), scope: scope.value,
           section: section.value, position: position.value, source: source.value, ...attached.read() }) });
       }, existing && (() => ({ ...project, codeParts: replaceAt(items, index) })));
     }
@@ -439,8 +453,9 @@
       entries.forEach((entry, index) => {
         const row = document.createElement('li');
         const text = label(entry);
-        const edit = button('Изменить', () => open(entry,index));
-        edit.setAttribute('aria-label', 'Изменить ' + text);
+        const action = entry.nativeReadOnly ? 'Просмотреть' : 'Изменить';
+        const edit = button(action, () => open(entry,index));
+        edit.setAttribute('aria-label', action + ' ' + text);
         row.append(text, edit);
         target.appendChild(row);
       });

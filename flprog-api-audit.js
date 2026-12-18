@@ -3,10 +3,11 @@
  */
 (function(root){
  'use strict';
- function analyze(source){
+ function analyze(source, { board = 'ESP32', dependencies } = {}){
   const original=String(source||''), clean=maskNonCode(original), warnings=[],errors=[],infos=[];
-  const includes=new Set(cppIncludeHeaders(original).map(header=>header.toLowerCase()));
+  const includes=new Set([...(dependencies || cppIncludeHeaders(original))].map(header=>header.toLowerCase()));
   function add(msg){if(!warnings.includes(msg))warnings.push(msg);}
+  function headerHint(msg){if(dependencies) infos.push(msg); else add(msg);}
   const hints=[
    {type:'FlprogHardwarePwmPin',header:'flprogHardwarePwm.h',library:'Flprog_HardwarePWM'},
    {type:'ModbusRTU',header:'flprogModbusRTU.h',library:'Flprog_Modbus'},
@@ -15,7 +16,7 @@
   for(const t of hints){
     const typeRe=new RegExp('\\b'+t.type+'\\b');
     if(typeRe.test(clean)&&!includes.has(t.header.toLowerCase()))
-      add('Используется '+t.type+', но нет явного #include <'+t.header+'> (архив: '+t.library+'). Проверьте транзитивные подключения в вашей версии FLProg.');
+      headerHint('Используется '+t.type+', но нет явного #include <'+t.header+'> (архив: '+t.library+'). Проверьте транзитивные подключения в вашей версии FLProg.');
   }
   // Known signatures from public class declarations in the supplied sources.
   // Restrict method warnings to variables with a proven declared class type.
@@ -39,8 +40,9 @@
   const hwApi = /\b(?:initFlprogSystemTimer|setFlprogSystemTimerTickPeriod|getFlprogSystemTimerTickPeriod)\s*\(/;
   if (hwApi.test(clean)) {
     if (!includes.has('flprogsystemhardwaretimer.h'))
-      add('Используется initFlprogSystemTimer()/API аппаратного таймера, но нет явного #include <flprogSystemHardwareTimer.h>. Проверьте подключение библиотеки Flprog_HardwareTimer.');
-    infos.push('Flprog_HardwareTimer ESP32: один общий hw_timer_t и один callback; два экземпляра блока не получают два независимых таймера.');
+      headerHint('Используется initFlprogSystemTimer()/API аппаратного таймера, но нет явного #include <flprogSystemHardwareTimer.h>. Проверьте подключение библиотеки Flprog_HardwareTimer.');
+    infos.push(board === 'ESP8266' ? 'Flprog_HardwareTimer ESP8266: один timer1 и один общий callback.' :
+      'Flprog_HardwareTimer ESP32: один общий hw_timer_t и один callback; два экземпляра блока не получают два независимых таймера.');
     infos.push('Flprog_HardwareTimer: период задаётся в микросекундах, минимум 10 мкс; функция обратного вызова исполняется из ISR и должна быть ISR-safe.');
     // Global periodicity and replacement are NOT safe to infer as multi-instance ownership.
     const initCalls=[...clean.matchAll(/\binitFlprogSystemTimer\s*\(/g)];
@@ -55,6 +57,7 @@
     for(const item of badPeriods){
       const period=BigInt(item[1]);
       if(period>4294967295n) add('setFlprogSystemTimerTickPeriod('+item[1]+'): число превышает диапазон uint32_t, значение будет искажено при передаче.');
+      else if(board === 'ESP8266' && period>26843545n) add('setFlprogSystemTimerTickPeriod('+item[1]+'): период превышает предел timer1 ESP8266 даже при делителе 256.');
       else if(period<10n) add('setFlprogSystemTimerTickPeriod('+item[1]+'): библиотека ограничивает период минимумом 10 мкс.');
     }
     // Only direct bare function identifiers are checked. Pointers provided via
@@ -67,12 +70,12 @@
       const declared=new RegExp('\\bvoid\\s+(?:IRAM_ATTR\\s+)?'+escaped+'\\s*\\(\\s*(?:void\\s*)?\\)').test(clean);
       if(!declared) add('initFlprogSystemTimer('+name+'): callback void '+name+'() не найден в исходном скетче; если он определён во внешнем заголовке, проверьте это вручную.');
     }
-    infos.push('Предупреждение компилятора IRAM_ATTR о конфликте секций в flprogESP32SystemHardwareTimer.cpp относится к библиотеке, а не к коду .ubi; совместимость исполнения ISR требует проверки на оборудовании.');
+    if (board === 'ESP32') infos.push('Предупреждение компилятора IRAM_ATTR о конфликте секций в flprogESP32SystemHardwareTimer.cpp относится к библиотеке, а не к коду .ubi; совместимость исполнения ISR требует проверки на оборудовании.');
   }
   if(/\bflprog\s*::\s*specialPoll\s*\(/.test(clean))
    add('flprog::specialPoll(): в заголовке flprogUtilites.h объявлен specialPool() (с одним l), проверьте название.');
   if(/\bFlprogHardwarePwmPin\b/.test(clean)) {
-   infos.push('FlprogHardwarePwmPin: программный PWM с tick(); автоматический таймер в загруженной библиотеке реализован для STM32, на ESP32 требуется внешний источник периодических tick().');
+   infos.push('FlprogHardwarePwmPin: программный PWM с tick(); автоматический таймер в загруженной библиотеке реализован для STM32, на '+board+' требуется внешний источник периодических tick().');
    // A bare object only receives a useful PWM waveform when tick() is driven
    // periodically. Calls in external headers cannot be reliably inferred.
    const directObjects=[...clean.matchAll(/\bFlprogHardwarePwmPin\s+([A-Za-z_]\w*)\s*\(/g)];
@@ -80,7 +83,7 @@
      const name=obj[1];
      const escaped=name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
      if(!new RegExp('\\b'+escaped+'\\s*\\.\\s*tick\\s*\\\(').test(clean))
-       add('FlprogHardwarePwmPin '+name+': вызов tick() в скетче не найден; на ESP32 нужен периодический источник тактов для программного PWM (внешняя реализация требует ручной проверки).');
+       add('FlprogHardwarePwmPin '+name+': вызов tick() в скетче не найден; на '+board+' нужен периодический источник тактов для программного PWM (внешняя реализация требует ручной проверки).');
    }
   }
   // ModbusRTU declares pure virtual methods and cannot be constructed directly.

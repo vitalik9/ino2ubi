@@ -13,37 +13,6 @@
     let m = pattern.exec(code);
     return m ? m.index : -1;
   }
-  // Tailor advice to what the macro actually represents. Never assume that
-  // an arbitrary numeric macro defines an array length.
-  function numericDefineAdvice(code, name) {
-    const escaped = escapeRegex(name);
-    const directive = new RegExp('^[ \t]*#\\s*define\\s+' + escaped + '\\b([^\\r\\n]*)', 'm').exec(maskCppRawLiterals(code));
-    if (!directive) return 'Замените числовой макрос литералом или обычной переменной с пометкой // variable.';
-    const raw = directive[1].replace(/\/\/.*$/, '').trim();
-    const literal = /^[+\-]?(?:0[xX][0-9a-fA-F]+|0[bB][01]+|\d+(?:\.\d+)?)(?:[uUlLfF]*)$/.test(raw);
-    const positiveInteger = /^(?:[1-9][0-9]*|0[xX][1-9a-fA-F][0-9a-fA-F]*|0[bB]1[01]*)$/.test(raw);
-    const masked = mask(code).replace(/^[ \t]*#\s*define[^\n]*/gm,
-      line => line.replace(/[^\n]/g, ' '));
-    const usedAsArrayLength = new RegExp('\\b(?:static\\s+|const\\s+|volatile\\s+)*(?:bool|byte|char|int|long|float|double|String|size_t|u?int(?:8|16|32|64)_t|unsigned\\s+(?:int|long|char))\\s+[A-Za-z_]\\w*\\s*\\[\\s*' + escaped + '\\s*\\]').test(masked);
-    const parameter = /\/\/\s*(?:par|parameter)\b/i.test(directive[1]);
-    const timeName = /(?:MIN_PRD|PERIOD|INTERVAL|DELAY|TIMEOUT|_MS|TIMER)/i.test(name);
-    const timeContext = timeName && new RegExp('(?:\\b(?:millis|micros)\\s*\\(|\\b\\w+\\s*-\\s*\\w+\\s*(?:>=|>|<=|<)\\s*)[\\s\\S]{0,120}\\b' + escaped + '\\b').test(masked);
-    if (usedAsArrayLength) {
-      if (positiveInteger) return 'Этот макрос задаёт размер массива: вместо [' + name + '] напишите [' + raw + ']. Если значение используется и в логике, храните его отдельно и не допускайте выхода за границы.';
-      return 'Для массива вместо [' + name + '] укажите положительный целочисленный литерал в квадратных скобках; выражение размера проверьте вручную.';
-    }
-    if (timeContext || timeName) {
-      const timeLiteral = literal && /^\d+$/.test(raw) ? raw + 'UL' : raw;
-      if (literal) return 'Это временной интервал, не размер массива. Замените ' + name + ' на ' + timeLiteral + ' в сравнениях времени; для изменяемой настройки объявите unsigned long ' + name.toLowerCase() + ' = ' + timeLiteral + '; // variable.';
-      return 'Это интервал времени, не размер массива. Задайте проверенное числовое значение непосредственно или через unsigned long с пометкой // variable.';
-    }
-    if (parameter) {
-      if (literal) return 'Это параметр, не размер массива. Вместо #define объявите типизированную переменную с ' + raw + ' и пометкой // par; проверьте её тип и диапазон.';
-      return 'Замените макрос на типизированный параметр // par с корректным выражением и допустимым типом.';
-    }
-    if (literal) return 'Это числовая константа, не обязательно размер массива. Вместо ' + name + ' используйте ' + raw + ' либо объявите обычную типизированную переменную // variable.';
-    return 'Это числовое выражение, не обязательно размер массива. Перенесите вычисление в обычный C++ или типизированную переменную // variable; проверьте тип и приоритет операций.';
-  }
   // Offset of the first character of a 1-based line (0 when out of range).
   function lineStartOffset(code, lineNumber) {
     const lines = code.split('\n');
@@ -51,8 +20,13 @@
     return lines.slice(0, lineNumber - 1).reduce((n, line) => n + line.length + 1, 0);
   }
   const ID_ADVICE = {
+    'ESP8266-LIBRARY': 'Сверьте заголовок и архитектуру библиотеки с ESP8266 Arduino Core 3.1.2.',
+    'ESP8266-API': 'Сверьте имя и сигнатуру с заголовками ESP8266 Arduino Core 3.1.2.',
+    'ESP8266-TYPE': 'Сверьте ширину типа FLProg и диапазон значений для ESP8266.',
+    'ESP8266-RESOURCE': 'Оставьте одного владельца аппаратного timer1.',
     'CPP-CONDITION': 'Условная компиляция вне функций не сохраняется: оставьте одну ветку без #if/#ifdef.',
-    'CPP-MULTILINE': 'Запишите #define в одну строку: продолжение через \ не переносится.',
+    'CPP-MULTILINE': 'Запишите #define в одну строку, сохранив токены исходной директивы.',
+    'CPP-NUMERIC-CONDITION': 'Используйте целочисленную константу препроцессора либо обычное условие C++ после проверки его назначения.',
     'CALLBACK-SCOPE': 'Не обращайтесь к контактам и параметрам FLProg из callback: сохраните данные во внутренней переменной и обработайте их в loop().',
     'INIT-LOOP': 'Перенесите инициализацию в setup() или защитите её флагом состояния.',
     'NAME-COLLISION': 'Дайте переменной, макросу и функции разные имена.',
@@ -143,7 +117,6 @@
       if (m) idx = findByRegex(directives, new RegExp('^[ \t]*#\\s*include\\s*[<\"]' + escapeRegex(m[1]) + '[>\"]', 'm'));
     } else if ((m = message.match(/^#define\s+([A-Za-z_]\w*)/))) {
       idx = findByRegex(directives, new RegExp('^[ \t]*#\\s*define\\s+' + escapeRegex(m[1]) + '\\b', 'm'));
-      advice = numericDefineAdvice(code, m[1]);
     } else if ((m = message.match(/^Конфликт имени массива\s+([A-Za-z_]\w*):/))) {
       const name = m[1];
       const { positions, parsed } = globalArrayPositions(code, name);
@@ -154,9 +127,10 @@
         Object.values(parsed?.functions || {}).find(f => f.name === name)?.start);
       const related = Number.isInteger(other) ? ' Другое объявление: строка ' + (code.slice(0, other).split('\n').length) + '.' : '';
       advice = 'Переименуйте одну из сущностей «' + name + '» и обновите обращения к ней.' + related;
-    } else if ((m = message.match(/^Массив\s+([A-Za-z_]\w*)\[([1-9][0-9]*)\]: слишком много элементов инициализации/))) {
+    } else if ((m = message.match(/^Массив\s+([A-Za-z_]\w*)\[([^\]]+)\]: слишком много элементов инициализации/))) {
       const { positions } = globalArrayPositions(code, m[1], m[2]);
-      idx = positions.length === 1 ? positions[0] : -1;
+      const candidates = positions.length ? positions : globalArrayPositions(code, m[1]).positions;
+      idx = candidates.length === 1 ? candidates[0] : -1;
       advice = 'Уменьшите число начальных элементов или увеличьте размер массива, если это соответствует алгоритму.';
     } else if ((m = message.match(/^Массив\s+([A-Za-z_]\w*)\[([^\]]*)\]/))) {
       idx = findByRegex(clean, new RegExp('\\b' + escapeRegex(m[1]) + '\\s*\\[\\s*' + escapeRegex(m[2]) + '\\s*\\]'));
@@ -210,6 +184,12 @@
     } else if (/^Используется ESP-NOW без/.test(message)) {
       idx = findByRegex(clean, /\besp_now_\w+\s*\(/);
       advice = 'Добавьте #include <esp_now.h>.';
+    } else if (/^Callbacks и FreeRTOS-задачи/.test(message)) {
+      idx = findByRegex(clean, /\b(?:xTaskCreatePinnedToCore|attachInterrupt|esp_now_register_recv_cb)\s*\(/);
+      advice = 'Согласуйте доступ к общим данным с loop() и оставьте в ISR только короткие ISR-safe операции.';
+    } else if (/^Инициализация Wi-Fi\/ESP-NOW/.test(message)) {
+      idx = findByRegex(clean, /\b(?:WiFi\s*\.\s*(?:begin|mode)|esp_now_init)\s*\(/);
+      advice = 'Назначьте одному блоку инициализацию Wi-Fi или ESP-NOW и используйте общий ресурс из остальных блоков.';
     } else if (/^ESP-NOW callback/.test(message)) {
       m = message.match(/^ESP-NOW callback\s+([A-Za-z_]\w*)/);
       if (m) idx = findByRegex(clean, new RegExp('\\b' + escapeRegex(m[1]) + '\\s*\\('));
@@ -271,7 +251,7 @@
     } else if (/^При использовании отдельного bufferSize/.test(message)) {
       idx = findByRegex(clean, /\bbufferSize\b|\bBufferSize\b/);
       advice = 'Ограничьте предел фактической длиной массива; если размер всегда 32, используйте [32] и число 32.';
-    } else if ((m = message.match(/^(?:Проверка преобразования|Риск выполнения) \[([A-Z0-9-]+)\] \(строка (\d+)\)/))) {
+    } else if ((m = message.match(/^(?:Проверка преобразования|Риск выполнения|ESP8266 Core 3\.1\.2) \[([A-Z0-9-]+)\] \(строка (\d+)\)/))) {
       // Messages of conversion-safety.js and runtime-safety.js carry their own line number.
       idx = lineStartOffset(code, Number(m[2]));
       advice = ID_ADVICE[m[1]] || '';
@@ -351,13 +331,13 @@
     return { offset: idx, line, column: idx ? idx - code.lastIndexOf('\n', idx - 1) : 1,
       snippet: snippet.length > 180 ? snippet.slice(0, 180) + '…' : snippet, advice };
   }
-  function create({ code, source = '', target = {}, message, advice, offset, severity = 'error' }) {
+  function create({ code, source = '', target = {}, message, advice, offset, endOffset, severity = 'error' }) {
     const place = offset == null ? (target.setting ? { offset: null, line: null, column: null, snippet: null } : locate(source, message)) : {
       offset,
       line: source.slice(0, offset).split('\n').length,
       column: offset ? offset - source.lastIndexOf('\n', offset - 1) : 1
     };
-    return { ...place, severity, source, target, message,
+    return { ...place, ...(Number.isInteger(endOffset) && { endOffset }), severity, source, target, message,
       code: code || /\[([A-Z][A-Z0-9-]+)\]/.exec(message)?.[1] || 'FLPROG-VALIDATION',
       origin: target.label || (target.setting ? 'Настройки Code Professional' : 'Скетч Arduino'),
       snippet: place.snippet ?? (place.line != null ? source.split('\n')[place.line - 1]?.trim().slice(0, 180) : null),
@@ -381,9 +361,12 @@
 
   function enrich(source, result, target = {}) {
     const code = String(source || '');
-    const issues = [];
+    const detailed = result.issues || [];
+    const issues = detailed.map(item => create({ ...item, source: item.source ?? code, target: { ...target, ...item.target } }));
+    const messages = new Set(detailed.map(item => item.message));
     for (const severity of ['error', 'warning', 'info']) {
       for (const message of result[severity === 'error' ? 'errors' : (severity === 'warning' ? 'warnings' : 'infos')] || []) {
+        if (messages.has(message)) continue;
         issues.push(create({ severity, source: code, target, message: String(message) }));
       }
     }

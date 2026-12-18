@@ -173,7 +173,7 @@
     return lowest>=BigInt(b.scalar);
   }
   // FIX30: check declared numeric ranges before serializing editable FLProg fields.
-  // ESP32 Arduino: integer/long/unsigned long are 32-bit, uint8_t/16_t/32_t are fixed width.
+  // ESP32 and ESP8266 Arduino use 32-bit int/long and fixed-width uint8_t/16_t/32_t.
   const INTEGRAL_RANGES = Object.freeze({
     'byte': [0n, 255n], 'uint8_t': [0n, 255n],
     'int16_t': [-32768n, 32767n], 'uint16_t': [0n, 65535n],
@@ -233,6 +233,94 @@
   }
   function safeIdentifier(name) {
     return /^[A-Za-z_][A-Za-z_0-9]*$/.test(name);
+  }
+
+  const physicalPinType = 'UserCodeMultiBlockPhysicalPinParametr';
+  const digitalInputCharacteristic = 'UserCodeMultiBlockPhysicalPinDigitalInputCharacteristic class';
+  const arrayParamType = 'UserCodeMultiBlockArrayParametr';
+  const arraySelectors = Object.freeze(['name', 'size', 'type']);
+  const arrayFilters = new Map([
+    ['String', ['green', 'r0g31b0']],
+    ['int', ['blue', 'r0g0b31']],
+    ['unsigned long', ['cyan', 'r0g31b31']]
+  ]);
+
+  function physicalPinName(name) {
+    return typeof name === 'string' && name === name.trim() && !!name && !/[\u0000-\u001f\ufffe\uffff]/u.test(name);
+  }
+
+  function validatePhysicalPins(pins = []) {
+    if (!Array.isArray(pins) || pins.some(pin => !pin || !physicalPinName(pin.name) ||
+        typeof pin.binding !== 'string' || pin.binding !== pin.binding.trim() || !/^ino2ubi_pin_[A-Za-z_]\w*$/.test(pin.binding) ||
+        pin.characteristic !== 'digital-input') || new Set(pins.map(pin => pin.binding)).size !== pins.length ||
+        new Set(pins.map(pin => pin.name)).size !== pins.length)
+      throw new Error('Повреждены настройки физических пинов: нужны уникальные названия, явные C++-ключи и характеристика «Цифровой вход».');
+    return pins;
+  }
+
+  function validateSpecialArrays(arrays = []) {
+    if (!Array.isArray(arrays) || arrays.some(array => !array || !physicalPinName(array.name) ||
+        typeof array.binding !== 'string' || array.binding !== array.binding.trim() ||
+        !/^ino2ubi_array_[A-Za-z_]\w*$/.test(array.binding) || !arrayFilters.has(array.filter)) ||
+        new Set(arrays.map(array => array.name)).size !== arrays.length ||
+        new Set(arrays.map(array => array.binding)).size !== arrays.length)
+      throw new Error('Для специальных массивов нужны уникальные названия, ключи с префиксом ino2ubi_array_ и подтверждённый фильтр.');
+    return arrays;
+  }
+
+  function appendResourceParameter(items, viewItems, name, type, { ard, core, logicalId, linked }) {
+    if (!physicalPinName(name)) throw new Error('Введите непустое название параметра.');
+    const parameter = ard(items, null, type);
+    logicalId(parameter);
+    core(parameter, 'name', 'String', name);
+    const description = core(parameter, 'description', 'Text');
+    core(description, 'string', 'String', '');
+    const runs = core(description, 'runs', 'RunArray');
+    core(runs, 'runs', 'Array');
+    core(runs, 'values', 'Array');
+    core(parameter, 'conditionType', 'Symbol', 'none');
+    const filters = core(parameter, 'usedFilters', 'OrderedCollection');
+    const view = ard(viewItems, null, 'UserCodeMultiBlockEditorUserDataViewTreeElement');
+    logicalId(view);
+    linked(view, 'object', parameter);
+    core(view, 'altName', 'String', '');
+    return { parameter, filters };
+  }
+
+  function appendPhysicalPin(items, viewItems, name, writer) {
+    const {parameter: pin, filters}=appendResourceParameter(items,viewItems,name,physicalPinType,writer);
+    const {ard,linked,digitalInput}=writer;
+    if (digitalInput) linked(filters,null,digitalInput);
+    return {pin,characteristic:digitalInput || ard(filters,null,digitalInputCharacteristic)};
+  }
+
+  // JeeUI2 uses a data-type class in usedFilters. The bound array, including
+  // its size and elements, belongs to the FLProg project.
+  function arrayFilterClass(type) {
+    return arrayFilters.has(type) ? TYPE[type] + ' class' : undefined;
+  }
+
+  function fillArrayFilterColor(filter,type,{core,graphics}) {
+    const [color,symbol]=arrayFilters.get(type);
+    graphics(filter,'color','ColorValue','Graphics.ColorValue '+color);
+    core(filter,'colorSymbol','Symbol',symbol);
+  }
+
+  function appendSpecialArray(items,view,name,type,writer) {
+    const filterType=arrayFilterClass(type);
+    if (!filterType) throw new Error('Неподтверждённый фильтр специального массива.');
+    const {parameter,filters}=appendResourceParameter(items,view,name,arrayParamType,writer);
+    if (writer.arrayFilter) writer.arrayFilter(filters,type);
+    else {
+      const {ard,core,linked,existingFilter}=writer;
+      if (existingFilter) linked(filters,null,existingFilter);
+      else {
+        const filter=ard(filters,null,filterType);
+        ard(core(filter,'instanceCollection','OrderedCollection'),null,TYPE[type]);
+        fillArrayFilterColor(filter,type,writer);
+      }
+    }
+    return parameter;
   }
   // A-11: transliterate Cyrillic so a block named «Мой датчик» is not exported as «__________.ubi».
   const CYR = {'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ё':'e','ж':'zh','з':'z','и':'i','й':'y','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'u','ф':'f','х':'h','ц':'ts','ч':'ch','ш':'sh','щ':'sch','ъ':'','ы':'y','ь':'','э':'e','ю':'yu','я':'ya'};
@@ -361,11 +449,12 @@
     const comparatorClasses=new Map();
     const logicalOperatorSymbols=new Map();
     const movable=new Set();
+    let digitalInput;
     const sharedSymbolOwners=new Map();
     function createScope(owner,parent=null) {
       const mainScope=owner.getAttribute('sixx.type')==='UserCodeMultiBlock';
       const userIO = new Map(), userParams = new Map(parent?.userParams), userVars = new Set(), userFunctions = new Set();
-      const userMacros=new Map(), userTypes=new Set();
+      const userMacros=new Map(), userTypes=new Set(), recordTypes=new Set(), enumMembers=new Map();
       const parameterInfo = new Map(parent?.parameterInfo);
       const contactConditions = new Map();
       const commonSymbols = new Set(parent?.commonSymbols);
@@ -409,7 +498,7 @@
         }
         core(io,'useInCodeTags','OrderedCollection');
         core(io,'conditionType','Symbol',conditionType);
-        core(io,'label','String',info.alias || name);
+        core(io,'label','String',info.alias ?? name);
         bool(io,'conditionIsAvalible',true);
         userIO.set(name,io);
         if (conditionType!=='none') contactConditions.set(io,{name,condition});
@@ -602,7 +691,7 @@
         tag.appendChild(target);
         embeddedCodeObjects.add(oid);
       }
-      function newTag(o,io) {
+      function newTag(o,io,key) {
         const contactId=o.getAttribute(idAttr);
         const previous=io && firstTagForContact.get(contactId);
         const edit=ard(null,null,'UserCodeMultiBlockEditorCodeObject');
@@ -611,9 +700,15 @@
           // forward sixx.idref entries inside the first embedded contact.
           linked(edit,'value',previous);
         } else {
-          const tag=ard(null,'value',io?'UserCodeMultiBlockUseInCodeInputOutputTag':'UserCodeMultiBlockUseInCodeStandartParametrTag');
+          const characteristic=physicalPinFilters.get(o);
+          const selector=arrayTags.get(key);
+          const tag=ard(null,'value',io?'UserCodeMultiBlockUseInCodeInputOutputTag':characteristic?
+            'UserCodeMultiBlockUseInCodePhysicalPinParametrTag':selector?
+            'UserCodeMultiBlockUseInCodeArrayParametrTag':'UserCodeMultiBlockUseInCodeStandartParametrTag');
           logicalId(tag);
           connectCodeTagToObject(tag,o);
+          if (characteristic) linked(tag,'type',characteristic);
+          if (selector) core(tag,'type','Symbol',selector);
           if (io) {
             firstTagForContact.set(contactId,tag);
             linked(required(o,'useInCodeTags'),null,tag);
@@ -642,10 +737,10 @@
         return userIO.has(name) || userParams.has(name) || userVars.has(name) || userFunctions.has(name) || commonValues.has(name);
       }
       function analyzeLocals(source,protectedNames,region) {
-        return cppLocalBindings(source,watchedNames(),protectedNames,region,isGlobalValue);
+        return cppLocalBindings(source,watchedNames(),protectedNames,region,isGlobalValue,recordTypes);
       }
       function partsFromCode(text,items,instance,common,
-                             {protectedNames,region,isolateLocals=false,macro,checkVisibility,blockLocals}={}) {
+                             {protectedNames,protectedOffsets,region,isolateLocals=false,macro,checkVisibility,blockLocals}={}) {
         const source=String(text || '');
         const symbols=watchedNames();
         const locals=region?analyzeLocals(source,protectedNames,region):null;
@@ -658,6 +753,7 @@
         let cursor=0;
         for (let i=0;i<tokens.length;i++) {
           const {text:key,pos}=tokens[i];
+          if (protectedOffsets?.has(pos)) continue;
           const managedMacro=userMacros.get(key);
           const ownMacro=macro?.name===key && tokens[i-1]?.text==='define';
           if (macro && !ownMacro && macro.parameters?.has(key)) continue;
@@ -678,7 +774,9 @@
             continue;
           }
           if (!symbols.has(key) && !isolateLocals) continue;
-          const access=cppNameAccess(tokens,i,isValueName,userTypes.has(key)||commonTypes.has(key));
+          let access=cppNameAccess(tokens,i,isValueName,userTypes.has(key)||commonTypes.has(key));
+          if (access==='member' && tokens[i-1]?.text==='::' && enumMembers.get(tokens[i-2]?.text)?.has(key) &&
+              cppNameAccess(tokens,i-2,isValueName,true)!=='member') access='global';
           if (access==='member') continue;
           const binding=access==='plain' && (locals?.binding(key,pos) ||
             (protectedNames?.has(key) && {rename:false}));
@@ -704,7 +802,7 @@
           } else if (binding || instanceSymbol) {
             items.appendChild(plain(key+'_'));
             items.appendChild(uuidTag(instance));
-          } else items.appendChild(newTag(userIO.get(key)||userParams.get(key),contact));
+          } else items.appendChild(newTag(userIO.get(key)||userParams.get(key),contact,key));
           cursor=pos+key.length;
         }
         items.appendChild(plain(source.slice(cursor)+(localBlock?'}\n':'')));
@@ -722,7 +820,8 @@
             const locals=cppLocalBindings(chunk.text,names,chunk.protectedNames,chunk.region,isGlobalValue);
             const includes=chunk.text.includes('#')?cppDirectives(chunk.text).filter(d=>d.kind==='include'):[];
             for (const [index,{text,pos}] of tokens.entries()) {
-              if (!names.has(text) || (chunk.macro?.parameters?.has(text) && !(chunk.macro.name===text && tokens[index-1]?.text==='define')) ||
+              if (!names.has(text) || chunk.protectedOffsets?.has(pos) ||
+                  (chunk.macro?.parameters?.has(text) && !(chunk.macro.name===text && tokens[index-1]?.text==='define')) ||
                   includes.some(d=>d.position<=pos && pos<d.end)) continue;
               const access=cppNameAccess(tokens,index,locals.isValueName);
               if (access!=='member' && (access!=='plain' || !locals.binding(text,pos))) {
@@ -775,7 +874,7 @@
           function parseComparison(item) {
             const {parameter,operator='==',value,not=false}=item || {};
             const info=parameterInfo.get(parameter);
-            if (!info || (common && !info.common))
+            if (!info || info.physicalPin || info.specialArray || (common && !info.common))
               throw new Error('Code Professional: условию недоступен параметр: '+parameter);
             const options=conditionOperandOptions(info.type);
             if (!options?.operators.includes(operator) ||
@@ -955,7 +1054,38 @@
         }
         return [...warnings];
       }
-      return {parameter,inputOutput,codePart,renderCode,updateDescription,addCommonSymbol,checkInheritedName,validateForeignNames,
+      const physicalPinFilters=new Map();
+      const arrayTags=new Map();
+      function physicalPin(instance, config) {
+        checkInheritedName(config.binding);
+        const items=required(required(instance,'instanceParametrsLibrary'),'items');
+        const view=required(required(instance,'userDataParametrsView'),'items');
+        const { pin, characteristic }=appendPhysicalPin(items,view,config.name,{ard,core,logicalId,linked,digitalInput});
+        digitalInput=characteristic;
+        movable.add(characteristic);
+        physicalPinFilters.set(pin,characteristic);
+        userParams.set(config.binding,pin);
+        parameterInfo.set(config.binding,{physicalPin:true,common:false,conditionType:'none',owner});
+      }
+      function specialArray(instance, config) {
+        const items=required(required(instance,'instanceParametrsLibrary'),'items');
+        const view=required(required(instance,'userDataParametrsView'),'items');
+        function arrayFilter(parent,type) {
+          dataType(parent,type,null);
+          const filter=knownDataTypes.get(TYPE[type]);
+          if (!child(filter,'color')) fillArrayFilterColor(filter,type,{core,
+            graphics:(parent,name,type,value)=>add(parent,name,type,'Graphics',value)});
+        }
+        const array=appendSpecialArray(items,view,config.name,config.filter,{ard,core,logicalId,linked,arrayFilter});
+        for (const selector of arraySelectors) {
+          const key=config.binding+'_'+selector;
+          checkInheritedName(key);
+          arrayTags.set(key,selector);
+          userParams.set(key,array);
+          parameterInfo.set(key,{specialArray:true,common:false,conditionType:'none',owner});
+        }
+      }
+      return {parameter,physicalPin,specialArray,inputOutput,codePart,renderCode,updateDescription,addCommonSymbol,checkInheritedName,validateForeignNames,
         visibleNames:()=>[...watchedNames(),...userMacros.keys()],
         get conditions(){return conditions;},userParams,parameterInfo,commonSymbols,analyzeLocals,
         promoteDeclaration(name,isType) {
@@ -969,7 +1099,9 @@
           addCommonSymbol(name);
         },
         addVar(name){checkInheritedName(name);userVars.add(name);},
-        addType(name){checkInheritedName(name);userTypes.add(name);},
+        addEnumMembers(name,values){enumMembers.set(name,values);},
+        addType(name,record=false){checkInheritedName(name);userTypes.add(name);if(record) recordTypes.add(name);},
+        addRecordPath(name){recordTypes.add(name);},
         addMacro(macro){checkInheritedName(macro.name);userMacros.set(macro.name,macro);},
         addFunction(name){checkInheritedName(name);userFunctions.add(name);}};
     }
@@ -1290,6 +1422,23 @@
       if (['input','output'].includes(v.role)) b.inputOutput(inst,n,v);
       if (v.role==='parameter') b.parameter(inst,n,v);
     }
+    const pins=validatePhysicalPins(state.physicalPins);
+    const arrays=validateSpecialArrays(state.specialArrays);
+    if (pins.length || arrays.length) {
+      const owned=new Set([...Object.keys(variables),...Object.keys(inheritedParameters),...(state.defines||[]).map(def=>def.name),
+        ...Object.entries(state.functions||{}).map(([key,fn])=>fn.name||key),
+        ...[...(state.extra_declarations||[]),...(state.static_declarations||[])].flatMap(raw=>
+          cppTokens(typeof raw==='string'?raw:(raw.code||raw.text||'')).map(token=>token.text))]);
+      for (const pin of pins) {
+        if (owned.has(pin.binding)) throw new Error('Ключ физического пина уже объявлен в C++: '+pin.binding);
+        b.physicalPin(inst,pin);
+      }
+      for (const array of arrays) {
+        const collision=[array.binding,...arraySelectors.map(selector=>array.binding+'_'+selector)].find(key=>owned.has(key));
+        if (collision) throw new Error('Ключ специального массива уже объявлен в C++: '+collision);
+        b.specialArray(inst,array);
+      }
+    }
     const defines=(state.defines||[]).map(d=>d.role==='parameter'?{...d,type:d.type||'String',default:d.value}:d);
     // FIX30: a #define and a declared C++ variable with the same identifier
     // cannot silently be interpreted as two different FLProg sources.
@@ -1342,7 +1491,7 @@
           Object.prototype.hasOwnProperty.call(variables,alias.name))
         throw new Error('Code Professional [NAME-COLLISION]: конфликт псевдонима типа '+alias.name);
       aliases.set(alias.name,alias.type);
-      b.addType(alias.name);
+      b.addType(alias.name,true);
     }
     // Register all helper names before emitting any section so calls in setup,
     // loop and other helpers use the same per-instance FLProg UUID.
@@ -1362,14 +1511,20 @@
     // never guess inside templates, function prototypes, or arbitrary C++.
     // A-02: returns ALL object names of one declaration. Supported shapes:
     //   Type a(args);   Type a{args};   Type a = expr;   Type a;
-    //   and comma lists of those (Type a(1), b(2);). Pointers, references,
-    //   arrays and anything else yield [] (such shapes are blocked by
-    //   compat.js diagnostics instead of being exported without UUID).
+    //   and comma lists of those (Type a(1), b(2);). The managed-type analysis
+    //   separately proves struct arrays. Other arrays, pointers and references
+    //   are left to the compatibility diagnostics.
     function constructorObjectNames(declaration) {
+      const managedObject=managed.objects.get(declaration);
+      if (managedObject) return [managedObject.name];
       const line=String(declaration||'').trim();
       const match=line.match(/^([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)\s+([\s\S]+);$/);
       if (!match) return [];
       const type=match[1];
+      if (classTypes.has(type)) {
+        const object=cppClassObject(line,type);
+        return object ? [object] : [];
+      }
       // String is a C++ class with real constructors, although it is also a
       // supported FLProg scalar type; keep it. Other primitives are excluded.
       if ((RECOGNIZED.has(type) && type !== 'String') ||
@@ -1390,10 +1545,45 @@
       return names;
     }
     const constructorObjects=new Set();
+    const structTypes=new Set(aliases.keys());
+    const managed=cppManagedDeclarations(state);
+    const declaredRecords=managed.records;
+    const classTypes=new Set();
+    function registerNestedPaths(name,record) {
+      for (const [child,type] of record.nested||[]) {
+        const path=name+'::'+child;
+        b.addRecordPath(path);
+        registerNestedPaths(path,type);
+      }
+    }
+    for (const record of declaredRecords.values()) {
+      for (const symbol of [record.name,record.object,...(record.values&&!record.scoped?record.values:[])].filter(Boolean)) {
+        if (structTypes.has(symbol) || constructorObjects.has(symbol) || aliases.has(symbol) ||
+            defineNames.has(symbol) || helperNames.has(symbol) || Object.prototype.hasOwnProperty.call(variables,symbol))
+          throw new Error('Code Professional [NAME-COLLISION]: конфликт имени структуры '+symbol);
+      }
+      if ([...(record.values||record.fields)].some(field=>defineNames.has(field)))
+        throw new Error('Code Professional: поле структуры конфликтует с макросом.');
+      structTypes.add(record.name); b.addType(record.name,true);
+      if (record.methods) classTypes.add(record.name);
+      if (record.object) { constructorObjects.add(record.object); b.addVar(record.object); }
+      if(record.values&&!record.scoped) { b.addEnumMembers(record.name,record.values); for(const value of record.values) { constructorObjects.add(value); b.addVar(value); } }
+    }
+    for (const [name,record] of managed.names) registerNestedPaths(name,record);
+    // A typedef/using alias of an unscoped enum can also qualify its enumerators.
+    for (const [alias,target] of aliases) {
+      let type=target, steps=0;
+      while(aliases.has(type) && steps++<aliases.size) type=aliases.get(type);
+      if (classTypes.has(type)) classTypes.add(alias);
+      const record=[...declaredRecords.values()].find(r=>r.name===type && r.values&&!r.scoped);
+      if(record) b.addEnumMembers(alias,record.values);
+    }
     for (const decl of state.extra_declarations||[]) {
       const raw=typeof decl==='string'?decl:(decl.code||decl.text||'');
+      if (cppStringPointerArray(raw))
+        throw new Error('Code Professional: массив строковых указателей из старого парсера. Повторите «Парсить код» перед экспортом.');
       for (const objectName of constructorObjectNames(raw)) {
-        if (constructorObjects.has(objectName) || variables[objectName] || aliases.has(objectName) ||
+        if (constructorObjects.has(objectName) || structTypes.has(objectName) || variables[objectName] || aliases.has(objectName) ||
             defines.some(d=>d.name===objectName) ||
             helpers.some(([key,f])=>(f.name||key)===objectName))
           throw new Error('Дублирование имени объекта библиотеки: '+objectName);
@@ -1403,13 +1593,13 @@
     }
     // Keep raw primitive declarations and register the identifiers separately for UUID tagging.
     const staticObjects=new Set();
+    const staticMacros=macroDeclarations.map(entry=>entry.macro);
     for (const raw of state.static_declarations||[]) {
       const decl=typeof raw==='string'?raw:(raw.code||raw.text||'');
-      if (!/^\s*static\s+/.test(decl) || (singleBlockPackage && options.allowMultipleInstances!==true)) continue;
-      const m=maskNonCode(decl).match(/^\s*static\s+(?:(?:const|volatile)\s+)*(?:bool|boolean|byte|char|short|int|long|float|double|u?int(?:8|16|32)_t|unsigned\s+(?:char|short|int|long))\s+([A-Za-z_]\w*)\s*(?:\[[1-9][0-9]*\])?\s*(?:=|;|\{)/);
-      const name=cppInferredRawCharArray(decl) || m?.[1];
+      if (!/^\s*static\s+/.test(decl) || (singleBlockPackage && options.allowMultipleInstances!==true && !cppStringPointerArray(decl))) continue;
+      const name=root.ino2ubiCompat.isolatedStaticName(decl, staticMacros);
       if (!name) throw new Error('Code Professional: неподдерживаемое глобальное static-объявление: '+decl);
-      if (staticObjects.has(name) || variables[name] || constructorObjects.has(name) ||
+      if (staticObjects.has(name) || structTypes.has(name) || variables[name] || constructorObjects.has(name) ||
           defines.some(d=>d.name===name) || helpers.some(([key,f])=>(f.name||key)===name))
         throw new Error('Конфликт имени глобальной static-переменной '+name);
       staticObjects.add(name);
@@ -1420,9 +1610,9 @@
       const decl=typeof raw==='string'?raw:(raw.code||raw.text||'');
       if (/^\s*static\b/.test(decl)) continue;
       const am=maskNonCode(decl).match(/^[\w\s]+?\b([A-Za-z_]\w*)\s*(?:\[|\{)/);
-      if (!am) continue;
-      const name=am[1];
-      if (rawObjects.has(name) || constructorObjects.has(name) || variables[name] ||
+      const name=cppStringPointerArray(decl) || am?.[1];
+      if (!name) continue;
+      if (rawObjects.has(name) || staticObjects.has(name) || structTypes.has(name) || constructorObjects.has(name) || variables[name] ||
           defines.some(d=>d.name===name) || helpers.some(([key,f])=>(f.name||key)===name))
         throw new Error('Конфликт имени глобального объявления '+name+': имя уже используется другой глобальной сущностью блока.');
       rawObjects.add(name);
@@ -1523,6 +1713,31 @@
     const transformBody=(source,locals)=>window.ino2ubiStringParams.transformScoped(source,stringParams,numericParams,locals,true);
     const explicitSignatures=new Set();
     for (const declaration of declarations) {
+      const record=declaredRecords.get(declaration.text);
+      if (record) {
+        declaration.excluded=record.fields;
+        if (record.methods) {
+          const protectedNames=record.fields;
+          if ([...protectedNames,...record.methods.flatMap(method=>[...method.names])].some(name=>structTypes.has(name)))
+            throw new Error('Code Professional [CPP-TYPE-SCOPE]: член или параметр метода скрывает пользовательский тип.');
+          const chunks=[];
+          let cursor=0;
+          for (const method of record.methods) {
+            const methodNames=new Set([...protectedNames,...method.names]);
+            chunks.push({text:declaration.text.slice(cursor,method.params),protectedNames,region:'expressions'},
+              {text:declaration.text.slice(method.params,method.body),protectedNames:methodNames,region:'expressions'},
+              {text:declaration.text.slice(method.body,method.end),protectedNames:methodNames,region:'body'});
+            cursor=method.end;
+          }
+          chunks.push({text:declaration.text.slice(cursor),protectedNames,region:'expressions'});
+          declaration.classBody=true;
+          declaration.chunks=chunks;
+          continue;
+        }
+        declaration.chunks=[{text:declaration.text,protectedOffsets:record.protectedOffsets,
+          protectedNames:record.protectedOffsets?undefined:record.fields,region:'expressions'}];
+        continue;
+      }
       const open=maskNonCode(declaration.text).indexOf('(');
       if (open===-1) continue;
       const head=declaration.text.slice(0,open);
@@ -1532,6 +1747,8 @@
           !/^[A-Za-z_][\w\s:<>,*&]*$/.test(head.slice(0,name.index).trim())) continue;
       declaration.prototype=name[1];
       declaration.excluded=new Set(parseFunctionParams(tail[1]).map(p=>p.name));
+      if ([...declaration.excluded].some(name=>structTypes.has(name)))
+        throw new Error('Code Professional [CPP-TYPE-SCOPE]: параметр прототипа скрывает пользовательский тип.');
       explicitSignatures.add(name[1]+'('+signatureTypes(tail[1])+')');
       declaration.chunks=[
         {text:head+'('},
@@ -1546,6 +1763,8 @@
       const head=(f.return_type||f.returnType||'void')+' '+fn+'(';
       const tail=')'+(f.suffix===' noexcept'?f.suffix:'');
       const excluded=new Set(parseFunctionParams(params).map(arg=>arg.name));
+      if ([...excluded].some(name=>structTypes.has(name)))
+        throw new Error('Code Professional [CPP-TYPE-SCOPE]: параметр функции скрывает пользовательский тип.');
       const localBody=f.body||'';
       const locals=analyzeSketchBody(localBody,key,excluded);
       const body=transformBody(localBody,locals);
@@ -1577,6 +1796,8 @@
       else if (entry.kind==='extra') {
         const alias=cppTypeAlias(extraLines[entry.index]||'');
         if (alias) declarationPositions.set(alias.name,entry.position);
+        const record=declaredRecords.get(extraLines[entry.index]||'');
+        if (record) { declarationPositions.set(record.name,entry.position); if(record.object) declarationPositions.set(record.object,entry.position); if(record.values&&!record.scoped) for(const value of record.values) declarationPositions.set(value,entry.position); }
         for (const name of constructorObjectNames(extraLines[entry.index])) declarationPositions.set(name,entry.position);
       } else if (entry.kind==='static') {
         const name=maskNonCode(staticLines[entry.index]||'').match(/\b([A-Za-z_]\w*)\s*(?:\[|\{|=|;)/)?.[1];
@@ -1604,12 +1825,15 @@
       if (entry.macro) { emit(entry.chunks); continue; }
       if (entry.fn) visible.add(entry.fn);
       if (entry.prototype && !entry.fn) visible.add(entry.prototype);
-      const expressions=entry.fn?null:b.analyzeLocals(entry.text,entry.excluded,'expressions');
-      for (const [text,locals] of [[entry.text,expressions],[entry.localBody||'',entry.locals]]) {
+      const recordOffsets=declaredRecords.get(entry.text)?.protectedOffsets;
+      const regions=entry.classBody ? entry.chunks.map(chunk=>
+        [chunk.text,b.analyzeLocals(chunk.text,chunk.protectedNames,chunk.region)]) :
+        [[entry.text,entry.fn?null:b.analyzeLocals(entry.text,entry.excluded,'expressions')],[entry.localBody||'',entry.locals]];
+      for (const [text,locals] of regions) {
         const tokens=cppTokens(text);
         for (let i=0;i<tokens.length;i++) {
           const {text:name,pos}=tokens[i];
-          if (!helperNames.has(name) || visible.has(name)) continue;
+          if (!helperNames.has(name) || visible.has(name) || recordOffsets?.has(pos)) continue;
           const access=cppNameAccess(tokens,i,locals?.isValueName);
           if (access==='member' || (access==='plain' && (locals?locals.binding(name,pos):entry.excluded?.has(name)))) continue;
           const family=families.get(name);
@@ -1641,7 +1865,7 @@
     // FIX32: detect source-header dependencies using the supplied archive's
     // filename inventory; never rewrite or silently remove source #include lines.
     const libraryAudit = window.ino2ubiLibraryAudit
-      ? window.ino2ubiLibraryAudit.analyze(state.global_includes || [])
+      ? window.ino2ubiLibraryAudit.analyze(state.global_includes || [], { targetProfile: options.targetProfile })
       : {includes:[],groups:{flprog:[],rt_hw:[],other:[]},warnings:[]};
     const libraryGroups = libraryAudit.groups;
     const dependencyWarnings = libraryAudit.warnings;
@@ -1650,6 +1874,49 @@
       libraryGroups, libraryAudit:libraryAudit.includes, warnings:[...dependencyWarnings,...automaticWarnings,...visibilityWarnings],
       filename:sanitizeName(name)};
   }
+  // An imported Basic library becomes a package-level Professional library;
+  // its logical ID is referenced by the single generated block. ByteArray
+  // data is copied verbatim, without text decoding or newline conversion.
+  function emitEmbeddedLibraries(b, main, instance, libraries) {
+    const items = required(required(main, 'commonExtLibsLibrary'), 'items');
+    const refs = required(instance, 'extLibsIDs');
+    if (items.children.length || refs.children.length)
+      throw new Error('Code Professional: в шаблоне уже есть встроенные библиотеки.');
+    function entry(parent, name, value) {
+      const element = b.ard(parent, name, value.type);
+      b.core(element, 'name', 'String', value.name);
+      if (value.type === 'VirtualDirectory') {
+        const contents = b.core(element, 'contents', 'OrderedCollection');
+        for (const child of value.entries) entry(contents, null, child);
+      } else if (value.type === 'VirtualFile') {
+        b.core(element, 'contents', 'ByteArray', value.hex);
+      } else throw new Error('Code Professional: неизвестный элемент встроенной библиотеки.');
+      if (value.extension !== undefined) b.core(element, 'extension', 'String', value.extension);
+    }
+    for (const directory of libraries) {
+      const ext = b.ard(items, null, 'UserCodeMultiBlockExtLib');
+      b.logicalId(ext);
+      const library = b.ard(ext, 'content', 'CodeUserBlockLibrary');
+      entry(library, 'directory', directory);
+      b.core(refs, null, 'SmallInteger', required(ext, 'id').textContent);
+    }
+  }
+
+  function verifyEmbeddedLibraries(xml, libraries) {
+    // Round-trip the emitted SIXX to verify links, hierarchy and all bytes,
+    // not merely the presence of an XML field or #include directive.
+    const parsed = root.ino2ubiReverseParser.parse(utf16le(xml));
+    const signature = value => value.type === 'VirtualDirectory' ?
+      [value.type, value.name, value.extension, value.entries.map(signature)] :
+      [value.type, value.name, value.extension, (value.hex ?? parsed.graph.nodes[value.contents.key].text).toUpperCase()];
+    const actual = parsed.blocks[0]?.libraries;
+    const common = parsed.tree?.shared?.externalLibraries;
+    if (parsed.diagnostics.length || parsed.blocks.length !== 1 || actual?.length !== libraries.length ||
+        common?.length !== libraries.length || JSON.stringify(actual.map(item => signature(item.directory))) !==
+          JSON.stringify(libraries.map(signature)))
+      throw new Error('Code Professional: проверка переноса встроенных библиотек не пройдена.');
+  }
+
   function build(options) {
     const b=createBuilder(options.template);
     const main=required(b.doc.documentElement,'mainBlock');
@@ -1661,8 +1928,13 @@
     folderName.textContent=String(options.name||'Custom Block').trim();
     if (options.blocks===undefined) {
       const meta=configureBlock(b.createScope(prototype),prototype,options);
-      return {xml:serialize(b),...meta};
+      if (options.embeddedLibraries?.length) emitEmbeddedLibraries(b, main, prototype, options.embeddedLibraries);
+      const xml = serialize(b);
+      if (options.embeddedLibraries?.length) verifyEmbeddedLibraries(xml, options.embeddedLibraries);
+      return {xml,...meta};
     }
+    if (options.embeddedLibraries?.length)
+      throw new Error('Code Professional: перенос библиотек поддерживается только для одиночного Basic UBI.');
 
     const parent=b.createScope(main);
     const parameters=Object.fromEntries(Object.entries(options.parameters||{}).map(([name,info])=>
@@ -1800,6 +2072,16 @@
       for (const ref of expanded.children) {
         const replacement=map.get(ref.textContent.trim());
         if (replacement) ref.textContent=replacement;
+      }
+    }
+    // extLibsIDs stores logical IDs, not SIXX idrefs. Keep those links in
+    // sync with the newly generated IDs of package-level library objects.
+    for (const el of b.doc.getElementsByTagName(XML_TYPE)) {
+      if (el.getAttribute(nameAttr) !== 'extLibsIDs') continue;
+      for (const ref of el.children) {
+        const replacement = map.get(ref.textContent.trim());
+        if (!replacement) throw new Error('Code Professional: отсутствует логический ID встроенной библиотеки.');
+        ref.textContent = replacement;
       }
     }
     // FIX18: check every serialized type reference has an actual definition.
@@ -1983,6 +2265,8 @@
     for(let i=0;i<s.length;i++){const n=s.charCodeAt(i);v[2+2*i]=n&255;v[3+2*i]=n>>>8;}return v;
   }
   root.ino2ubiProfessional={build,utf16le,validateParameterDefault,collectStringParameters,parameterEditorOptions,
+    appendPhysicalPin,physicalPinType,digitalInputCharacteristic,physicalPinName,validatePhysicalPins,
+    appendSpecialArray,arrayFilterClass,validateSpecialArrays,
     conditionOperandOptions,conditionLinks:CONDITION_LINKS,codePartSections:CODE_PART_SECTIONS,codePartPositions,inspectCodeLayout,
     parameterTypes:Object.freeze([...RECOGNIZED])};
 })(window);

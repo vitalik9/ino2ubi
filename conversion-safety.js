@@ -47,13 +47,64 @@
       ...(parsed.static_declarations||[]).map(line=>maskNonCode(String(line)).match(/\b(\w+)\s*(?:\[|\{|=|;)/)?.[1]),
       ...(parsed.extra_declarations||[]).map(line=>cppTypeAlias(String(line))?.name||
         maskNonCode(String(line)).match(/^\s*[\w:]+\s+([A-Za-z_]\w*)\s*(?:\(|\{|=|;)/)?.[1])]);
+    const managed=cppManagedDeclarations(parsed);
+    const records=managed.records.values();
+    for (const object of managed.objects.values()) owned.add(object.name);
+    for (const record of records) {
+      owned.add(record.name);
+      if(record.object) owned.add(record.object);
+      if(record.values && !record.scoped) for(const name of record.values) owned.add(name);
+    }
     const definitions=new Map((parsed.defines||[]).map(d=>[d.name,d]));
+    // Each managed type admits only declarators with proven instance tagging.
+    const managedNames=managed.names;
+    function recordAliasAllowed(raw,name) {
+      const alias=cppTypeAlias(raw);
+      if(alias && (alias.type===name || alias.name===name)) return true;
+      const record=managedNames.get(name);
+      if (record?.methods && cppClassObject(raw,name)) return true;
+      return !!record?.values && new RegExp('^\\s*'+escapeRe(name)+'\\s+[A-Za-z_]\\w*\\s*=\\s*(?:[A-Za-z_]\\w*::)?[A-Za-z_]\\w*\\s*;$').test(maskNonCode(raw));
+    }
+    for (const entry of parsed.declaration_order||[]) {
+      if (entry.kind!=='extra') continue;
+      const raw=String(parsed.extra_declarations[entry.index]||'');
+      const record=managed.records.get(raw);
+      if (record) {
+        if ([...(record.values||record.fields)].some(field=>definitions.has(field)))
+          add(entry.position,'CPP-STRUCT-SCOPE','поле структуры совпадает с именем макроса; требуется проверка раскрытия.');
+        continue;
+      }
+      if (managed.objects.has(raw) || managed.aliases.has(raw)) continue;
+      const names=cppTokens(raw).map(t=>t.text);
+      for (const name of managedNames.keys()) {
+        if (!names.includes(name)) continue;
+        const simple=new RegExp('^\\s*'+escapeRe(name)+'\\s+[A-Za-z_]\\w*\\s*;$');
+        if (!simple.test(maskNonCode(raw)) && !(recordAliasAllowed(raw,name)))
+          add(entry.position,'CPP-STRUCT-SCOPE','сложное глобальное объявление типа '+name+' требует отдельной проверки изоляции.');
+      }
+    }
     const macroSpecs=new Map(), managedPositions=new Map(), directiveMacros=new Map(), replacementNames=new Map();
-    let firstDefine=Infinity;
+    let firstDefine=Infinity, conditionalDepth=0;
     for (const d of directives) {
       if (/^(?:if|ifdef|ifndef|elif|elifdef|elifndef|else|endif)$/.test(d.kind)) {
         if (!d.depth) add(d.position,'CPP-CONDITION','условная директива #'+d.kind+' вне тела функции меняет состав глобального кода.');
         if (d.multiline) add(d.position,'CPP-DIRECTIVE','многострочное условие требует полного препроцессора.');
+        // A direct operand of an unconditional #if is evaluated as an integer.
+        // Do not infer expansion inside function macros, defined(), or inactive branches.
+        if (d.kind==='if' && d.depth && !conditionalDepth) {
+          let condition=d.raw.replace(/^#\s*if\s*/, '').trim();
+          while (condition.startsWith('(') && condition.endsWith(')')) condition=condition.slice(1,-1).trim();
+          const direct=/^!?\s*\(*\s*([A-Za-z_]\w*)\s*\)*$/.exec(condition);
+          const comparison=/^([\w.']+)\s*(?:==|!=|<=|>=|<|>)\s*([\w.']+)$/.exec(condition);
+          for (const name of new Set((direct || comparison)?.slice(1) || [])) {
+            const macro=macroSpecs.get(name);
+            if (macro && !macro.parameters && definitions.get(name)?.role!=='parameter' &&
+                root.ino2ubiNumberLiterals?.isFloatingLiteral(macro.value))
+              add(d.position,'CPP-NUMERIC-CONDITION','условие #if раскрывает вещественный макрос '+name+'. Препроцессору требуется целочисленный операнд.');
+          }
+        }
+        if (/^if(?:def|ndef)?$/.test(d.kind)) conditionalDepth++;
+        if (d.kind==='endif') conditionalDepth--;
         continue;
       }
       if (d.kind==='include') {
@@ -146,9 +197,11 @@
     }
     const globals=String(parsed.global_declarations_raw||'');
     const declarations=maskCppDirectives(maskNonCode(globals),cppDirectives(globals));
-    for (const m of declarations
-      .matchAll(/(?:^|[;}\n])\s*(namespace\b|template\s*<|using\s+namespace\b|using\s+(?:::)?[A-Za-z_]\w*::|extern[ \t]+(?=\{)|(?:struct|class|union|enum)\s*(?:[A-Za-z_]\w*\s*)?[:{;])/g)) {
-      add(m.index+m[0].lastIndexOf(m[1]),'CPP-TYPE-SCOPE','глобальная конструкция «'+m[1].trim()+'» требует отдельной изоляции имён.');
+    const outsideRecords=cppSupportedStructSource(globals,managed);
+    for (const m of outsideRecords
+      .matchAll(/(?:^|[;}\n])\s*(namespace\b|template\s*<|using\s+namespace\b|using\s+(?:::)?[A-Za-z_]\w*::|extern[ \t]+(?=\{)|(?:struct|union|enum)\s*(?:[A-Za-z_]\w*\s*)?[:{;])|(\bclass\b)/g)) {
+      const construct=m[1] || m[2];
+      add(m.index+m[0].lastIndexOf(construct),'CPP-TYPE-SCOPE','глобальная конструкция «'+construct.trim()+'» требует отдельной изоляции имён.');
     }
     let depth=0,start=0;
     for (let i=0;i<declarations.length;i++) {
@@ -171,10 +224,20 @@
       if (/^template\s*</.test(f.return_type||''))
         add(f.start||0,'CPP-TYPE-SCOPE','шаблон функции '+f.name+' нельзя преобразовать в обычную перегрузку.');
     }
+    for (const [name,record] of managedNames) {
+      if (!record.methods) continue;
+      const member=new RegExp('(?:^|[;}\\n])[ \\t]*(?:[A-Za-z_][\\w \\t*&]*?[ \\t]+)?'+escapeRe(name)+
+        '\\s*::\\s*~?\\s*[A-Za-z_]\\w*\\s*\\(', 'm').exec(outsideRecords);
+      if (member)
+        add(member.index,'CPP-TYPE-SCOPE','определение метода вне класса '+name+' пока не поддерживается.');
+      for (const f of Object.values(parsed.functions||{}))
+        if (new RegExp('\\b'+escapeRe(name)+'\\s*::$').test(f.return_type||''))
+          add(f.start||0,'CPP-TYPE-SCOPE','определение метода вне класса '+name+' пока не поддерживается.');
+    }
     for (const entry of parsed.declaration_order||[]) {
       if (entry.kind!=='extra') continue;
       const decl=String(parsed.extra_declarations[entry.index]||'');
-      if (/^\s*(?:typedef|using)\b/.test(decl) && !cppTypeAlias(decl))
+      if (/^\s*(?:typedef|using)\b/.test(decl) && !cppTypeAlias(decl) && !managed.records.has(decl))
         add(entry.position,'CPP-TYPE-ALIAS','поддерживается объявление одного простого псевдонима типа: '+decl);
     }
     return issues;
@@ -261,9 +324,17 @@
     for (const [name,v] of Object.entries(vars)) register(name,'переменная',v.position||0);
     for (const def of defs) register(def.name,'макрос',def.position||0);
     const aliases=new Map();
+    const managed=professional && cppManagedDeclarations(parsed);
     if (professional) for (const entry of parsed.declaration_order||[]) {
       if (entry.kind!=='extra') continue;
-      const alias=cppTypeAlias(String(parsed.extra_declarations[entry.index]||''));
+      const raw=String(parsed.extra_declarations[entry.index]||'');
+      const record=managed.records.get(raw);
+      if (record) {
+        register(record.name,'тип структуры',entry.position);
+        register(record.object,'экземпляр структуры',entry.position);
+        if(record.values && !record.scoped) for(const name of record.values) register(name,'элемент enum',entry.position);
+      }
+      const alias=cppTypeAlias(raw);
       if (alias) {
         register(alias.name,'псевдоним типа',entry.position);
         aliases.set(alias.name,alias.type);
