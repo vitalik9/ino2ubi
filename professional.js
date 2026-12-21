@@ -457,6 +457,7 @@
       const userMacros=new Map(), userTypes=new Set(), recordTypes=new Set(), enumMembers=new Map();
       const parameterInfo = new Map(parent?.parameterInfo);
       const contactConditions = new Map();
+      const expressionOutputs = new Map();
       const commonSymbols = new Set(parent?.commonSymbols);
       const commonTypes=new Set(parent?.commonTypes);
       const commonValues=new Set(parent?.commonValues);
@@ -476,7 +477,7 @@
         sharedSymbolOwners.set(name,owner);
         commonSymbols.add(name);
       }
-      function inputOutput(instance, name, info) {
+      function inputOutput(instance, name, info, expression, nativeTokens) {
         checkInheritedName(name);
         if (!safeIdentifier(name)) throw new Error('Неверное имя контакта C++: ' + name);
         const inputs = info.role === 'input';
@@ -491,10 +492,11 @@
         bool(io,'isInput',inputs);
         core(io,'name','String',name);
         dataType(io,info.type);
-        bool(io,'hasVariable',true);
+        bool(io,'hasVariable',expression===undefined);
         if (!inputs) {
           const code=core(io,'code','OrderedCollection');
-          code.appendChild(plain(''));
+          if (expression===undefined) code.appendChild(plain(''));
+          else expressionOutputs.set(io,{name,expression,code,nativeTokens});
         }
         core(io,'useInCodeTags','OrderedCollection');
         core(io,'conditionType','Symbol',conditionType);
@@ -607,7 +609,7 @@
           conditionType='none',condition}=info;
         const type=TYPE[info.type];
         const boolean=type==='BooleanDataType';
-        const valueType=boolean?'Boolean':type==='StringDataType'?'String':type==='FloatDataType'?'Float':'SmallInteger';
+        const valueType=boolean?'Boolean':type==='StringDataType'||(type==='CharDataType' && info.nativeCharChoices===true)?'String':type==='FloatDataType'?'Float':'SmallInteger';
         const {forms,species:speciesName}=parameterEditorOptions(info);
         const form=Object.hasOwn(forms,speciesName)?forms[speciesName]:null;
         const hasLimits=info.maximumValue!=null || info.minimumValue!=null;
@@ -629,7 +631,13 @@
         core(p,'conditionType','Symbol',conditionType);
         if (conditionType!=='none') bool(p,'conditionIsAvalible',true);
         dataType(p,info.type);
-        const value=validateParameterDefault(name,info);
+        let value=validateParameterDefault(name,info);
+        if (info.nativeCharChoices===true) {
+          if (type!=='CharDataType' || !['radio','select'].includes(speciesName) || !Array.isArray(info.choices) ||
+              !info.choices.every(choice=>/^[\x20-\x7e]$/.test(choice.value)) || Number(value)<32 || Number(value)>126)
+            throw new Error('Неподдерживаемые нативные символьные варианты параметра '+name+'.');
+          value=String.fromCharCode(Number(value));
+        }
         const species=ard(p,'parametrSpecies',PARAMETER_SPECIES.get(speciesName));
         logicalId(species);
         if (speciesName==='input') {
@@ -729,6 +737,23 @@
         edit.appendChild(tag);core(edit,'type','Symbol','codeTag');
         bool(edit,'isComment',false);bool(edit,'isTextConstant',false);
         return edit;
+      }
+      function writeNativeTokens(tokens,code,instance,common,name,checkVisibility) {
+        for (const token of tokens) {
+          if (typeof token.text==='string') {
+            const object=plain(token.text);
+            if (token.isComment) required(object,'isComment').setAttribute('sixx.type','True');
+            if (token.isTextConstant) required(object,'isTextConstant').setAttribute('sixx.type','True');
+            code.appendChild(object);
+          } else if (token.kind==='instance-uuid' && !common) code.appendChild(uuidTag(instance));
+          else {
+            const contact=token.kind==='contact', target=(contact?userIO:userParams).get(token.name);
+            if (common || !['contact','parameter'].includes(token.kind) || !target)
+              throw new Error('Нативный фрагмент '+name+': отсутствует ссылка '+token.name+'.');
+            checkVisibility?.(token.name);
+            code.appendChild(newTag(target,contact,token.name));
+          }
+        }
       }
       function watchedNames() {
         return new Set([...userIO.keys(),...userParams.keys(),...userVars,...userFunctions,...userTypes,...commonSymbols]);
@@ -835,8 +860,8 @@
         }
       }
       function codePart(instance, sectionName, position, codeName, source,
-                        {common=false, isolateLocals=false, verbatim=false, conditionType='none', condition, chunks, blockLocals, diagnosticTarget}={}) {
-        if (!String(source || '').trim()) return;
+                        {common=false, isolateLocals=false, verbatim=false, conditionType='none', condition, chunks, blockLocals, diagnosticTarget,nativeTokens}={}) {
+        if (!String(source || '').trim() && !nativeTokens) return;
         // FIX29: FLProg concatenates code fragments from adjacent instances
         // verbatim. A terminal newline prevents `}NextStatement` and, more
         // importantly, prevents a trailing // comment from swallowing the
@@ -857,7 +882,7 @@
         core(part,'section','Symbol',sectionName);
         if (conditionType!=='none') bool(part,'conditionIsAvalible',true);
         bool(part,'isNotViewInclude',false);
-        pendingParts.set(part,{source,common,isolateLocals,verbatim,conditionType,condition,chunks,blockLocals,diagnosticTarget});
+        pendingParts.set(part,{source,common,isolateLocals,verbatim,conditionType,condition,chunks,blockLocals,diagnosticTarget,nativeTokens});
       }
       function conditionSpecs(definitions) {
         const specs=new Map(parent?.conditions);
@@ -1004,10 +1029,34 @@
         }
         // Build in XML order so the first consumer owns the definition and
         // later consumers and the editor library use backward SIXX references.
+        for (const [io,{name,expression,code,nativeTokens}] of expressionOutputs) {
+          const spec=contactVisibility.get(name)?.spec;
+          const mode=required(io,'conditionType').textContent;
+          const checkVisibility=key=>{
+            const contact=contactVisibility.get(key);
+            const param=parameterInfo.get(key);
+            const requiredSpec=contact?.spec || specs.get(param?.condition);
+            const requiredMode=contact ? required(contact.io,'conditionType').textContent : param?.conditionType;
+            if (requiredSpec && !guaranteesVisibility(spec,mode,requiredSpec,requiredMode))
+              throw new Error('Нативный выход '+name+': выражение использует скрытый контакт или параметр '+key+'.');
+          };
+          if (nativeTokens) {
+            writeNativeTokens(nativeTokens,code,instance,false,name,checkVisibility);
+            continue;
+          }
+          const names=watchedNames();
+          const tokens=cppTokens(expression);
+          for (const [index,token] of tokens.entries()) {
+            if (/^[A-Za-z_]\w*$/.test(token.text) && !['true','false','HIGH','LOW','nullptr'].includes(token.text) &&
+                cppNameAccess(tokens,index,key=>names.has(key))!=='member' && !names.has(token.text))
+              throw new Error('Нативный выход '+name+': не найдено объявление '+token.text+'.');
+          }
+          partsFromCode(expression,code,instance,false,{region:'expressions',checkVisibility});
+        }
         for (const part of Array.from(owner.getElementsByTagName(XML_TYPE))) {
           const fragment=pendingParts.get(part);
           if (!fragment) continue;
-          const {source,common,isolateLocals,verbatim,conditionType,condition,chunks,blockLocals}=fragment;
+          const {source,common,isolateLocals,verbatim,conditionType,condition,chunks,blockLocals,nativeTokens}=fragment;
           const code=required(part,'codeText');
           const codeName=required(part,'codeName');
           const spec=conditionType==='none'?null:resolveCondition(condition,common,
@@ -1025,7 +1074,9 @@
             if (checkGroupVisibility) throw new Error(message+behavior);
             warnings.add(message+behavior);
           } : undefined;
-          if (verbatim) code.appendChild(plain(source));
+          if (nativeTokens) {
+            writeNativeTokens(nativeTokens,code,instance,common,codeName.textContent);
+          } else if (verbatim) code.appendChild(plain(source));
           else if (chunks) {
             for (const chunk of chunks)
               partsFromCode(chunk.text,code,instance,common,{...chunk,checkVisibility});
@@ -1377,14 +1428,61 @@
     }
     return b.renderCode(inst,conditions,Boolean(options.state?.visibilityGroups?.length));
   }
+  function emitNativeArrayParts(b,inst,plan,common) {
+    for (const fragment of plan.fragments.filter(part=>part.common===common)) {
+      if (!codePartPositions(common?'common':'instance',fragment.section).includes(fragment.position) ||
+          !validConditionBinding(fragment.conditionType,fragment.condition) || typeof fragment.name!=='string' || !fragment.name.trim() ||
+          !Array.isArray(fragment.tokens) || fragment.tokens.some(token=>!token ||
+            (typeof token.text==='string' ? Object.keys(token).some(key=>!['text','isComment','isTextConstant'].includes(key)) :
+              !['instance-uuid','contact','parameter'].includes(token.kind) || common ||
+              token.kind!=='instance-uuid' && !Object.hasOwn(plan.variables,token.name))))
+        throw new Error('Параметрические массивы: повреждён условный фрагмент.');
+      b.codePart(inst,fragment.section,fragment.position,fragment.name,
+        fragment.tokens.map(token=>token.text ?? token.name ?? 'UUID').join(''),
+        {common,conditionType:fragment.conditionType,condition:fragment.condition,nativeTokens:fragment.tokens});
+    }
+  }
   function configureBlock(b,inst,options,inheritedParameters={},singleBlockPackage=true) {
     options=expandVisibilityGroups(options);
     const state=options.state || {};
+    if (state.nativeOutputBindings?.length && options.conditions===undefined) options={...options,conditions:state.conditions};
     const parameterState={...state,variables:{...inheritedParameters,...state.variables}};
     // FIX14: FLProg parameter tags can expand to string literals, not String objects.
     const stringParams=collectStringParameters(parameterState);
     const numericParams=window.ino2ubiStringParams.collectNumeric(parameterState.variables,state.defines);
     const source=String(options.source||'');
+    const outputBindings=state.nativeOutputBindings || [];
+    const arrayPlan=state.nativeArrayPlan;
+    const nativeSource=outputBindings.length || arrayPlan || source.includes('INO2UBI_NATIVE_OUTPUTS_V1') || source.includes('FLProg: выражение при чтении') || source.includes('// FLProg: выход ');
+    const freshNative=nativeSource ? root.parseArduinoCode(source) : undefined;
+    if (nativeSource) {
+      const errors=root.ino2ubiReverseProject.portableOutputErrors({...state,conditions:options.conditions ?? state.conditions},freshNative,source);
+      if (errors.length) throw new Error(errors.join('\n'));
+    }
+    if (arrayPlan || freshNative?.nativeArrayPlan) {
+      if (!arrayPlan || JSON.stringify(arrayPlan)!==JSON.stringify(freshNative.nativeArrayPlan) || !singleBlockPackage || !options.nativeArrayPackage || options.enableInput ||
+          options.embeddedLibraries?.length || options.additionalHeader || state.codeParts?.length ||
+          JSON.stringify(options.conditions ?? state.conditions)!==JSON.stringify(arrayPlan.conditions) ||
+          Object.keys(state.variables).filter(name=>state.variables[name].role!=='variable').length!==Object.keys(arrayPlan.variables).length)
+        throw new Error('Параметрические массивы: изменён состав нативной проекции. Повторите реконструкцию по условиям.');
+      for (const [name,info] of Object.entries(arrayPlan.variables)) {
+        const actual=state.variables[name];
+        if (!actual || Object.keys(info).some(field=>field!=='default' && JSON.stringify(actual[field])!==JSON.stringify(info[field])))
+          throw new Error('Параметрические массивы: изменены настройки '+name+'.');
+      }
+      const globals=variables=>Object.fromEntries(Object.entries(variables).filter(([,info])=>info.role==='variable'));
+      if (JSON.stringify(globals(state.variables))!==JSON.stringify(globals(freshNative.variables)) ||
+          ['functions','defines','extra_declarations','static_declarations'].some(field=>JSON.stringify(state[field])!==JSON.stringify(freshNative[field])) ||
+          Object.values(options.commonCode || state.commonCode || {}).some(Boolean) || state.physicalPins?.length || state.specialArrays?.length)
+        throw new Error('Параметрические массивы: правки C++ не сопоставлены с нативными фрагментами.');
+      if (arrayPlan.extents.some(name=>root.ino2ubiReverseProject.nativeArrayExtent(state,name)===null))
+        throw new Error('Параметрические массивы: недопустимый размер из параметра.');
+      if (arrayPlan.templateParameters?.some(name=>!root.ino2ubiReverseProject.nativeConstantParameter(state,name)))
+        throw new Error('Константные аргументы шаблона: недопустимое значение параметра. Выберите корректную исходную конфигурацию.');
+      const issue=root.ino2ubiConversionSafety?.professionalSource(source,state)[0];
+      if (issue) throw new Error(issue.message);
+    }
+    const outputExpressions=new Map(outputBindings.map(binding=>[binding.name,binding.expression]));
     function analyzeSketchBody(body,key,protectedNames) {
       try {
         return b.analyzeLocals(body,protectedNames);
@@ -1419,8 +1517,16 @@
     }
     for (const [n,v] of Object.entries(variables)) {
       if (v.role==='variable') b.addVar(n);
-      if (['input','output'].includes(v.role)) b.inputOutput(inst,n,v);
+      if (['input','output'].includes(v.role)) b.inputOutput(inst,n,v,outputExpressions.get(n),arrayPlan?.outputTokens?.[n]);
       if (v.role==='parameter') b.parameter(inst,n,v);
+    }
+    if (arrayPlan) {
+      emitNativeArrayParts(b,inst,arrayPlan,false);
+      const visibilityWarnings=b.renderCode(inst,arrayPlan.conditions,false);
+      const libraryAudit=window.ino2ubiLibraryAudit?.analyze(state.global_includes || [], {targetProfile:options.targetProfile}) ||
+        {includes:[],groups:{},warnings:[]};
+      return {hpp:false,headerName:null,dependencies:[...new Set(externalIncludes(state).map(line=>line.match(/"([^"]+)"/)[1]))],
+        libraryGroups:libraryAudit.groups,libraryAudit:libraryAudit.includes,warnings:[...libraryAudit.warnings,...visibilityWarnings],filename:sanitizeName(name)};
     }
     const pins=validatePhysicalPins(state.physicalPins);
     const arrays=validateSpecialArrays(state.specialArrays);
@@ -1917,6 +2023,56 @@
       throw new Error('Code Professional: проверка переноса встроенных библиотек не пройдена.');
   }
 
+  function verifyNativeArrayResult(xml, plan) {
+    const result=root.ino2ubiReverseParser.parse(utf16le(xml));
+    const block=result.blocks[0], parent=result.tree?.shared;
+    if (result.diagnostics.length || result.blocks.length!==1 || !parent || block.conditions.length!==plan.conditions.length)
+      throw new Error('Параметрические массивы: новый граф SIXX не прошёл проверку.');
+    const flatten=items=>items.flatMap(item=>item.kind==='folder'?flatten(item.items):[item]);
+    const objects=new Map([...block.inputs,...block.outputs,...flatten(block.parameters)].map(item=>[item.key,item]));
+    const conditionNames=new Map(block.conditions.map(item=>[item.key,item.name]));
+    const parameterNames=new Map(Object.entries(plan.variables).filter(([,info])=>info.role==='parameter').map(([name,info])=>[info.alias || name,name]));
+    function conditionParts(parts) {
+      return parts.flatMap(part=>{
+        if (part.kind==='link') return part.operator===undefined?[]:[part.operator];
+        if (part.kind==='group') return [{parts:conditionParts(part.parts),not:part.isNot ?? false}];
+        return [{parameter:parameterNames.get(objects.get(part.operand?.target?.key)?.name),operator:part.comparison,value:part.value,not:part.isNot ?? false}];
+      });
+    }
+    for (const expected of plan.conditions) {
+      const actual=block.conditions.find(item=>item.name===expected.name);
+      if (!actual || JSON.stringify(conditionParts(actual.parts))!==JSON.stringify(expected.parts))
+        throw new Error('Параметрические массивы: изменено условие '+expected.name+'.');
+    }
+    const fragments=[...parent.code.fragments,...block.code.fragments];
+    if (fragments.length!==plan.fragments.length) throw new Error('Параметрические массивы: потеря условных фрагментов.');
+    function sameTokens(actual,expected) {
+      return actual.length===expected.length && !actual.some((token,i)=>{
+        const original=expected[i];
+        if (typeof original.text==='string') return token.kind!=='text' || token.text!==original.text ||
+          Boolean(token.isComment)!==Boolean(original.isComment) || Boolean(token.isTextConstant)!==Boolean(original.isTextConstant);
+        if (token.tag?.kind!==original.kind) return true;
+        if (original.kind==='instance-uuid') return token.tag.target?.key!==block.key;
+        const target=objects.get(token.tag.target?.key);
+        return !target || target.name!==(original.kind==='parameter' ? plan.variables[original.name].alias || original.name : original.name);
+      });
+    }
+    for (const [index,expected] of plan.fragments.entries()) {
+      const actual=fragments[index];
+      const samePlacement=actual.scope===(expected.common?'package':'instance') && actual.section===expected.section &&
+        actual.position===expected.position && actual.codeName===expected.name && (actual.conditionType ?? 'none')===expected.conditionType &&
+        conditionNames.get(actual.condition?.key)===expected.condition;
+      if (!samePlacement || !sameTokens(actual.tokens,expected.tokens))
+        throw new Error('Параметрические массивы: изменена структура фрагмента '+expected.name+'.');
+    }
+    for (const [name,tokens] of Object.entries(plan.outputTokens || {})) {
+      const actual=block.outputs.find(item=>item.name===name), info=plan.variables[name];
+      if (!actual || actual.hasVariable!==false || actual.label!==info.alias || actual.dataType?.type!==TYPE[info.type]+' class' ||
+          (actual.conditionType ?? 'none')!==info.conditionType || conditionNames.get(actual.condition?.key)!==info.condition ||
+          !sameTokens(actual.code,tokens)) throw new Error('Константные параметры: изменена нативная привязка выхода '+name+'.');
+    }
+  }
+
   function build(options) {
     const b=createBuilder(options.template);
     const main=required(b.doc.documentElement,'mainBlock');
@@ -1927,9 +2083,16 @@
     const folderName=required(required(main,'mainParametrs'),'folderName');
     folderName.textContent=String(options.name||'Custom Block').trim();
     if (options.blocks===undefined) {
+      if (options.state?.nativeArrayPlan) {
+        const parent=b.createScope(main);
+        emitNativeArrayParts(parent,main,options.state.nativeArrayPlan,true);
+        parent.renderCode(main,[],false);
+        options={...options,nativeArrayPackage:true};
+      }
       const meta=configureBlock(b.createScope(prototype),prototype,options);
       if (options.embeddedLibraries?.length) emitEmbeddedLibraries(b, main, prototype, options.embeddedLibraries);
       const xml = serialize(b);
+      if (options.state?.nativeArrayPlan) verifyNativeArrayResult(xml,options.state.nativeArrayPlan);
       if (options.embeddedLibraries?.length) verifyEmbeddedLibraries(xml, options.embeddedLibraries);
       return {xml,...meta};
     }

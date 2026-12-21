@@ -486,6 +486,7 @@
       tree.entries(native.baseline.blocks).find(({ node }) => node.id === blockId)?.node.workspace.state.variables : undefined;
     const converter = compat.validateConverterInput(code, parsed, settings.en, settings.multiple,
       { checkFlow: false, allowExistingEnableContact: Boolean(archive && parsed.importEnableContact), nativeContacts,
+        nativeOutputArchive: Boolean(archive?.nativeOutputProjection),
         board: profile.board.toLowerCase(), runtimeSource: view?.definite ?? code });
     if (view) {
       const checks = platform.analyze(code, parsed, profile, { ...settings,
@@ -517,6 +518,7 @@
   const importCodeView = element('importCodeView');
   const importCodeViewButtons = [
     [element('btnCodeReconstruction'), 'reconstruction'],
+    [element('btnCodeGeneration'), 'generation'],
     [element('btnCodeNative'), 'native']
   ];
   function syncImportCodeViewButtons() {
@@ -530,10 +532,13 @@
   for (const [button, mode] of importCodeViewButtons) {
     button.addEventListener('click', () => {
       importCodeView.value = mode;
+      if (mode === 'generation') element('generationPreviewSettings').open = true;
       renderImportCodeView();
     });
   }
   const nativeCodeView = element('nativeCodeView');
+  const generationCodeView = element('generationCodeView');
+  let viewedGenerationText = '', previousConditional = false, viewedGenerationBlock;
   const copyReconstructedCode = element('btnCopyReconstructedCode');
   const copyNativeCode = element('btnCopyNativeCode');
   const codeCopyStatus = element('codeCopyStatus');
@@ -545,28 +550,58 @@
     codeCopyFallback.textContent = '';
   }
   function renderImportCodeView(native, archive = activeImport()) {
-    if (archive !== viewedArchive) {
+    const changedArchive = archive !== viewedArchive;
+    if (changedArchive) {
       importCodeView.value = 'reconstruction';
       viewedArchive = archive;
       viewedBlock = viewedPackageScope = undefined;
       viewedNativeText = '';
       nativeCodeView.replaceChildren();
+      viewedGenerationText = '';
+      viewedGenerationBlock = undefined;
+      element('generationPreviewParameters').replaceChildren();
+      element('generationPreviewCode').replaceChildren();
+      element('generationPreviewIssues').querySelector('ul').replaceChildren();
+      element('generationPreviewIssues').hidden = true;
+      element('generationPreviewSettings').open = false;
+      element('generationPreviewSettings').hidden = true;
+      element('generationPreviewInputStatus').textContent = '';
+      element('btnResetGenerationPreview').onclick = null;
+      element('generationPreviewVisibility').hidden = true;
+      element('generationPreviewVisibility').querySelector('ul').replaceChildren();
+      element('generationPreviewStatus').textContent = '';
       clearCodeCopyFeedback();
     }
+    const key = activePackageBlock ?? archive?.blocks[0]?.key;
+    const result = archive && (native ?? window.ino2ubiNativePackage.inspect(archive)).result;
+    const conditional = !editingPackageScope && result && reverseProject.generationPreviewAvailable(result, key, true);
+    element('btnCodeGeneration').hidden = !conditional;
+    if (!conditional && importCodeView.value === 'generation') importCodeView.value = 'reconstruction';
+    if (conditional && (changedArchive || (!previousConditional && importCodeView.value === 'reconstruction')) &&
+        archive.structuralCodeProjection && !archive.nativeFragmentEdits?.length)
+      importCodeView.value = 'generation';
+    previousConditional = Boolean(conditional);
     syncImportCodeViewButtons();
     const showNative = Boolean(archive) && importCodeView.value === 'native';
+    const showGeneration = Boolean(conditional) && importCodeView.value === 'generation';
     const wasNative = !nativeCodeView.hidden;
-    if (wasNative !== showNative) clearCodeCopyFeedback();
+    if (wasNative !== showNative || !generationCodeView.hidden !== showGeneration) clearCodeCopyFeedback();
     element('importCodeViewTools').hidden = !archive;
-    element('editorTools').hidden = element('editorFrame').hidden = showNative;
+    element('editorTools').hidden = element('editorFrame').hidden = showNative || showGeneration;
     nativeCodeView.hidden = !showNative;
+    generationCodeView.hidden = !showGeneration;
     copyReconstructedCode.hidden = showNative;
     copyNativeCode.hidden = !showNative;
+    if (showGeneration) {
+      if (viewedGenerationBlock !== key) element('generationPreviewSettings').open = true;
+      viewedGenerationBlock = key;
+      renderGenerationPreview(result, key, archive);
+      return;
+    }
+    viewedGenerationText = '';
     if (!showNative) return;
-    const key = activePackageBlock ?? archive.blocks[0]?.key;
     if (key === viewedBlock && editingPackageScope === viewedPackageScope) return;
     clearCodeCopyFeedback();
-    const result = (native ?? window.ino2ubiNativePackage.inspect(archive)).result;
     const layout = reverseProject.nativeLayout(result, undefined, editingPackageScope,
       { original:true, blockKey:key, fragmentEdits:archive.nativeFragmentEdits });
     viewedNativeText = window.ino2ubiEditorUI.renderNativeCode(nativeCodeView, layout, editingPackageScope);
@@ -574,14 +609,159 @@
     viewedBlock = key;
     viewedPackageScope = editingPackageScope;
   }
+  function renderGenerationPreview(result, key, archive) {
+    const configuration = Object.fromEntries((archive.generationPreviewConfig || [])
+      .filter(entry => entry.blockKey === key).map(entry => [entry.parameterKey, entry.value]));
+    const workspace = captureWorkspace();
+    const inspection = window.ino2ubiNativePackage.inspect(archive);
+    const baseline = inspection.baseline && tree.entries(inspection.baseline.blocks).find(({node})=>node.id===key)?.node.workspace;
+    // The extended projection uses original native tokens. For edited workspaces
+    // retain the previous position-based preview, which preserves local edits.
+    const completeContext = Boolean(baseline && workspace.source === baseline.source && workspace.en === baseline.en &&
+      workspace.multiple === baseline.multiple && ['variables','functions','conditions','commonCode','codeParts','nativeMainFragments','nativeOutputBindings'].every(field=>
+        JSON.stringify(workspace.state[field]) === JSON.stringify(baseline.state[field])) &&
+      (!packageProject || JSON.stringify(packageProject.shared) === JSON.stringify(inspection.baseline.shared)) &&
+      !archive.nativeFragmentEdits?.length && !archive.physicalPinEdits?.length && !archive.specialArrayEdits?.length);
+    const preview = reverseProject.generationPreview(result, key, workspace, configuration, getProfile().board,
+      archive.physicalPinProjection === true, completeContext, archive.nativeUuidProjection === true, archive.nativeOutputProjection === true,
+      archive.nativeStringProjection === true, archive.nativeOutputRoundtrip === true) ??
+      {source:workspace.source,parameters:[],active:[],inactive:[],unresolved:[],diagnostics:[],visibility:[]};
+    const parameters = element('generationPreviewParameters');
+    const parameterScroll = parameters.scrollTop;
+    const settings = element('generationPreviewSettings');
+    const feedback = element('generationPreviewInputStatus');
+    const reset = element('btnResetGenerationPreview');
+    const issues = element('generationPreviewIssues');
+    const list = issues.querySelector('ul');
+    parameters.replaceChildren();
+    list.replaceChildren();
+    feedback.textContent = '';
+    settings.hidden = !preview.parameters.length;
+    reset.disabled = !preview.parameters.length;
+    reset.onclick = () => {
+      archive.generationPreviewConfig = (archive.generationPreviewConfig || []).filter(entry=>entry.blockKey!==key);
+      renderGenerationPreview(result,key,archive);
+    };
+    const block = result.blocks.find(item => item.key === key);
+    const canSaveStringDefault = completeContext && inspection.mode==='professional' && result.blocks.length===1 &&
+      !block?.settings.isReadOnly && !result.tree.shared?.settings.isReadOnly && packageProject;
+    for (const parameter of preview.parameters) {
+      const label = document.createElement('label');
+      label.className = 'form-row';
+      label.textContent = parameter.name + ' ';
+      const input = document.createElement(parameter.choices.length ? 'select' : 'input');
+      input.dataset.parameterKey = String(parameter.key);
+      if (parameter.choices.length) {
+        if (parameter.value === undefined) input.add(new Option('Не определено', ''));
+        for (const choice of parameter.choices) {
+          const value=String(choice.value), text=choice.label && choice.label!==value ? choice.label+' ('+value+')' : value;
+          const option=new Option(text,value);
+          option.disabled=!reverseProject.generationPreviewValueValid(parameter,choice.value);
+          input.add(option);
+        }
+      }
+      input.value = parameter.displayValue === undefined ? '' : String(parameter.displayValue);
+      const visibility = preview.visibility.find(item => item.key === parameter.key);
+      input.disabled = !parameter.editable;
+      if (input.disabled) label.title = 'Форма или тип значения не поддерживает безопасное изменение в предпросмотре';
+      if (visibility && visibility.active !== true) {
+        input.disabled = true;
+        label.title = visibility.active === false ? 'Параметр скрыт выбранным условием' : 'Видимость параметра не определена';
+      }
+      input.addEventListener('change', () => {
+        if (input.disabled) return;
+        if (!reverseProject.generationPreviewValueValid(parameter,input.value)) {
+          input.setAttribute('aria-invalid','true');
+          feedback.textContent = '«'+parameter.name+'»: недопустимое значение. Предыдущая конфигурация сохранена.';
+          return;
+        }
+        archive.generationPreviewConfig = [...(archive.generationPreviewConfig || []).filter(entry =>
+          entry.blockKey !== key || entry.parameterKey !== parameter.key),
+          { blockKey:key, parameterKey:parameter.key, value:input.value }];
+        renderGenerationPreview(result, key, archive);
+      });
+      label.append(input);
+      const hint=document.createElement('small');
+      const bounds=[parameter.minimumValue===undefined?'':'от '+parameter.minimumValue,
+        parameter.maximumValue===undefined?'':'до '+parameter.maximumValue].filter(Boolean).join(' ');
+      hint.textContent=[parameter.type?.replace(/DataType$/,'') || 'Тип не определён',bounds,
+        parameter.type==='CharDataType' && !parameter.choices.length ? 'один символ ASCII' : '',
+        input.disabled ? label.title : ''].filter(Boolean).join(' · ');
+      label.append(hint);
+      if (canSaveStringDefault && parameter.nativeStringLiteral && parameter.type === 'StringDataType' &&
+          parameter.formKnown && !parameter.choices.length) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = 'Сохранить как значение по умолчанию';
+        button.disabled = input.disabled || parameter.value === undefined;
+        button.addEventListener('click', () => {
+          try {
+            const edited = window.ino2ubiNativePackage.editStringDefault(currentPackage(), key, parameter.key, input.value);
+            openPackageFile(edited, key, {saved:true});
+            importCodeView.value = 'generation';
+            renderImportCodeView();
+          } catch (error) {
+            window.alert(error.message);
+          }
+        });
+        label.append(button);
+      }
+      parameters.append(label);
+    }
+    parameters.scrollTop = parameterScroll;
+    const diagnostics = [...preview.diagnostics];
+    if (!completeContext) diagnostics.push('Расширенная реконструкция требует однозначного соответствия исходному графу. Текущие правки сохранены в редакторе.');
+    if (archive.nativeFragmentEdits?.some(edit => edit.blockId === block?.sixxId) || workspace.source !== workspace.parsedSource) {
+      diagnostics.push('Для текущих правок нет проверенной привязки к предпросмотру. Используйте редактор или нативный код.');
+      preview.unresolved.push(...preview.active, ...preview.inactive);
+      preview.active.length = preview.inactive.length = 0;
+      preview.source = workspace.source;
+      preview.outputBindings = workspace.state.nativeOutputBindings || [];
+    }
+    if (issues.hidden && diagnostics.length) issues.open = true;
+    issues.hidden = !diagnostics.length;
+    for (const message of diagnostics) {
+      const li = document.createElement('li');
+      li.textContent = message;
+      list.append(li);
+    }
+    element('generationPreviewStatus').textContent = `Активные: ${preview.active.length}. Неактивные: ${preview.inactive.length}. Не разрешены: ${preview.unresolved.length}.` +
+      (diagnostics.length ? ' Реконструкция неполная.' : '');
+    const hidden = preview.visibility.filter(item => item.active === false).length;
+    const unknown = preview.visibility.filter(item => item.active === undefined).length;
+    const visibleDetails=element('generationPreviewVisibility');
+    visibleDetails.hidden=!preview.visibility.length;
+    const visibilityList=visibleDetails.querySelector('ul');
+    visibilityList.replaceChildren();
+    for (const item of preview.visibility) {
+      const li=document.createElement('li');
+      li.textContent=item.name+' — '+(item.active===true ? 'видим' : item.active===false ? 'скрыт' : 'не определено');
+      visibilityList.append(li);
+    }
+    if (preview.visibility.length) element('generationPreviewStatus').textContent +=
+      ` Скрытых контактов и параметров: ${hidden}. Видимость не определена: ${unknown}.`;
+    if (preview.outputBindings?.length) element('generationPreviewStatus').textContent +=
+      ` Выходы по выражению: ${preview.outputBindings.filter(item=>item.status==='active').length} активных, ` +
+      `${preview.outputBindings.filter(item=>['conditional','inactive'].includes(item.status)).length} отложенных или скрытых, ` +
+      `${preview.outputBindings.filter(item=>item.status==='unresolved').length} неразрешённых.`;
+    if (preview.projected) element('generationPreviewStatus').textContent +=
+      ` Фрагментов в INO: ${preview.projected.length}. Неразрешённых ссылок SIXX: ${preview.references.filter(entry=>entry.reason && entry.active !== false).length}.`;
+    viewedGenerationText = preview.source;
+    window.ino2ubiEditorUI.renderNativeCode(element('generationPreviewCode'), {instance:{declare:[{
+      name:'Реконструкция INO',text:preview.source,position:'neitral',conditionType:'none',tags:[]
+    }]}}, false);
+  }
   importCodeView.addEventListener('change', () => renderImportCodeView());
   copyReconstructedCode.addEventListener('click', () => {
-    const text = codeInput.value;
+    const generation = importCodeView.value === 'generation';
+    const text = generation ? viewedGenerationText : codeInput.value;
     if (!activeImport() || !text || copyReconstructedCode.hidden) return;
     clearCodeCopyFeedback();
     const editor = window.ino2ubiEditorUI;
     editor.copyCode(text, codeCopyStatus, () => {
-      if (!activeImport() || copyReconstructedCode.hidden || codeInput.value !== text) return false;
+      if (!activeImport() || copyReconstructedCode.hidden) return false;
+      if (generation) return viewedGenerationText === text && editor.selectCodeText(element('generationPreviewCode').querySelector('code'));
+      if (codeInput.value !== text) return false;
       editor.reveal(0, text.length);
       return true;
     }, 'INO скопирован.');
@@ -1141,7 +1321,7 @@
         if (Number.isInteger(endOffset)) control.setSelectionRange(offset, endOffset);
       }
     } else {
-      if (importCodeView.value === 'native') {
+      if (importCodeView.value !== 'reconstruction') {
         importCodeView.value = 'reconstruction';
         renderImportCodeView();
       }
@@ -1255,14 +1435,19 @@
 
   let sourceLoad = 0;
   let ubiSelection;
-  function closeUbiPicker() {
-    ubiSelection = undefined;
+  function closeUbiPicker(retainCatalogue = false) {
+    if (!retainCatalogue) ubiSelection = undefined;
+    element('btnReopenUbl').hidden = !ubiSelection;
     element('btnExportFullUbl').hidden = true;
     element('ubiPicker').hidden = true;
     element('ubiPickerDetails').hidden = true;
     element('ubiPickerDetails').open = false;
     element('ubiPickerMessages').replaceChildren();
     element('ubiChoice').disabled = element('btnImportUbi').disabled = false;
+    if (!retainCatalogue) {
+      element('ubiSearch').value = '';
+      element('ubiChoiceFormat').textContent = '';
+    }
   }
 
   function showUbiPickerError(message, lines) {
@@ -1279,29 +1464,42 @@
   }
 
   function openUbiChoice(selection, option) {
-    const selected = reverseProject.select(selection.result, option);
-    const inferred = inferredPlatform(platformDetection.fromUbi(selected.result, selected.option));
-    const imported = reverseProject.project(selected.result, selected.option, { filename: selection.filename, core: inferred.core });
-    const origin = compat.sourcePlatformSettings(inferred);
-    if (imported.package) {
-      for (const { node } of tree.entries(imported.package.blocks)) {
-        if (!tree.isFolder(node)) Object.assign(node.workspace, origin, { platformReview: inferred.platformReview });
+    if (!option) throw new Error('Выберите доступный блок или пакет.');
+    const catalogue = selection.result.tree?.type === 'BlocksLibraryGroup';
+    const scope = JSON.stringify([option.tree.key, option.keys]);
+    if (catalogue && selection.currentScope !== undefined && activeImport()?.original === selection.currentOriginal)
+      selection.workspaces.set(selection.currentScope, packageProject ? { package: currentPackage() } : { workspace: captureWorkspace() });
+    let imported = catalogue && selection.workspaces.get(scope);
+    if (!imported) {
+      const selected = reverseProject.select(selection.result, option);
+      const inferred = inferredPlatform(platformDetection.fromUbi(selected.result, selected.option));
+      imported = reverseProject.project(selected.result, selected.option, { filename: selection.filename, core: inferred.core });
+      const origin = compat.sourcePlatformSettings(inferred);
+      const workspaces = imported.package ? tree.entries(imported.package.blocks).filter(({ node }) => !tree.isFolder(node))
+        .map(({ node }) => node.workspace) : [imported.workspace];
+      for (const workspace of workspaces) Object.assign(workspace, origin, { platformReview: inferred.platformReview });
+      if (imported.workspace && !imported.workspace.reverseImport.blockers.length) {
+        try { buildStandalone(imported.workspace.source, imported.workspace.state, imported.workspace); }
+        catch (error) { imported.workspace.reverseImport.blockers.push('Проверка генератором: ' + error.message); }
       }
-      openPackageFile(imported.package, imported.activeId);
-      document.querySelector(isStandaloneProfessional(packageProject) ? '[data-tab="variables"]' : '[data-tab="package"]').click();
+    }
+    if (imported.package) {
+      const leaves = tree.entries(imported.package.blocks).filter(({ node }) => !tree.isFolder(node));
+      const active = option.individual ? leaves[option.keys.indexOf(option.activeId)]?.node.id : imported.activeId;
+      openPackageFile(imported.package, active);
+      document.querySelector(option.individual || isStandaloneProfessional(packageProject) ?
+        '[data-tab="variables"]' : '[data-tab="package"]').click();
     } else {
       const workspace = imported.workspace;
-      workspace.platformReview = inferred.platformReview;
-      Object.assign(workspace, origin);
-      if (!workspace.reverseImport.blockers.length) {
-        try { buildStandalone(workspace.source, workspace.state, workspace); }
-        catch (error) { workspace.reverseImport.blockers.push('Проверка генератором: ' + error.message); }
-      }
       if (packageProject) leavePackageMode(workspace);
       else showWorkspace(workspace);
       document.querySelector('[data-tab="variables"]').click();
     }
-    closeUbiPicker();
+    if (catalogue) {
+      selection.currentScope = scope;
+      selection.currentOriginal = activeImport()?.original;
+    }
+    closeUbiPicker(catalogue);
     collapseImportInfo();
     const checks = getProfile() === esp8266.target && !activeImport()?.blockers.length ? runChecks(codeInput.value, state) : null;
     if (checks) showEsp32Diagnostics(checks, codeInput.value);
@@ -1314,8 +1512,9 @@
     element('ubiImportInfo').open = element('ubiTechnicalDetails').open = false;
   }
 
-  function catalogueOptions(result, choices) {
-    if (result.format !== 'mixed' && !result.opaqueBlocks?.length) return choices.map((choice, i) => new Option(choice.title, String(i)));
+  function catalogueOptions(result, choices, query = '') {
+    if (result.tree?.type !== 'BlocksLibraryGroup' && result.format !== 'mixed' && !result.opaqueBlocks?.length)
+      return choices.map((choice, i) => new Option(choice.title, String(i)));
     const entries = new Map(choices.map((choice, i) => [choice.entry, [choice.title, String(i)]]));
     const blocks = new Map(result.blocks.map(block => [block.key, block]));
     const options = [];
@@ -1333,23 +1532,65 @@
         if (found) return found;
       }
     }
-    function visit(node, depth) {
+    function visit(node, depth, inheritedMatch = false) {
       const selected = entries.get(node.key);
+      const block = blocks.get(node.block);
+      const matches = inheritedMatch || !query || [node.name, block?.name, block?.label, selected?.[0]]
+        .some(name => name?.toLocaleLowerCase().includes(query));
       if (node.shared || node.items) {
+        const start = options.length;
         const count = blockCount(node);
         const onlyBlock = node.shared && count === 1 ? firstBlock(node) : undefined;
         const name = node.name || onlyBlock?.name || onlyBlock?.label || (node.shared ? 'Professional' : 'Папка');
         const label = node.shared ? 'Пакет «' + name + '»' : 'Папка «' + name + '»';
         row('Начало · ' + (selected?.[0] ?? label + ' · блоков: ' + count), depth, selected?.[1]);
-        node.items.forEach(child => visit(child, depth + 1));
+        node.items.forEach(child => visit(child, depth + 1, matches));
+        if (!matches && options.length === start + 1) {
+          options.pop();
+          return;
+        }
         row('Конец · ' + label, depth);
-      } else if (selected) row(selected[0], depth, selected[1]);
+      } else if (!matches) return;
+      else if (selected) row(selected[0], depth, selected[1]);
       else if (node.kind === 'opaque') row('FBD пропущен · ' + (node.opaque.label || node.opaque.name || node.opaque.sixxId), depth);
       else row('Блок недоступен', depth);
     }
     visit(result.tree, 0);
     return options;
   }
+
+  function updateUbiChoice() {
+    const value = element('ubiChoice').value;
+    const choice = value === '' ? undefined : ubiSelection?.choices[Number(value)];
+    const selected = ubiSelection?.result.blocks.filter(block =>
+      choice?.individual ? block.key === choice.activeId : choice?.keys.includes(block.key));
+    const formats = new Set(selected?.map(block => block.format === 'professional' ? 'Professional' : 'Basic'));
+    element('ubiChoiceFormat').textContent = choice ? Array.from(formats).join(' / ') + ' · блоков: ' + choice.keys.length :
+      'Нет доступного блока';
+    element('btnImportUbi').disabled = !choice;
+  }
+
+  function showUbiCatalogue() {
+    const selection = ubiSelection;
+    if (!selection) return;
+    const picker = element('ubiChoice');
+    const previous = picker.value;
+    const query = element('ubiSearch').value.trim().toLocaleLowerCase();
+    picker.replaceChildren(...catalogueOptions(selection.result, selection.choices, query));
+    const enabled = Array.from(picker.options).filter(option => !option.disabled);
+    picker.value = enabled.find(option => option.value === previous)?.value ?? enabled[0]?.value ?? '';
+    element('ubiSearchRow').hidden = selection.result.tree?.type !== 'BlocksLibraryGroup';
+    element('btnExportFullUbl').hidden = !canExportFullUbl(selection);
+    element('ubiPicker').hidden = false;
+    element('btnReopenUbl').hidden = true;
+    updateUbiChoice();
+  }
+  element('ubiSearch').addEventListener('input', showUbiCatalogue);
+  element('ubiChoice').addEventListener('change', updateUbiChoice);
+  element('btnReopenUbl').addEventListener('click', () => {
+    showUbiCatalogue();
+    element('ubiSearch').focus();
+  });
 
   btnOpenUbi.addEventListener('click', () => fileUbi.click());
   fileUbi.addEventListener('change', async () => {
@@ -1375,15 +1616,13 @@
       }
       const choices = reverseProject.choices(result);
       if (!choices.length) throw new Error(result.opaqueBlocks?.length && !result.blocks.length ? 'В файле нет Code-блоков. FBD не поддерживаются.' : 'В файле нет поддерживаемых экспортируемых блоков.');
-      const selection = { result, choices, filename: file.name };
+      const selection = { result, choices, filename: file.name, workspaces: new Map() };
       if (choices.length === 1 && result.format !== 'mixed' && !canExportFullUbl(selection)) openUbiChoice(selection, choices[0]);
       else {
         ubiSelection = selection;
-        element('btnExportFullUbl').hidden = !canExportFullUbl(selection);
         const picker = element('ubiChoice');
-        picker.replaceChildren(...catalogueOptions(result, choices));
-        picker.value = '0';
-        element('ubiPicker').hidden = false;
+        picker.replaceChildren();
+        showUbiCatalogue();
         picker.focus({ preventScroll: true });
         setStatus('Выберите блок или связанный пакет.' + (result.opaqueBlocks?.length ? ' FBD пропущено: ' + result.opaqueBlocks.length + '.' : ''));
       }
@@ -1405,14 +1644,16 @@
   });
   element('btnImportUbi').addEventListener('click', () => {
     if (!ubiSelection) return;
-    try { openUbiChoice(ubiSelection, ubiSelection.choices[Number(element('ubiChoice').value)]); }
+    updateUbiChoice();
+    const value = element('ubiChoice').value;
+    try { openUbiChoice(ubiSelection, value === '' ? undefined : ubiSelection.choices[Number(value)]); }
     catch (error) {
       showUbiPickerError(error.exportRestriction ? 'Не удалось безопасно отделить выбранный блок или пакет.' :
         briefImportRestriction(error.message), error.importDetails || [error.message]);
     }
   });
   element('btnCancelUbi').addEventListener('click', () => {
-    closeUbiPicker();
+    closeUbiPicker(ubiSelection?.currentScope !== undefined);
     setStatus('');
     btnOpenUbi.focus();
   });
@@ -1483,6 +1724,8 @@
     const restored = code === source ? { ...saved } : JSON.parse(JSON.stringify(saved));
     if (code !== source) normalizeSavedSourcePositions(restored, source);
     const fresh = window.parseArduinoCode(code);
+    if (saved.nativeOutputBindings !== undefined)
+      reverseProject.restoreOutputBindingState(fresh,code,saved.nativeOutputBindings,saved.variables);
     for (const field of ['global_section_raw', 'global_declarations_raw', 'entry_points', 'declaration_order'])
       restored[field] = fresh[field];
     // Keep indexed slots consumed by confirmed parameters empty.
@@ -1586,6 +1829,7 @@
     if (!current && analysis && !workspaceAdaptation) workspaceOrigin = originFromAnalysis(analysis);
     platformReview = { mode: 'manual', source: codeInput.value, analysis };
     renderPlatformReport();
+    if (importCodeView.value === 'generation') renderImportCodeView();
     if (remoteXYMode) {
       parsedSource = null;
       remoteXYMode = false;
@@ -1835,12 +2079,17 @@
     var defines = state.defines || [];
     Object.keys(vars).forEach(function (name) {
       var info = vars[name];
+      const binding = Array.isArray(state.nativeOutputBindings) ? state.nativeOutputBindings.find(item=>item?.name===name) : undefined;
+      const value = binding ? binding.expression ?? binding.nativeExpression : info.default;
       var tr = document.createElement('tr');
-      tr.innerHTML = '<td>' + escapeHtml(variableDisplayName(name, info)) + '</td><td>' + escapeHtml(info.type || '') + '</td><td>' + escapeHtml(info.role || 'variable') + '</td><td>' + escapeHtml(info.alias ?? name) + '</td><td>' + escapeHtml(info.default != null ? String(info.default) : '') + '</td>';
+      tr.innerHTML = '<td>' + escapeHtml(variableDisplayName(name, info)) + '</td><td>' + escapeHtml(info.type || '') + '</td><td>' + escapeHtml(info.role || 'variable') + '</td><td>' + escapeHtml(info.alias ?? name) + '</td><td>' + escapeHtml(value != null ? String(value) : '') + '</td>';
+      if (binding) tr.title = 'Нативный выход по выражению · ' + (binding.reason ||
+        (binding.status==='active' ? binding.accessor + '() · чтение по соединению' : 'условие: ' + (binding.condition || binding.conditionType)));
       tr.dataset.type = 'variable';
       tr.dataset.key = name;
       // При повторном открытии берём актуальное состояние переменной из state, а не захваченное в замыкании
       tr.addEventListener('dblclick', function () {
+        if (binding) { setStatus('Нативная привязка выхода доступна для просмотра.'); return; }
         const current = state.variables[name];
         if (current.role === 'parameter' && (current.candidateSourceType || state.remoteXYUser?.variables[name]))
           editDeclaredParameter(name, current, false);
@@ -2460,12 +2709,12 @@
         !node?.workspace || project.blocks.length !== 1 || baseline.blocks.length !== 1 || node.id !== base?.id ||
         block.settings.isReadOnly || result.tree.shared?.settings?.isReadOnly ||
         block.externalLibraryIds?.length || result.tree.shared?.externalLibraries?.length ||
-        block.libraries?.length || block.instanceFolders?.length ||
+        block.libraries?.length || block.instanceFolders?.length || block.outputs.some(item=>item.hasVariable===false) ||
         writer.physicalPinArchive(result) || writer.specialArrayArchive(result)) return null;
     const ws = base.workspace;
     if (ws.state.nativeMainFragments?.length !== block.code.fragments.length ||
         !block.code.fragments.every(part => ws.state.nativeMainFragments.includes(part.key)) ||
-        ws.state.codeParts?.length || ws.state.conditions?.length || Object.keys(ws.state.commonCode || {}).length ||
+        ws.state.codeParts?.length || ws.state.conditions?.length || ws.state.nativeOutputBindings?.length || Object.keys(ws.state.commonCode || {}).length ||
         baseline.shared.codeParts?.length || baseline.shared.conditions?.length ||
         Object.keys(baseline.shared.variables || {}).length || Object.keys(baseline.shared.commonCode || {}).length) return null;
     return { native, baseline, base, node };
@@ -2788,6 +3037,10 @@
     if (code === lastSource && !revalidate) return { leading_comment, draft: previous, validate: false, notices: [] };
 
     const original = window.parseArduinoCode(lastSource);
+    if (activeImport()?.nativeOutputProjection && previous.nativeOutputBindings?.length) {
+      reverseProject.restoreOutputBindingState(original,lastSource,previous.nativeOutputBindings,previous.variables);
+      reverseProject.restoreOutputBindingState(fresh,code,previous.nativeOutputBindings,previous.variables);
+    }
     const editable = ['role', 'alias', 'description', 'type', 'default', 'value', 'species', 'minimumValue', 'maximumValue',
       'choices', 'checkboxText', 'unit', 'scope', 'folder', 'descriptionFormat', 'isInsertWithoutBrackets', 'conditionType', 'condition'];
     const declarations = new Set(), duplicate = new Set();
@@ -2838,6 +3091,7 @@
       retained.push('nativeMainFragments');
       draft.leading_comment = leading_comment;
     }
+    if (previous.nativeOutputBindings) retained.push('nativeOutputBindings');
     for (const field of retained)
       draft[field] = previous[field];
 
@@ -3221,17 +3475,18 @@
 
   function buildCodePreview() {
     const { xml, warnings, nativeBlocks, professional, preserved } = buildExport();
+    const layoutOptions = {nativeUuidProjection:activeImport()?.nativeUuidProjection === true};
     if (preserved) {
       const native = window.ino2ubiNativePackage.inspect(activeImport());
       if (editingPackageScope && window.ino2ubiNativePackage.specialArrayArchive(native.result))
-        return { warnings, layout: reverseProject.nativeLayout(native.result, undefined, true) };
+        return { warnings, layout: reverseProject.nativeLayout(native.result, undefined, true, layoutOptions) };
       const block = native.result.blocks.find(item => item.key === activePackageBlock);
-      if (block?.format === 'professional') return { warnings, layout: reverseProject.nativeLayout(native.result, block.sixxId, false) };
+      if (block?.format === 'professional') return { warnings, layout: reverseProject.nativeLayout(native.result, block.sixxId, false, layoutOptions) };
     }
     if (professional) {
       const archived = window.ino2ubiReverseParser.parse(window.ino2ubiProfessional.utf16le(xml));
       const blockId = packageProject ? window.ino2ubiNativePackage.inspect(activeImport()).result.graph.nodes[activePackageBlock]?.id : archived.blocks[0]?.sixxId;
-      return { warnings, layout: reverseProject.nativeLayout(archived, blockId, editingPackageScope) };
+      return { warnings, layout: reverseProject.nativeLayout(archived, blockId, editingPackageScope, layoutOptions) };
     }
     if (nativeBlocks) {
       const blocks = preserved ? (editingPackageScope ? nativeBlocks :

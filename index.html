@@ -60,10 +60,16 @@
           <summary>Ручные правки по предпросмотру адаптации</summary>
           <ul id="adaptationRemainingList"></ul>
         </details>
+        <button type="button" id="btnReopenUbl" class="btn btn-secondary" hidden>Выбрать другой блок UBL</button>
         <div id="ubiPicker" class="ubi-import" hidden>
+          <div class="form-row" id="ubiSearchRow" hidden>
+            <label for="ubiSearch">Поиск блока по названию</label>
+            <input type="search" id="ubiSearch" placeholder="Название блока">
+          </div>
           <div class="form-row">
             <label for="ubiChoice">Блок или связанный пакет</label>
             <select id="ubiChoice"></select>
+            <p id="ubiChoiceFormat" class="hint" role="status"></p>
           </div>
           <details id="ubiPickerDetails" hidden>
             <summary>Технические подробности импорта</summary>
@@ -97,9 +103,11 @@
           <span id="importCodeViewLabel">Вид кода</span>
           <span hidden><select id="importCodeView" aria-label="Вид кода" tabindex="-1">
             <option value="reconstruction">Реконструкция INO</option>
+            <option value="generation">INO по условиям</option>
             <option value="native">Нативный код FLProg</option>
           </select></span>
           <button type="button" id="btnCodeReconstruction" class="btn btn-accent" aria-pressed="true" aria-controls="editorFrame">Реконструкция INO</button>
+          <button type="button" id="btnCodeGeneration" class="btn btn-secondary" aria-pressed="false" aria-controls="generationCodeView" title="Настройки параметров и реконструкция по условиям FLProg" hidden>INO по условиям</button>
           <button type="button" id="btnCodeNative" class="btn btn-secondary" aria-pressed="false" aria-controls="nativeCodeView">Нативный код FLProg</button>
           <button type="button" id="btnCopyReconstructedCode" class="btn btn-secondary parameter-properties">Копировать INO</button>
           <button type="button" id="btnCopyNativeCode" class="btn btn-secondary parameter-properties" hidden>Копировать нативный код</button>
@@ -121,6 +129,18 @@
           </div>
         </div>
         <div id="nativeCodeView" class="native-code-view" role="region" aria-label="Нативный код FLProg, только чтение" tabindex="0" hidden></div>
+        <div id="generationCodeView" class="native-code-view" role="region" aria-label="Реконструкция по условиям генерации, только чтение" hidden>
+          <p class="hint">Предпросмотр конфигурации. Значения для проверки условий не изменяют нативный блок и его экспорт.</p>
+          <details id="generationPreviewSettings" hidden><summary>Настройки предпросмотра Professional</summary>
+            <button type="button" id="btnResetGenerationPreview" class="btn btn-secondary">Сбросить к исходным значениям</button>
+            <p id="generationPreviewInputStatus" role="status"></p>
+            <div id="generationPreviewParameters"></div>
+          </details>
+          <p id="generationPreviewStatus" role="status"></p>
+          <details id="generationPreviewVisibility" hidden><summary>Видимость контактов и параметров</summary><ul></ul></details>
+          <details id="generationPreviewIssues" hidden><summary>Неразрешённые фрагменты</summary><ul></ul></details>
+          <div id="generationPreviewCode"></div>
+        </div>
       </section>
 
       <section class="panel right-panel">

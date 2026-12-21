@@ -201,7 +201,10 @@
     const core = (mode === 'legacy' || mode === 'opaque') && selected ? root.ino2ubiPlatformDetection?.fromUbi(result, selected).profile?.core : undefined;
     if (selected) {
       baseline = reverse.project(result, { ...selected, scopedBasic: archive.scopedBasic, scopedProfessional: archive.scopedProfessional,
-        nestedProjection: archive.nestedProjection === true, standaloneCodeProjection: archive.standaloneCodeProjection === true },
+        nestedProjection: archive.nestedProjection === true, standaloneCodeProjection: archive.standaloneCodeProjection === true,
+        structuralCodeProjection: archive.structuralCodeProjection === true, ordinaryProjectionFix: archive.ordinaryProjectionFix === true,
+        nativeUuidProjection: archive.nativeUuidProjection === true, nativeOutputProjection: archive.nativeOutputProjection === true,
+        nativeStringProjection: archive.nativeStringProjection === true, nativeOutputRoundtrip: archive.nativeOutputRoundtrip === true },
         { filename: archive.filename, core: core || '2.0.17', physicalPinProjection: archive.physicalPinProjection === true,
           specialArrayProjection: archive.specialArrayProjection === true }).package;
       const native = baseline.reverseImport;
@@ -832,9 +835,12 @@
     const expected = option.keys.map(key => result.graph.nodes[key].id);
     if (!same(expected, scoped.blocks.map(block => block.sixxId)))
       fail('Не удалось сохранить порядок и идентификаторы блоков выбранного пакета.');
-    for (const scope of option.scopeNodes) {
+    const scopedScopes = catalogueScopes(scoped).scopes;
+    if (scopedScopes.length !== option.scopeNodes.length)
+      fail('Не удалось подтвердить состав выбранного каталога.');
+    for (const [index, scope] of option.scopeNodes.entries()) {
       const id = result.graph.nodes[scope.key].id;
-      const key = scoped.graph?.byId.get(id);
+      const key = id === undefined ? scopedScopes[index].key : scoped.graph?.byId.get(id);
       if (key === undefined || !verifyContainer(result, scope.key, scoped, key))
         fail('Не удалось подтвердить целостность выбранного блока или пакета.');
     }
@@ -1096,7 +1102,13 @@
       const option = reverse.choices(checked).find(choice => same(choice.keys, current.map(item => item.id)));
       const projected = reverse.project(checked, { ...option, scopedProfessional: scoped,
         nestedProjection: project.reverseImport.nestedProjection === true,
-        standaloneCodeProjection: project.reverseImport.standaloneCodeProjection === true },
+        standaloneCodeProjection: project.reverseImport.standaloneCodeProjection === true,
+        structuralCodeProjection: project.reverseImport.structuralCodeProjection === true,
+        ordinaryProjectionFix: project.reverseImport.ordinaryProjectionFix === true,
+        nativeUuidProjection: project.reverseImport.nativeUuidProjection === true,
+        nativeOutputProjection: project.reverseImport.nativeOutputProjection === true,
+        nativeStringProjection: project.reverseImport.nativeStringProjection === true,
+        nativeOutputRoundtrip: project.reverseImport.nativeOutputRoundtrip === true },
         { filename: project.reverseImport.filename, core: '2.0.17' }).package;
       const leaves = keyedWorkspaces(projected.blocks);
       if (leaves.some((leaf, i) => leaf.workspace.source !== current[i].workspace.source ||
@@ -1326,7 +1338,53 @@
       nativeBlocks: checked.blocks, dependencies: [], warnings: [], nativeMigration: true };
   }
 
+  // Commit an explicit default-value change on a verified copy of a single
+  // native container. Preview configurations alone never modify the archive.
+  function editStringDefault(project, blockKey, parameterKey, value) {
+    const archive = project.reverseImport, inspected = inspect(archive);
+    const {result, baseline, mode} = inspected || {};
+    if (mode !== 'professional' || !baseline || !archive.nativeStringProjection || typeof value !== 'string' ||
+        /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value) || result.blocks.length !== 1)
+      fail('Изменение нативного строкового значения доступно для отдельного проверенного блока Professional.');
+    const block = result.blocks.find(item => item.key === blockKey);
+    const fields = ({name, description, en, multiple, state, source, parsedSource, adaptation}) =>
+      ({name, description, en, multiple, state, source, parsedSource, adaptation});
+    verifyProfessionalStructure(project, baseline);
+    if (!block || block.settings.isReadOnly || containers(result.tree).some(node => node.shared.settings.isReadOnly) ||
+        !sameData(keyedWorkspaces(project.blocks).map(node => fields(node.workspace)),
+          keyedWorkspaces(baseline.blocks).map(node => fields(node.workspace))) ||
+        archive.nativeFragmentEdits?.length || archive.physicalPinEdits?.length || archive.specialArrayEdits?.length)
+      fail('Сначала сохраните остальные правки блока.');
+    const output = build(project, inspected);
+    if (output.bytes.length !== result.source.bytes.length || output.bytes.some((byte,index)=>byte !== result.source.bytes[index]))
+      fail('Исходный граф блока изменён.');
+    const flatten = items => items.flatMap(item => item.kind === 'folder' ? flatten(item.items) : [item]);
+    const item = flatten(block.parameters).find(item => item.key === parameterKey);
+    if (!item || item.dataType?.type !== 'StringDataType class' || item.form?.kind !== 'input' ||
+        typeof item.form.defaultValue !== 'string') fail('Неподдерживаемое строковое свойство SIXX.');
+    if (value === item.form.defaultValue) return project;
+    const editor = xmlEditor(result);
+    const slot = editor.field(editor.elements[item.form.key], 'defaultValue');
+    if (editor.resolve(slot) !== slot || attr(slot, 'type') !== 'String' || slot.children.length ||
+        editor.references.get(attr(slot, 'id')) || slot.textContent !== item.form.defaultValue)
+      fail('Значение по умолчанию разделяется с другим объектом SIXX.');
+    editor.scalar(slot, value);
+    const checked = root.ino2ubiReverseParser.parse(serialize(editor.document).bytes);
+    if (!checked.graph || checked.diagnostics.some(issue => !nativeWarning(checked, issue))) fail('Повреждён граф после правки.');
+    checkEditedGraph(editor, result, checked, {changed:new Map([[slot,value]]), appended:new Map()});
+    const option = reverse.choices(checked).find(choice => same(choice.keys, archive.blocks.map(item=>item.key)));
+    if (!option) fail('Не удалось восстановить выбранный блок.');
+    const workspace = keyedWorkspaces(project.blocks)[0].workspace;
+    const next = reverse.project(checked, {...option, scopedProfessional:archive.scopedProfessional},
+      {filename:archive.filename, core:workspace.core, physicalPinProjection:archive.physicalPinProjection === true,
+        specialArrayProjection:archive.specialArrayProjection === true}).package;
+    if (!next || !inspect(next.reverseImport).baseline) fail('Не удалось проверить изменённый проект.');
+    next.reverseImport.generationPreviewConfig = (archive.generationPreviewConfig || []).filter(entry =>
+      entry.blockKey !== blockKey || entry.parameterKey !== parameterKey);
+    return next;
+  }
+
   root.ino2ubiNativePackage = Object.freeze({ recognize, protectedProfessional, professionalDependencies, nativeWarning, physicalPinArchive,
     specialArrayArchive, editNativeFragment, restoreNativeFragment,
-    inspect, remaining, build, migrateStandaloneHeaders, verifyProfessionalStructure, warningOptions, legacyParameterTypes, catalogueScopes, isolate });
+    inspect, remaining, build, editStringDefault, migrateStandaloneHeaders, verifyProfessionalStructure, warningOptions, legacyParameterTypes, catalogueScopes, isolate });
 })(window);

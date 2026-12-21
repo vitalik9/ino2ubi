@@ -1266,7 +1266,7 @@ function parseArduinoCode(code) {
   const [variables, globalIncludes, defines, extraDeclarations, staticDeclarations, declarationOrder] =
     parseGlobalSection(declarationsOnly);
   const firstEntry=Math.min(code.length,...Object.values(entries).map(info=>info.start));
-  return {
+  const parsed = {
     leading_comment: leadingComment,
     variables,
     functions,
@@ -1279,6 +1279,9 @@ function parseArduinoCode(code) {
     static_declarations: staticDeclarations,
     declaration_order: declarationOrder
   };
+  if (typeof window !== 'undefined' && code.includes('INO2UBI_NATIVE_OUTPUTS_V1'))
+    window.ino2ubiReverseProject?.restorePortableOutputs(parsed, code);
+  return parsed;
 }
 
 // Для GitHub Pages / standalone

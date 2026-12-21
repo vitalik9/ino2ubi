@@ -243,6 +243,11 @@ body {
 .native-code-view code { font-family:var(--font); font-size:13px; line-height:1.5; }
 .native-code-fragment { display:flex; gap:0.5rem; align-items:center; justify-content:space-between; font-size:0.85rem; }
 .native-code-view [role="status"]:empty { display:none; }
+#generationPreviewParameters { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:.35rem .7rem; max-height:235px; overflow:auto; padding:.45rem .15rem; }
+#generationPreviewParameters .form-row { display:block; min-width:0; margin:0; }
+#generationPreviewParameters small { display:block; color:var(--text-muted); margin-top:.15rem; }
+#generationPreviewSettings summary { cursor:pointer; margin-bottom:.45rem; }
+#generationPreviewVisibility ul { max-height:180px; overflow:auto; }
 .native-code-keyword { color:#82baff; }
 .native-code-comment { color:#9fae9b; }
 .native-code-literal { color:#efbe87; }

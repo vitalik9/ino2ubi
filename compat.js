@@ -116,9 +116,10 @@
 
   // Code Professional keeps ordinary macros in C++ with instance-scoped names.
   // Prove a positive integral array extent without changing the original tokens.
-  function arrayExtent(raw, defines = []) {
+  function arrayExtent(raw, defines = [], parameterExtents = new Map()) {
     let value = raw.trim();
     if (/^[A-Za-z_]\w*$/.test(value)) {
+      if (parameterExtents.has(value)) return parameterExtents.get(value);
       const matches = defines.filter(define => define.name === value);
       if (matches.length !== 1 || matches[0].role === 'parameter') return null;
       const define = matches[0];
@@ -152,10 +153,10 @@
   }
   // Only count unambiguous scalar literal initializers. Macro expansion,
   // aggregate elements, strings and complex expressions need a compiler.
-  function literalArrayOverflow(declaration, defines) {
+  function literalArrayOverflow(declaration, defines, parameterExtents) {
     const m = /^\s*(?:(?:static|const|volatile)\s+)*(?:bool|boolean|byte|char|short|int|long|unsigned\s+long|float|double|u?int(?:8|16|32)_t)\s+([A-Za-z_]\w*)\s*\[([^\]]+)\]\s*=?\s*\{([\s\S]*)\}\s*;\s*$/.exec(declaration);
     if (!m) return null;
-    const size = arrayExtent(m[2], defines);
+    const size = arrayExtent(m[2], defines, parameterExtents);
     if (size === null) return null;
     const elements = splitTopLevel(m[3], ',');
     if (!elements.every(element => /^(?:true|false|'(?:\\.|[^'\\])')$/.test(element) ||
@@ -167,6 +168,14 @@
     const errors = [], warnings = [];
     const addError = message => { if (!errors.includes(message)) errors.push(message); };
     const source = String(code || '');
+    const parameterExtents = new Map();
+    const current = typeof parseArduinoCode === 'function' && parsed ? parseArduinoCode(source) : undefined;
+    if (parsed?.nativeArrayPlan && current?.nativeArrayPlan &&
+        JSON.stringify(parsed.nativeArrayPlan)===JSON.stringify(current.nativeArrayPlan))
+      for (const name of current.nativeArrayPlan.extents) {
+        const size=root.ino2ubiReverseProject.nativeArrayExtent(parsed,name);
+        if (size!==null) parameterExtents.set(name,size);
+      }
 
     // Check declarations already extracted by the parser, not references such
     // as eventState[head]. This keeps diagnostics focused on C array extents.
@@ -181,7 +190,7 @@
       if (!match) continue;
       for (const dim of match[2].matchAll(/\[([^\]]*)\]/g)) {
         const size = dim[1].trim();
-        if (arrayExtent(size, definitions) === null)
+        if (arrayExtent(size, definitions, parameterExtents) === null)
           addError('Массив ' + match[1] + '[' + size + ']: указывайте размер явным положительным числом или макросом с таким целочисленным литералом.');
       }
     }
@@ -189,10 +198,9 @@
     // an array declaration. Refuse to emit that stale data; a fresh parse
     // reconstructs the real declaration without losing its [size].
     if (typeof parseArduinoCode === 'function' && parsed) {
-      const current = parseArduinoCode(source);
       const freshArrays = (current.static_declarations || []).filter(arrayDeclarator);
       for (const decl of freshArrays) {
-        const overflow = literalArrayOverflow(decl, definitions);
+        const overflow = literalArrayOverflow(decl, definitions, parameterExtents);
         if (overflow) addError('Массив ' + overflow.name + '[' + overflow.size + ']: слишком много элементов инициализации (' + overflow.count + ').');
       }
       const savedArrays = new Set((parsed.static_declarations || []).map(d => String(d).replace(/\s+/g, ' ').trim()));
@@ -285,7 +293,7 @@
 
   function validateConverterInput(code, parsed, enableInput, allowMultipleInstances = false,
                                   { checkFlow = true, allowExistingEnableContact = false, nativeContacts,
-                                    board = 'esp32', runtimeSource = code } = {}) {
+                                    board = 'esp32', runtimeSource = code, nativeOutputArchive = false } = {}) {
     const definitions = effectiveArrayDefines(String(code || ''), parsed);
     const safety = checkArrayAndDefineSafety(code, parsed, definitions);
     const flow = checkFlow ? checkSharedExecutionSafety(root.ino2ubiSyntax?.maskInactive(code) ?? code) : { errors: [], warnings: [] };
@@ -294,6 +302,9 @@
     const warnings = [...safety.warnings, ...flow.warnings, ...loops.warnings];
     // Always check the source rather than trusting saved .i2u.json metadata.
     const fresh = typeof parseArduinoCode === 'function' ? parseArduinoCode(code) : parsed;
+    if (!nativeOutputArchive && root.ino2ubiReverseProject && (parsed.nativeOutputBindings?.length ||
+        code.includes('INO2UBI_NATIVE_OUTPUTS_V1') || code.includes('FLProg: выражение при чтении') || code.includes('// FLProg: выход ')))
+      errors.push(...root.ino2ubiReverseProject.portableOutputErrors(parsed,fresh,code));
     const globals = String(fresh.global_declarations_raw || '');
     const cleanGlobals = typeof maskNonCode === 'function' ? maskNonCode(globals) : globals;
     const known = new Set(typeof PRIMITIVE_TYPES !== 'undefined' ? PRIMITIVE_TYPES : []);
@@ -440,7 +451,9 @@
     }
     // Input/output variables cannot be declared const/volatile and rewritten as FLProg contacts safely.
     for (const [name, info] of Object.entries((parsed && parsed.variables) || {})) {
-      if (info && info.role !== 'variable' && /\b(?:const|volatile|static)\b/.test(info.qualifiers || ''))
+      if (info && info.role !== 'variable' && /\b(?:const|volatile|static)\b/.test(info.qualifiers || '') &&
+          !(info.role==='parameter' && info.qualifiers.trim()==='const' && fresh.nativeArrayPlan &&
+            root.ino2ubiReverseProject.nativeConstantParameter(fresh,name) && root.ino2ubiReverseProject.nativeConstantParameter(parsed,name)))
         errors.push('Контакт/параметр '+name+': квалификаторы const/volatile/static не поддержаны для роли '+info.role+'.');
     }
     // Only non-primitive element types are object arrays. Primitive arrays
@@ -464,7 +477,8 @@
       const reuseEnableContact = allowExistingEnableContact && name === 'En' && ['bool', 'boolean'].includes(val.type);
       if (val.role === 'input' && enableInput && (val.alias || name) === 'En' && !reuseEnableContact)
         errors.push('Вход En уже есть в исходном коде, отключите автоматическое добавление En.');
-      const original = nativeContacts && Object.hasOwn(nativeContacts, name) ? nativeContacts[name] : undefined;
+      const original = nativeContacts && Object.hasOwn(nativeContacts, name) ? nativeContacts[name] :
+        fresh.nativeOutputContactNames?.includes(name) && !fresh.nativeOutputBindingErrors?.length ? fresh.variables[name] : undefined;
       const retainedNativeLabel = original?.role === val.role && original.alias === val.alias;
       if (val.role !== 'parameter' && val.alias !== name && val.alias !== '' && !retainedNativeLabel &&
           !/^[A-Za-z_][A-Za-z_0-9]*$/.test(val.alias || ''))
@@ -491,8 +505,16 @@
       for (const [name, info] of Object.entries(fresh.variables || {})) if (info.role === 'parameter') checkDefault(name, info);
       for (const d of fresh.defines || []) if (d.role === 'parameter') checkDefault(d.name, { type: d.type || 'String', default: d.value });
     }
-    const aliases = pins.filter(([, v]) => v.role !== 'parameter').map(([name,v]) => v.alias || name);
-    if (new Set(aliases).size !== aliases.length) errors.push('Повторяются названия входов или выходов.');
+    const contactsByAlias = new Map();
+    for (const [name,info] of pins.filter(([,v])=>v.role!=='parameter')) {
+      const alias=info.alias || name;
+      if (!contactsByAlias.has(alias)) contactsByAlias.set(alias,[]);
+      contactsByAlias.get(alias).push([name,info]);
+    }
+    if ([...contactsByAlias.values()].some(group=>group.length>1 && !group.every(([name,info])=>
+      fresh.nativeOutputContactNames?.includes(name) && !fresh.nativeOutputBindingErrors?.length &&
+      fresh.variables[name]?.alias===info.alias && fresh.variables[name]?.role===info.role)))
+      errors.push('Повторяются названия входов или выходов.');
     for (const [key, fn] of Object.entries(parsed.functions || {})) {
       const fnName = fn.name || key;
       if (splitFunctionParameters(fn.params || '').some(p=>findParameterDefault(p)>=0))

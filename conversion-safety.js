@@ -37,6 +37,7 @@
     return result;
   }
   function professionalSource(source,parsed) {
+    source=root.ino2ubiReverseProject?.maskPortableOutputMacros(source,parsed) ?? source;
     const issues=[];
     const add=(index,id,message)=>issues.push(makeIssue(source,index,id,message));
     const directives=cppDirectives(source);
