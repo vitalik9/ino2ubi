@@ -8,8 +8,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="ino2ubi">
-  <title>INO2UBI 2.24 — конвертер Arduino в блоки FLProg</title>
-  <link rel="stylesheet" href="style.css?v=2.24-20261224-30.1.2">
+  <title>INO2UBI 2.24.1 — конвертер Arduino в блоки FLProg</title>
+  <link rel="stylesheet" href="style.css?v=2.24.1-20261224">
   <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
   <link rel="apple-touch-icon" href="icons/icon.svg">
 </head>
@@ -17,12 +17,17 @@
   <div class="app">
     <header class="header">
       <div class="header-row">
-        <div>
-          <h1>ino2ubi</h1>
-          <p class="tagline">Конвертер Arduino (.ino) в пользовательские блоки FLProg (.ubi)</p>
-          <p class="version"><strong>ESP32 и ESP8266 · FLProg · Code Professional</strong></p>
-          <p class="version">Версия <span id="versionSpan" data-release-version>—</span> (работает в браузере, без сервера)</p>
-          <p class="version">Дата обновления <time id="lastUpdatedSpan" data-release-date>—</time></p>
+        <div class="header-info">
+          <div class="header-title">
+            <h1>ino2ubi</h1>
+            <p class="tagline">— Конвертер Arduino (.ino) в пользовательские блоки FLProg (.ubi)</p>
+          </div>
+          <p class="version header-meta">
+            <strong>ESP32 и ESP8266 · FLProg · Code Professional</strong>
+            <span>Версия <span id="versionSpan" data-release-version>—</span></span>
+            <span>Работает в браузере, без сервера</span>
+            <span>Дата обновления <time id="lastUpdatedSpan" data-release-date>—</time></span>
+          </p>
         </div>
         <div class="actions header-actions">
           <button type="button" id="btnHelp" class="btn btn-secondary" title="Справка по работе">Справка</button>
@@ -482,7 +487,7 @@
     <p id="parameterEditorStatus" class="status" role="alert" hidden></p>
   </template>
 
-  <script src="constants.js?v=2.24-20261224"></script>
+  <script src="constants.js?v=2.24.1-20261224"></script>
   <script src="number-literals.js"></script>
   <script src="parser.js?v=2.24-20261224-30.1.1"></script>
   <script src="string-params.js"></script>

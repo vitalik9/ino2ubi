@@ -19,7 +19,7 @@ async function run() {
   try {
     const { text, filename } = win.ino2ubiAiGuide;
     const { version, date } = win.eval('({ version: VERSION, date: LAST_UPDATED })');
-    assert.equal(version, '2.24');
+    assert.equal(version, '2.24.1');
     assert.match(date, /^\d{4}-\d{2}-\d{2}$/);
     const dateLabel = date.split('-').reverse().join('.');
     assert.equal($('versionSpan').textContent, version);

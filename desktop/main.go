@@ -18,7 +18,7 @@ var webArchive []byte
 
 func unpack(root string, data []byte) (string, error) {
 	sum := sha256.Sum256(data)
-	dest := filepath.Join(root, fmt.Sprintf("2.24-%x", sum[:8]))
+	dest := filepath.Join(root, fmt.Sprintf("2.24.1-%x", sum[:8]))
 	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return "", err
