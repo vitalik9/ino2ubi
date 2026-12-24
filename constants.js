@@ -2,7 +2,7 @@
  * Константы ino2ubi — конвертер Arduino в блоки FLProg
  */
 const VERSION = '2.23';
-const LAST_UPDATED = '2026-12-17';
+const LAST_UPDATED = '2026-12-24';
 const LAST_UPDATED_LABEL = new Intl.DateTimeFormat('ru-RU', {
   year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC'
 }).format(new Date(LAST_UPDATED));

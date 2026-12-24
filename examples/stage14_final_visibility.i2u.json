@@ -1,0 +1,97 @@
+{
+  "format": "ino2ubi-project-v1",
+  "version": 1,
+  "code": "bool ShowThreshold = true; // par\nint threshold = 9; // par: Порог | description: Верхняя граница срабатывания\nint ProbeOut = 0; // out\nvoid setup() {}\nvoid loop() {}\n",
+  "parsed": {
+    "variables": {
+      "ShowThreshold": {
+        "type": "bool",
+        "default": "true",
+        "role": "parameter",
+        "qualifiers": "",
+        "alias": "ShowThreshold",
+        "choices": null,
+        "description": "",
+        "position": 0
+      },
+      "threshold": {
+        "type": "int",
+        "default": "9",
+        "role": "parameter",
+        "qualifiers": "",
+        "alias": "Порог",
+        "choices": null,
+        "description": "Верхняя граница срабатывания",
+        "position": 34,
+        "conditionType": "true",
+        "condition": "ShowThreshold == True"
+      },
+      "ProbeOut": {
+        "type": "int",
+        "default": "0",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "ProbeOut",
+        "choices": null,
+        "description": "",
+        "position": 111,
+        "conditionType": "false",
+        "condition": "ShowThreshold == True"
+      }
+    },
+    "functions": {},
+    "entry_points": [
+      "setup",
+      "loop"
+    ],
+    "global_section_raw": "bool ShowThreshold = true; // par\nint threshold = 9; // par: Порог | description: Верхняя граница срабатывания\nint ProbeOut = 0; // out",
+    "global_declarations_raw": "bool ShowThreshold = true; // par\nint threshold = 9; // par: Порог | description: Верхняя граница срабатывания\nint ProbeOut = 0; // out\n               \n              \n",
+    "global_includes": [],
+    "defines": [],
+    "extra_declarations": [],
+    "static_declarations": [],
+    "declaration_order": [
+      {
+        "kind": "variable",
+        "name": "ShowThreshold",
+        "position": 0
+      },
+      {
+        "kind": "variable",
+        "name": "threshold",
+        "position": 34
+      },
+      {
+        "kind": "variable",
+        "name": "ProbeOut",
+        "position": 111
+      }
+    ],
+    "conditions": [
+      {
+        "name": "ShowThreshold == True",
+        "scope": "instance",
+        "parts": [
+          {
+            "parameter": "ShowThreshold",
+            "operator": "==",
+            "value": "true",
+            "not": false
+          }
+        ]
+      }
+    ]
+  },
+  "settings": {
+    "blockName": "stage14_final_visibility",
+    "blockDescription": "Автоматически сгенерированный блок",
+    "enableInput": false,
+    "allowMultipleInstances": false,
+    "remoteXYEepromOffset": "0",
+    "remoteXYBidirectional": true,
+    "exportMode": "professional",
+    "professionalHeader": "",
+    "professionalHeaderFilename": "",
+    "targetProfile": "esp32-arduino-2.0.17"
+  }
+}

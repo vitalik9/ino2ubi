@@ -56,7 +56,7 @@
     const forms={};
     if (RECOGNIZED.has(info.type)) {
       if (boolean) forms.checkbox={};
-      else forms.input={limits:type!=='StringDataType'};
+      else forms.input={limits:!['StringDataType','CharDataType'].includes(type)};
       if (['BooleanDataType','IntegerDataType','StringDataType'].includes(type)) forms.select={choices:true};
       forms.radio={choices:true};
     }
@@ -217,6 +217,15 @@
       throw new Error('Параметр ' + name + ' (' + type + '): значение ' + raw + ' вне диапазона ' + range[0] + '..' + range[1] + '.');
     return value;
   }
+  // CharDataType in FLProg stores a textual one-character value; a numeric
+  // SmallInteger default breaks the parameter tree's displayString method.
+  function serializeCharParameter(name, value) {
+    const code = Number(value);
+    if (!Number.isInteger(code) || code < 32 || code > 126)
+      throw new Error('Параметр '+name+': для CharDataType Professional подтверждены печатные символы ASCII (32–126). Для числового кода используйте byte.');
+    return String.fromCharCode(code);
+  }
+
   function child(node, name) {
     return Array.from(node.children).find(n => n.getAttribute(nameAttr) === name) || null;
   }
@@ -501,7 +510,8 @@
         core(io,'useInCodeTags','OrderedCollection');
         core(io,'conditionType','Symbol',conditionType);
         core(io,'label','String',info.alias ?? name);
-        bool(io,'conditionIsAvalible',true);
+        bool(io,'conditionIsAvalible',conditionType!=='none');
+        movable.add(io);
         userIO.set(name,io);
         if (conditionType!=='none') contactConditions.set(io,{name,condition});
       }
@@ -553,8 +563,9 @@
           values=Array.from(info.choices,choice=>{
             if (!choice || choice.value==null || !String(choice.label||'').trim())
               throw new Error('Параметр '+name+': пустая подпись или отсутствует значение варианта.');
-            const optionValue=info.species && valueType==='String' ? String(choice.value) :
-              validateParameterDefault(name,{...info,default:choice.value});
+            const optionValue=info.type==='char' ? (info.nativeCharChoices === true ? String(choice.value) :
+              serializeCharParameter(name,validateParameterDefault(name,{...info,default:choice.value}))) :
+              info.species && valueType==='String' ? String(choice.value) : validateParameterDefault(name,{...info,default:choice.value});
             if (normalized.has(optionValue))
               throw new Error('Параметр '+name+': дублируется значение '+optionValue);
             normalized.add(optionValue);
@@ -609,7 +620,7 @@
           conditionType='none',condition}=info;
         const type=TYPE[info.type];
         const boolean=type==='BooleanDataType';
-        const valueType=boolean?'Boolean':type==='StringDataType'||(type==='CharDataType' && info.nativeCharChoices===true)?'String':type==='FloatDataType'?'Float':'SmallInteger';
+        const valueType=boolean?'Boolean':['StringDataType','CharDataType'].includes(type)?'String':type==='FloatDataType'?'Float':'SmallInteger';
         const {forms,species:speciesName}=parameterEditorOptions(info);
         const form=Object.hasOwn(forms,speciesName)?forms[speciesName]:null;
         const hasLimits=info.maximumValue!=null || info.minimumValue!=null;
@@ -636,8 +647,8 @@
           if (type!=='CharDataType' || !['radio','select'].includes(speciesName) || !Array.isArray(info.choices) ||
               !info.choices.every(choice=>/^[\x20-\x7e]$/.test(choice.value)) || Number(value)<32 || Number(value)>126)
             throw new Error('Неподдерживаемые нативные символьные варианты параметра '+name+'.');
-          value=String.fromCharCode(Number(value));
         }
+        if (type==='CharDataType') value=serializeCharParameter(name,value);
         const species=ard(p,'parametrSpecies',PARAMETER_SPECIES.get(speciesName));
         logicalId(species);
         if (speciesName==='input') {
@@ -720,6 +731,10 @@
           if (io) {
             firstTagForContact.set(contactId,tag);
             linked(required(o,'useInCodeTags'),null,tag);
+            // Expression outputs can be rendered before code that is stored
+            // earlier in SIXX. Serialize both the tag and its contact at their
+            // first use, including when it is a contact-library membership.
+            movable.add(tag);
           }
           edit.appendChild(tag);
         }
@@ -1027,8 +1042,8 @@
           writeParts(condition,spec.tokens);
           return condition;
         }
-        // Build in XML order so the first consumer owns the definition and
-        // later consumers and the editor library use backward SIXX references.
+        // Expression code is rendered here, then finalizeReferences places
+        // shared definitions in SIXX traversal order.
         for (const [io,{name,expression,code,nativeTokens}] of expressionOutputs) {
           const spec=contactVisibility.get(name)?.spec;
           const mode=required(io,'conditionType').textContent;
@@ -1453,7 +1468,7 @@
     const source=String(options.source||'');
     const outputBindings=state.nativeOutputBindings || [];
     const arrayPlan=state.nativeArrayPlan;
-    const nativeSource=outputBindings.length || arrayPlan || source.includes('INO2UBI_NATIVE_OUTPUTS_V1') || source.includes('FLProg: выражение при чтении') || source.includes('// FLProg: выход ');
+    const nativeSource=outputBindings.length || arrayPlan || source.includes('INO2UBI_NATIVE_OUTPUTS_V1') || source.includes('INO2UBI_FULL_OUTPUT') || source.includes('FLProg: выражение при чтении') || source.includes('// FLProg: выход ');
     const freshNative=nativeSource ? root.parseArduinoCode(source) : undefined;
     if (nativeSource) {
       const errors=root.ino2ubiReverseProject.portableOutputErrors({...state,conditions:options.conditions ?? state.conditions},freshNative,source);
@@ -2190,19 +2205,19 @@
       headers.set(result.headerName,result.hpp);
     }
     const [headerName,hpp]=headers.size===1?[...headers][0]:[null,''];
-    return {xml:serialize(b,true),filename:sanitizeName(folderName.textContent),headerName,hpp,
+    return {xml:serialize(b),filename:sanitizeName(folderName.textContent),headerName,hpp,
       headers:[...headers].map(([name,text])=>({name,text})),
       dependencies:[...new Set(results.flatMap(result=>result.dependencies))].filter(name=>!headers.has(name)),
       warnings:[...new Set(results.flatMap(result=>result.warnings))]};
   }
-  function serialize(b,hierarchy=false) {
+  function serialize(b) {
     b.finalizeReferences();
     // FLProg uses *logical* SmallInteger IDs to identify library blocks and their
     // nested components. The SIXX object ids/idrefs above are serialization-local
     // and must remain untouched. Template logical IDs must NOT be exported verbatim.
     // Regenerate all logical IDs once, after construction, and update the editor's
     // expandElements references to keep the internal graph consistent.
-    const logicalFields=hierarchy?['id','oldId','nodeId']:['id'];
+    const logicalFields=['id','oldId','nodeId'];
     const logicalNodes=Array.from(b.doc.getElementsByTagName('sixx.object')).filter(el=>
       logicalFields.includes(el.getAttribute(nameAttr)) && el.getAttribute('sixx.type')==='SmallInteger');
     const used=new Set();
@@ -2309,8 +2324,8 @@
     }
     for (const node of nodes) {
       const ref=node.getAttribute(refAttr);
-      if (ref!==null && !ids.has(ref))
-        throw new Error('Code Professional: отсутствует объект sixx.idref '+ref);
+      if (ref!==null && (!ids.has(ref) || nodeOrder.get(ids.get(ref))>=nodeOrder.get(node)))
+        throw new Error('Code Professional: объект sixx.idref '+ref+' отсутствует или определён после ссылки.');
     }
     function checkScope(node,common,main) {
       if (required(node,'isCommon').getAttribute('sixx.type')!==(common?'True':'False') ||
@@ -2340,16 +2355,39 @@
     }
     function auditContacts(inst,allowedConditions) {
       let count=0;
+      const contacts=new Set();
       for (const libName of ['inputsLibrary','outputsLibrary']) {
-        const items=required(required(inst,libName),'items');
+        const library=required(inst,libName);
+        const items=required(library,'items');
+        const expected=libName==='inputsLibrary'?'True':'False';
+        if (library.getAttribute('sixx.type')!=='UserCodeMultiBlockInputsOutputsLibrary' ||
+            required(library,'isInputs').getAttribute('sixx.type')!==expected || items.getAttribute('sixx.type')!=='OrderedCollection')
+          throw new Error('Code Professional: неверная структура '+libName+'.');
         for (const entry of items.children) {
           const node=ids.get(entry.getAttribute(refAttr)) || entry;
-          if (node.getAttribute('sixx.type')!=='UserCodeMultiBlockInputOutput')
+          if (node.getAttribute('sixx.type')!=='UserCodeMultiBlockInputOutput' || contacts.has(node) ||
+              required(node,'isInput').getAttribute('sixx.type')!==expected)
             throw new Error('Code Professional: недопустимый объект в '+libName);
-          const type=child(node,'type');
-          if (!type || (!type.getAttribute('sixx.type') && !type.getAttribute(refAttr)))
-            throw new Error('Code Professional: отсутствует тип контакта.');
+          contacts.add(node);
+          const type=required(node,'type'), name=required(node,'name'), label=required(node,'label');
+          const dataType=(ids.get(type.getAttribute(refAttr)) || type).getAttribute('sixx.type');
+          const variable=required(node,'hasVariable').getAttribute('sixx.type');
+          const code=child(node,'code'), available=required(node,'conditionIsAvalible').getAttribute('sixx.type');
+          if (!dataType?.endsWith('DataType class') || !node.getAttribute(idAttr) ||
+              required(node,'id').getAttribute('sixx.type')!=='SmallInteger' || !/^\d+$/.test(required(node,'id').textContent) ||
+              name.getAttribute('sixx.type')!=='String' || !name.textContent || label.getAttribute('sixx.type')!=='String' ||
+              required(node,'conditionType').getAttribute('sixx.type')!=='Symbol' ||
+              available!==(child(node,'condition')?'True':'False') || !['True','False'].includes(variable) ||
+              (expected==='True' ? variable!=='True' : code?.getAttribute('sixx.type')!=='OrderedCollection' || !code.children.length))
+            throw new Error('Code Professional: неполное определение контакта '+name.textContent+'.');
           auditConditionBinding(node,allowedConditions,'контакта');
+          const tags=required(node,'useInCodeTags');
+          if (tags.getAttribute('sixx.type')!=='OrderedCollection' || Array.from(tags.children).some(slot=>{
+            const tag=ids.get(slot.getAttribute(refAttr)) || slot;
+            const target=child(tag,'object');
+            return tag.getAttribute('sixx.type')!=='UserCodeMultiBlockUseInCodeInputOutputTag' || !target ||
+              (ids.get(target.getAttribute(refAttr)) || target)!==node;
+          })) throw new Error('Code Professional: неверная обратная ссылка тега контакта '+name.textContent+'.');
           count++;
         }
       }
@@ -2420,6 +2458,17 @@
       parts+=auditCodeData(required(inst,'commonCodeData'),true,false,inst,commonConditions)+
         auditCodeData(required(inst,'codeData'),false,false,inst,instanceConditions);
     }
+    for (const tag of nodes) {
+      const type=tag.getAttribute('sixx.type');
+      if (!['UserCodeMultiBlockUseInCodeInputOutputTag','UserCodeMultiBlockUseInCodeStandartParametrTag'].includes(type)) continue;
+      const slot=required(tag,'object');
+      const target=ids.get(slot.getAttribute(refAttr)) || slot;
+      const contact=type==='UserCodeMultiBlockUseInCodeInputOutputTag';
+      if (target.getAttribute('sixx.type')!==(contact?'UserCodeMultiBlockInputOutput':'UserCodeMultiBlockStandartParametr') ||
+          required(tag,'id').getAttribute('sixx.type')!=='SmallInteger' ||
+          (contact && !Array.from(required(target,'useInCodeTags').children).some(entry=>(ids.get(entry.getAttribute(refAttr)) || entry)===tag)))
+        throw new Error('Code Professional: тег ссылается на неверное определение интерфейса.');
+    }
     if (!parts) throw new Error('Code Professional: отсутствуют секции C++ кода.');
     return {parts,contacts,objects:ids.size};
   }
@@ -2427,7 +2476,7 @@
     const v=new Uint8Array(2+s.length*2); v[0]=255;v[1]=254;
     for(let i=0;i<s.length;i++){const n=s.charCodeAt(i);v[2+2*i]=n&255;v[3+2*i]=n>>>8;}return v;
   }
-  root.ino2ubiProfessional={build,utf16le,validateParameterDefault,collectStringParameters,parameterEditorOptions,
+  root.ino2ubiProfessional={build,utf16le,validateParameterDefault,serializeCharParameter,collectStringParameters,parameterEditorOptions,
     appendPhysicalPin,physicalPinType,digitalInputCharacteristic,physicalPinName,validatePhysicalPins,
     appendSpecialArray,arrayFilterClass,validateSpecialArrays,
     conditionOperandOptions,conditionLinks:CONDITION_LINKS,codePartSections:CODE_PART_SECTIONS,codePartPositions,inspectCodeLayout,

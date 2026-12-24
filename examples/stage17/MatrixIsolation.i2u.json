@@ -1,0 +1,88 @@
+{
+  "format": "ino2ubi-project-v1",
+  "version": 1,
+  "code": "/*\nНазвание блока: MatrixIsolation\nПроверка независимости двухмерного массива двух экземпляров блока.\nВход Write (bool) разрешает запись InputValue (int) в элемент Matrix[1][2].\nВыход Result (int) показывает сохранённое значение, при запуске 6.\nПри Write=false элемент сохраняет последнее значение. Аппаратные ресурсы отсутствуют.\n*/\n#include <Arduino.h>\nint Matrix[2][3] = {{1, 2, 3}, {4, 5, 6}};\nbool Write = false; // in\nint InputValue = 0; // in\nint Result = 0; // out\nvoid setup() {}\nvoid loop() {\n    if (Write) Matrix[1][2] = InputValue;\n    Result = Matrix[1][2];\n}\n",
+  "parsed": {
+    "variables": {
+      "Write": {
+        "type": "bool",
+        "default": "false",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "Write",
+        "choices": null,
+        "description": "",
+        "position": 398
+      },
+      "InputValue": {
+        "type": "int",
+        "default": "0",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "InputValue",
+        "choices": null,
+        "description": "",
+        "position": 424
+      },
+      "Result": {
+        "type": "int",
+        "default": "0",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "Result",
+        "choices": null,
+        "description": "",
+        "position": 450
+      }
+    },
+    "functions": {},
+    "entry_points": [
+      "setup",
+      "loop"
+    ],
+    "global_section_raw": "/*\nНазвание блока: MatrixIsolation\nПроверка независимости двухмерного массива двух экземпляров блока.\nВход Write (bool) разрешает запись InputValue (int) в элемент Matrix[1][2].\nВыход Result (int) показывает сохранённое значение, при запуске 6.\nПри Write=false элемент сохраняет последнее значение. Аппаратные ресурсы отсутствуют.\n*/\n#include <Arduino.h>\nint Matrix[2][3] = {{1, 2, 3}, {4, 5, 6}};\nbool Write = false; // in\nint InputValue = 0; // in\nint Result = 0; // out",
+    "global_declarations_raw": "/*\nНазвание блока: MatrixIsolation\nПроверка независимости двухмерного массива двух экземпляров блока.\nВход Write (bool) разрешает запись InputValue (int) в элемент Matrix[1][2].\nВыход Result (int) показывает сохранённое значение, при запуске 6.\nПри Write=false элемент сохраняет последнее значение. Аппаратные ресурсы отсутствуют.\n*/\n#include <Arduino.h>\nint Matrix[2][3] = {{1, 2, 3}, {4, 5, 6}};\nbool Write = false; // in\nint InputValue = 0; // in\nint Result = 0; // out\n               \n             \n                                         \n                          \n \n",
+    "global_includes": [
+      "#include <Arduino.h>"
+    ],
+    "defines": [],
+    "extra_declarations": [],
+    "static_declarations": [
+      "int Matrix[2][3] = {{1, 2, 3}, {4, 5, 6}};"
+    ],
+    "declaration_order": [
+      {
+        "kind": "static",
+        "index": 0,
+        "position": 355
+      },
+      {
+        "kind": "variable",
+        "name": "Write",
+        "position": 398
+      },
+      {
+        "kind": "variable",
+        "name": "InputValue",
+        "position": 424
+      },
+      {
+        "kind": "variable",
+        "name": "Result",
+        "position": 450
+      }
+    ]
+  },
+  "settings": {
+    "blockName": "MatrixIsolation",
+    "blockDescription": "Название блока: MatrixIsolation\nПроверка независимости двухмерного массива двух экземпляров блока.\nВход Write (bool) разрешает запись InputValue (int) в элемент Matrix[1][2].\nВыход Result (int) показывает сохранённое значение, при запуске 6.\nПри Write=false элемент сохраняет последнее значение. Аппаратные ресурсы отсутствуют.",
+    "enableInput": false,
+    "allowMultipleInstances": true,
+    "remoteXYEepromOffset": "0",
+    "remoteXYBidirectional": true,
+    "exportMode": "professional",
+    "professionalHeader": "",
+    "professionalHeaderFilename": "",
+    "targetProfile": "esp32-arduino-2.0.17"
+  }
+}

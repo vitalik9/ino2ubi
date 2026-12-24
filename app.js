@@ -163,6 +163,7 @@
   let adaptationDraft;
   let quickFixDraft, quickFixUndo;
   let packageProject = null, activePackageBlock = null, singleWorkspace = null, editingPackageScope = false;
+  let fullEditSession;
   let state = {
     variables: {},
     functions: {},
@@ -1596,6 +1597,7 @@
   fileUbi.addEventListener('change', async () => {
     const file = fileUbi.files[0];
     if (!file) return;
+    fullEditSession = undefined;
     const request = ++sourceLoad;
     closeUbiPicker();
     fileIno.value = '';
@@ -1661,6 +1663,7 @@
   fileIno.addEventListener('change', async function () {
     const file = fileIno.files[0];
     if (!file) return;
+    fullEditSession = undefined;
     const request = ++sourceLoad;
     closeUbiPicker();
     const targetPackage = packageProject;
@@ -1851,6 +1854,7 @@
   });
 
   btnClear.addEventListener('click', function () {
+    fullEditSession = undefined;
     libraryReplacementControls.invalidate();
     ++sourceLoad;
     closeUbiPicker();
@@ -1926,6 +1930,18 @@
     restriction.textContent = '';
     files.replaceChildren();
     const native = window.ino2ubiNativePackage.inspect(archive);
+    const full = isFullEdit();
+    const detached = full && !archive;
+    const canCopy = !editingPackageScope && !remoteXYMode && Boolean(archive && native?.result.blocks.length === 1 &&
+      !archive.links.length && !archive.linkedScope &&
+      (window.ino2ubiNativePackage.independentInterface(archive) || !packageProject && !native.required && !archive.blockers.length));
+    element('fullEditTools').hidden = !canCopy && !detached;
+    element('btnFullEditCopy').hidden = !canCopy;
+    element('btnFullFixConfig').hidden = !detached || !/^\s*\/\/ INO2UBI_FIXED\s+/m.test(codeInput.value);
+    element('btnReturnNative').hidden = !detached || !fullEditSession;
+    element('fullEditModeLabel').textContent = detached ? 'Полное редактирование копии · предупреждения подтверждаются здесь; нерешённый код требует исправления' : 'Нативное редактирование';
+    element('btnFullAddVariable').hidden = !detached;
+    renderFullEditReview();
     renderImportCodeView(native, archive);
     const protectedFields = native?.mode === 'professional' || native?.mode === 'opaque';
     blockName.readOnly = protectedFields;
@@ -1991,6 +2007,165 @@
     element('ubiAttachments').hidden = !archive.files.length;
     files.replaceChildren(...archive.files.map(file => new Option(file.path, String(file.key))));
   }
+
+  function isFullEdit(source = codeInput.value) {
+    return /^\s*\/\/ INO2UBI_FULL_COPY\s*$/m.test(source);
+  }
+
+  function fullEditReviews(source) {
+    const warnings = [], errors = [];
+    for (const match of source.matchAll(/^\s*\/\/ INO2UBI_(CONFIRM|REVIEW):\s*(.+)$/gm)) {
+      // Older copies used REVIEW for these two explicitly reviewable changes.
+      const permissible = /^Выход \w+: выражение при чтении заменено вычислением в конце loop; проверьте момент обновления\.$/.test(match[2]) ||
+        /^Контакт \w+: повторяющаяся подпись «.+» уточнена как «.+»\.$/.test(match[2]);
+      (permissible ? warnings : errors).push(match[2]);
+    }
+    return {warnings,errors};
+  }
+
+  function fullEditReviewSignature(source, parsed) {
+    const stable = value => Array.isArray(value) ? value.map(stable) : value && typeof value==='object' ?
+      Object.fromEntries(Object.keys(value).sort().filter(key=>value[key]!==undefined && key!=='position').map(key=>[key,stable(value[key])])) : value;
+    const fields = ['variables','functions','defines','conditions','codeParts','visibilityGroups','commonCode','physicalPins','specialArrays','nativeOutputBindings'];
+    return JSON.stringify([source,stable(Object.fromEntries(fields.map(field=>[field,parsed[field]])))]);
+  }
+
+  function renderFullEditReview() {
+    const source=codeInput.value, {warnings}=fullEditReviews(source);
+    const panel=element('fullEditReview'), present=isFullEdit(source) && !activeImport() && warnings.length>0;
+    const confirmed=present && state.fullEditConfirmation===fullEditReviewSignature(source,state);
+    panel.hidden=!present;
+    element('btnFullConfirmReview').hidden=!present || confirmed;
+    element('fullEditReviewSummary').textContent=confirmed?'Предупреждения преобразования подтверждены':'Предупреждения преобразования требуют проверки';
+    element('fullEditReviewList').replaceChildren(...warnings.map(warning=>{ const li=document.createElement('li');li.textContent=warning;return li; }));
+    if (present && !confirmed) panel.open=true;
+  }
+
+  element('btnFullConfirmReview').addEventListener('click',()=>{
+    const source=codeInput.value;
+    if (!isFullEdit(source) || activeImport() || parsedSource!==source || !fullEditReviews(source).warnings.length) {
+      setStatus('Сначала разберите код независимой копии.',true);return;
+    }
+    state={...state,fullEditConfirmation:fullEditReviewSignature(source,state)};
+    renderFullEditReview();
+    setStatus('Предупреждения подтверждены для текущего кода. Неразрешённые ошибки по-прежнему проверяются перед экспортом.');
+  });
+
+  function fullEditIssues(source, parsed) {
+    if (!isFullEdit(source)) return [];
+    const {warnings,errors} = fullEditReviews(source);
+    const issues = [...errors];
+    if (warnings.length && parsed.fullEditConfirmation !== fullEditReviewSignature(source,parsed))
+      issues.push('Проверьте предупреждения преобразования и подтвердите их в интерфейсе.');
+    for (const match of source.matchAll(/^\s*\/\/ INO2UBI_REMOVED\s+(\w+)\s*$/gm)) {
+      if (!parsed.variables[match[1]] && cppTokens(source).some(token=>token.text===match[1]))
+        issues.push('Удалено объявление «' + match[1] + '», но в алгоритме остались обращения.');
+    }
+    for (const match of source.matchAll(/^\s*\/\/ INO2UBI_FIXED\s+(.+)$/gm)) {
+      try {
+        const fixed = JSON.parse(match[1]), info = parsed.variables[fixed.name];
+        if (info?.role !== 'parameter' || (fixed.type && info.type !== fixed.type) || window.ino2ubiProfessional.validateParameterDefault(fixed.name,info) !==
+            window.ino2ubiProfessional.validateParameterDefault(fixed.name,{...info,default:fixed.default}))
+          issues.push('Параметр «' + fixed.name + '» управляет выбранной статической конфигурацией. Адаптируйте объявления, ветви и обращения вручную, затем удалите его метку INO2UBI_FIXED. ' + (fixed.locations || []).join(' · '));
+        else issues.push('Параметр «' + fixed.name + '» управляет выбранной статической конфигурацией. Закрепите его как константу кнопкой «Зафиксировать выбранную конфигурацию» либо вручную адаптируйте все варианты. ' + (fixed.locations || []).join(' · '));
+      } catch (_) { issues.push('Проверьте метку статической конфигурации ' + match[1]); }
+    }
+    for (const declaration of [...(parsed.static_declarations || []),...(parsed.extra_declarations || [])]) {
+      const tokens = cppTokens(declaration);
+      for (const [index,token] of tokens.entries()) {
+        if (!['input','output'].includes(parsed.variables[token.text]?.role)) continue;
+        if ((tokens[index-1]?.text==='[' && tokens[index+1]?.text===']') ||
+            (['<',','].includes(tokens[index-1]?.text) && tokens[index+1]?.text==='>'))
+          issues.push('Контакт «' + token.text + '» требует константу в объявлении: ' + declaration);
+      }
+    }
+    return issues;
+  }
+
+  element('btnFullEditCopy').addEventListener('click', () => {
+    try {
+      const archive = activeImport(), native = window.ino2ubiNativePackage.inspect(archive);
+      if (element('btnFullEditCopy').hidden || !native) throw new Error('Выберите отдельный независимый блок.');
+      const current = captureWorkspace(), original = packageProject ? currentPackage() : null;
+      if (current.parsedSource !== current.source) throw new Error('Сначала разберите и сохраните изменения нативного блока.');
+      let copy;
+      if (fullEditSession?.archive === archive.original && fullEditSession.copy) copy = fullEditSession.copy;
+      else {
+        let source = current.source, parameterSettings = {};
+        if (native.result.format === 'professional') {
+          const exported = original?.roleReconstruction ? buildProfessionalRoleCopy(original) : original ? window.ino2ubiNativePackage.build(original,native) : null;
+          const bytes = exported ? exported.bytes || window.ino2ubiProfessional.utf16le(exported.xml) : native.result.source.bytes;
+          const result = window.ino2ubiReverseParser.parse(bytes);
+          const block = result.blocks[0];
+          const configuration = Object.fromEntries((archive.generationPreviewConfig || []).filter(entry=>entry.blockKey===(activePackageBlock ?? archive.blocks[0]?.key))
+            .map(entry=>[result.graph.byId.get(native.result.graph.nodes[entry.parameterKey]?.id),entry.value]));
+          const projected = reverseProject.generationPreview(result,block.key,current,configuration,getProfile().board,
+            archive.physicalPinProjection === true,true,true,true,true,true,true);
+          if (!projected) throw new Error('Не удалось реконструировать независимый блок.');
+          source = projected.source;
+          parameterSettings = projected.parameterSettings || {};
+          if (archive.physicalPinEdits?.length || archive.specialArrayEdits?.length)
+            source += '\n// INO2UBI_REVIEW: Восстановите специальные нативные привязки в коде копии.\n';
+        } else source = '// INO2UBI_FULL_COPY\n' + source;
+        if (archive.files.length) source += '\n// INO2UBI_REVIEW: Вложенные библиотеки остаются в нативном блоке: ' +
+          archive.files.map(file=>String(file.path || file.key).replace(/[\r\n]/g,' ')).join(', ') +
+          '. Скачайте и подключите нужные файлы отдельно перед экспортом копии.\n';
+        const parsed = native.result.format === 'legacy' ? reconcileSketch(source,current.source,current.state,true,true).draft : window.parseArduinoCode(source);
+        for (const [name,info] of Object.entries(parsed.variables)) {
+          if (info.role==='parameter' && parameterSettings[name]) Object.assign(info,parameterSettings[name]);
+          const previous = current.state.variables[name];
+          if (previous && previous.role === info.role) {
+            if (native.result.format !== 'professional') info.alias = previous.alias ?? info.alias;
+            info.description = previous.description ?? info.description;
+          }
+        }
+        const {reverseImport: discarded, adaptation, ...settings} = current;
+        if (current.multiple) source += '\n// Копия рассчитана на один экземпляр. Повторное использование можно включить после проверки генератором.\n';
+        copy = {...settings,source,parsedSource:source,state:parsed, name:current.name + ' (копия)',en:native.result.format==='legacy' && current.en,multiple:false};
+      }
+      fullEditSession = {archive:archive.original,project:original,activeId:activePackageBlock,workspace:current,copy};
+      if (packageProject) leavePackageMode(copy); else showWorkspace(copy);
+      document.querySelector('[data-tab="variables"]').click();
+      const issues = fullEditIssues(copy.source,copy.state);
+      setStatus(issues.length ? 'Копия открыта. До экспорта проверьте метки в INO. ' + issues.join(' ') : 'Копия открыта для полного редактирования. Исходный блок доступен в нативном режиме.');
+    } catch (error) { setStatus(error.message,true); }
+  });
+  element('btnReturnNative').addEventListener('click', () => {
+    if (!isFullEdit() || !fullEditSession) return;
+    fullEditSession.copy = captureWorkspace();
+    if (fullEditSession.project) openPackageFile(fullEditSession.project,fullEditSession.activeId,{saved:true});
+    else showWorkspace(fullEditSession.workspace);
+    document.querySelector('[data-tab="variables"]').click();
+  });
+  element('btnFullFixConfig').addEventListener('click', () => {
+    try {
+      if (!isFullEdit() || activeImport() || parsedSource !== codeInput.value) throw new Error('Сначала разберите код копии.');
+      const source = fullSourceWithFunctionEdits();
+      const parsed = window.parseArduinoCode(source), edits = [];
+      const previous = {...state,variables:{...state.variables}};
+      for (const match of source.matchAll(/^\s*\/\/ INO2UBI_FIXED\s+(.+)$/gm)) {
+        const fixed = JSON.parse(match[1]), info=state.variables[fixed.name];
+        if (info?.role !== 'parameter' || info.type !== fixed.type ||
+            window.ino2ubiProfessional.validateParameterDefault(fixed.name,info) !==
+            window.ino2ubiProfessional.validateParameterDefault(fixed.name,{...info,default:fixed.default}))
+          throw new Error('Параметр «' + fixed.name + '» уже изменён. Адаптируйте его зависимости вручную или восстановите выбранное значение.');
+        const position=parsed.variables[fixed.name]?.position;
+        const start=source.lastIndexOf('\n',position-1)+1;
+        const end=source.indexOf('\n',position);
+        if (end < 0 || Object.keys(window.parseArduinoCode(source.slice(start,end)).variables).length !== 1)
+          throw new Error('Измените объявление «' + fixed.name + '» вручную.');
+        edits.push({start,end,text:'const '+info.type+' '+fixed.name+' = '+fixed.default+'; // Зафиксировано: '+String(info.alias || fixed.name).replace(/[\r\n]+/g,' ')});
+        delete previous.variables[fixed.name];
+      }
+      if (!edits.length) return;
+      let code=source;
+      for (const edit of edits.sort((a,b)=>b.start-a.start)) code=code.slice(0,edit.start)+edit.text+code.slice(edit.end);
+      code=code.replace(/^\s*\/\/ INO2UBI_FIXED\s+.+$/gm,'');
+      const {draft}=reconcileSketch(code,parsedSource,previous);
+      showWorkspace({...captureWorkspace(),source:code,parsedSource:code,state:draft});
+      setStatus('Выбранные статические параметры закреплены константами и исключены из интерфейса нового UBI.');
+    } catch (error) { setStatus(error.message,true); }
+  });
 
   element('btnDownloadUbiSource').addEventListener('click', () => {
     const archive = activeImport();
@@ -2097,7 +2272,11 @@
       });
       const properties = tr.insertCell();
       if (info.role === 'parameter' && (!remoteXYMode || state.remoteXYUser?.variables[name]?.role === 'parameter'))
-        addParameterPropertiesButton(properties, name, () => editDeclaredParameter(name, state.variables[name], false));
+        addParameterPropertiesButton(properties, name, () => {
+          if (!editingPackageScope && packageProject && window.ino2ubiNativePackage.independentInterface(activeImport()) &&
+              !professionalRoleContext(currentPackage())) openEditVariable(name, state.variables[name], tr);
+          else editDeclaredParameter(name, state.variables[name], false);
+        });
       varBody.appendChild(tr);
     });
     const archive = activeImport();
@@ -2350,6 +2529,7 @@
       renderImportInfo();
     } else state = nextState;
     renderVariables();
+    renderFullEditReview();
     showEsp32Diagnostics(checks, code);
     setStatus('');
   }
@@ -2404,6 +2584,8 @@
     btnSuggestParameters.focus();
   });
   codeInput.addEventListener('input', function () {
+    if (state.fullEditConfirmation && codeInput.value!==parsedSource) delete state.fullEditConfirmation;
+    renderFullEditReview();
     resetQuickFix();
     libraryReplacementControls.invalidate();
     diagnosticsEl.querySelectorAll('[data-library-replacements], [data-replacement-report]').forEach(item => item.remove());
@@ -2645,7 +2827,7 @@
         state = draft;
         parsedSource = code;
         warnings = notices;
-        if (leading_comment && !activeImport()) {
+        if (leading_comment && !activeImport() && !isFullEdit(code)) {
           blockDesc.value = leading_comment;
           const extractedName = nameFromDescription(leading_comment);
           if (extractedName && !packageProject) blockName.value = extractedName;
@@ -2653,6 +2835,7 @@
       }
       renderVariables();
       renderFunctions();
+      renderFullEditReview();
       if (packageProject) packageEditor.refresh();
       var v = Object.keys(state.variables).length;
       var f = Object.keys(state.functions).length;
@@ -2767,7 +2950,91 @@
       warnings: [...(generated.warnings || []), 'Создан новый UBI из реконструкции с изменёнными ролями, описанием или настройками; исходный нативный граф не изменён.'] };
   }
 
-  function openEditVariable(name, info, tr) {
+  function fullSourceWithFunctionEdits() {
+    let source = codeInput.value;
+    // Incorporate changes made in the existing function editor before rewriting declarations.
+    const fresh = window.parseArduinoCode(source);
+    const bodies = Object.entries(fresh.functions).filter(([key,fn])=>state.functions[key] && state.functions[key].body !== fn.body)
+      .sort((a,b)=>b[1].bodyOpen-a[1].bodyOpen);
+    for (const [key,fn] of bodies) source = source.slice(0,fn.bodyOpen+1) + state.functions[key].body + source.slice(fn.bodyOpen+1+fn.body.length);
+    return source;
+  }
+
+  function commitFullVariable(name, info, changes, adding = false, deleting = false) {
+    if (parsedSource !== codeInput.value) throw new Error('Сначала разберите изменённый INO.');
+    let source = fullSourceWithFunctionEdits();
+    const parsed = window.parseArduinoCode(source);
+    const proposed = changes.name;
+    if (!deleting && (!/^[A-Za-z_]\w*$/.test(proposed) || (proposed !== name || adding) &&
+        rootNameTaken(source,proposed))) throw new Error('Укажите свободный идентификатор C++.');
+    let start = 0, end = 0;
+    if (adding) {
+      const first = Object.values(parsed.variables).sort((a,b)=>a.position-b.position)[0];
+      const includes = window.cppDirectives(source).filter(directive=>directive.kind==='include');
+      start = first ? source.lastIndexOf('\n',first.position-1)+1 : includes.at(-1)?.end ?? 0;
+      end = start;
+    } else {
+      const declaration = parsed.variables[name];
+      if (!declaration) throw new Error('Объявление переменной отсутствует.');
+      start = source.lastIndexOf('\n',declaration.position-1)+1;
+      end = source.indexOf('\n',declaration.position);
+      if (end < 0) end = source.length;
+      const line = source.slice(start,end);
+      const local = window.parseArduinoCode(line).variables;
+      if (Object.keys(local).length !== 1 || !local[name])
+        throw new Error('Объявление не является отдельной строкой. Измените его непосредственно в INO.');
+    }
+    if (!deleting && changes.role === 'parameter') {
+      if (changes.type === 'String' && !/^"[\s\S]*"$/.test(changes.default || '')) changes.default = JSON.stringify(changes.default || '');
+      window.ino2ubiProfessional.validateParameterDefault(proposed,changes);
+    }
+    const role = {input:'in',output:'out',parameter:'par'}[changes.role];
+    const clean = value => String(value ?? '').replace(/[\r\n]+/g,' ').replace(/\|/g,'/');
+    const line = deleting ? '' : changes.type + ' ' + proposed + (changes.default == null || changes.default === '' ? '' : ' = ' + changes.default) + ';' +
+      (role ? ' // ' + role + ': ' + clean(changes.alias || proposed) + (changes.description ? ' | description: ' + clean(changes.description) : '') : '');
+    source = source.slice(0,start) + (adding ? '\n'+line+'\n' : line) + source.slice(end);
+    if (!adding && !deleting && proposed !== name) {
+      const entries = {}, functions = window.parseFunctions(source,entries);
+      for (const fn of [...Object.values(functions),...Object.values(entries)]) {
+        const bindings = window.cppLocalBindings(fn.body,new Set([name]),new Set(fn.parsed_params.map(param=>param.name)));
+        if (cppTokens(fn.body).some(token=>token.text===name && bindings.binding(name,token.pos)))
+          throw new Error('Имя «' + name + '» перекрыто локальным объявлением в ' + fn.name + '. Переименуйте переменную вручную в INO.');
+      }
+      const tokens = cppTokens(source);
+      for (let index=tokens.length-1;index>=0;index--) {
+        const token=tokens[index];
+        if (token.text===name && !['.','->','::'].includes(tokens[index-1]?.text))
+          source=source.slice(0,token.pos)+proposed+source.slice(token.pos+name.length);
+      }
+    }
+    if (deleting && cppTokens(source).some(token=>token.text===name))
+      source+='\n// INO2UBI_REMOVED '+name+'\n';
+    const previous = {...state,variables:{...state.variables}};
+    if (!adding) delete previous.variables[name];
+    const {draft} = reconcileSketch(source,parsedSource,previous);
+    if (!deleting && !draft.variables[proposed]) throw new Error('Новое объявление не распознано. Измените его в INO.');
+    if (!adding && !deleting && info.role === 'parameter' && changes.role === 'parameter' && info.type === changes.type) {
+      for (const field of ['species','minimumValue','maximumValue','choices','checkboxText','unit','scope','folder'])
+        if (info[field] !== undefined) draft.variables[proposed][field]=info[field];
+    }
+    const workspace = {...captureWorkspace(),source,parsedSource:source,state:draft};
+    showWorkspace(workspace);
+    const issues = fullEditIssues(source,draft);
+    setStatus(issues.length ? 'Изменение сохранено. Перед экспортом: ' + issues.join(' ') : 'Изменение сохранено.');
+  }
+
+  function rootNameTaken(source, name) {
+    return cppTokens(source).some(token=>token.text===name);
+  }
+
+  element('btnFullAddVariable').addEventListener('click', () => {
+    if (!isFullEdit() || activeImport()) return;
+    let name = 'newContact';
+    while (rootNameTaken(codeInput.value,name)) name += '_';
+    openEditVariable(name,{role:'input',type:'bool',alias:name,default:null,description:''},null,true);
+  });
+
+  function openEditVariable(name, info, tr, adding = false) {
     modalEditTitle.textContent = 'Переменная: ' + variableDisplayName(name, info);
     if (remoteXYMode) {
       // Direction/type/initial value are dictated by the packed RemoteXY GUI.
@@ -2802,14 +3069,54 @@
     const ordinary = !activeImport() && !packageProject && !remoteXYMode;
     const nativeRoleEdit = !editingPackageScope && !remoteXYMode && packageProject &&
       window.ino2ubiNativePackage.inspect(activeImport())?.mode === 'professional';
-    const roleTransition = role => (ordinary || nativeRoleEdit) && ((info.role === 'input' && role === 'parameter') ||
+    const writer = window.ino2ubiNativePackage;
+    const nativeIndependent = !editingPackageScope && packageProject && writer.independentInterface(activeImport()) &&
+      !professionalRoleContext(currentPackage());
+    const fullEdit = ordinary && isFullEdit();
+    let typeField, descriptionField, nativeNameField;
+    let originalNativeName;
+    if (nativeIndependent || fullEdit) {
+      const field = (label, input) => {
+        const row = document.createElement('div'); row.className = 'form-row';
+        const caption = document.createElement('label'); caption.textContent = label;
+        row.append(caption, input); modalEditBody.appendChild(row);
+        return input;
+      };
+      typeField = field('Тип', document.createElement('select'));
+      typeField.id = 'editNativeType';
+      setParameterOptions(typeField, [...new Set([info.type, ...reverseProject.nativeTypes().values()])].map(type => [type, type]), info.type);
+      if (fullEdit) {
+        nativeNameField = field('Имя C++',document.createElement('input'));
+        nativeNameField.id = 'editNativeName'; nativeNameField.value = name;
+      } else if (writer.inspect(activeImport()).mode === 'professional' && ['input', 'output'].includes(info.role)) {
+        const archive = activeImport(), native = writer.inspect(archive);
+        originalNativeName = reverseProject.originalNames(native.result, activePackageBlock, false, archive.physicalPinProjection === true).get(name);
+        nativeNameField = field('Имя в FLProg', document.createElement('input'));
+        nativeNameField.id = 'editNativeName';
+        nativeNameField.value = originalNativeName ?? name;
+      }
+      if (fullEdit || info.role === 'parameter' || writer.inspect(activeImport()).mode === 'legacy') {
+        descriptionField = field('Описание', document.createElement('textarea'));
+        descriptionField.id = 'editNativeDescription';
+        descriptionField.value = info.description ?? '';
+      }
+      if (fullEdit && !adding) {
+        const remove = document.createElement('button'); remove.type='button'; remove.id='editFullDelete';
+        remove.className='btn btn-secondary'; remove.textContent='Удалить объявление'; modalEditBody.appendChild(remove);
+        remove.onclick = () => {
+          try { commitFullVariable(name,info,{name},false,true); }
+          catch (error) { setStatus(error.message,true); }
+        };
+      }
+    }
+    const roleTransition = role => (ordinary || nativeRoleEdit || nativeIndependent) && ((info.role === 'input' && role === 'parameter') ||
       (info.role === 'parameter' && role === 'input' && !info.candidateSourceType));
     const nativeParameterEdit = role => nativeRoleEdit && packageProject.roleReconstruction === true &&
       info.role === 'parameter' && role === 'parameter' && !info.candidateSourceType;
     // Native contacts can have an empty label and no stored initializer. Display
     // useful suggestions without changing the imported workspace or SIXX graph.
-    const nativeInputPreview = info.role === 'input' && nativeRoleEdit &&
-      Boolean(professionalRoleContext(currentPackage()));
+    const nativeInputPreview = info.role === 'input' && (nativeIndependent || nativeRoleEdit &&
+      Boolean(professionalRoleContext(currentPackage())));
     if (nativeInputPreview) {
       if (!aliasField.value.trim()) aliasField.value = name;
       if (info.default == null && info.type !== 'String')
@@ -2823,7 +3130,7 @@
         if (!aliasField.value.trim()) aliasField.value = name;
         if (!defaultField.value.trim() && info.type !== 'String')
           defaultField.value = info.type === 'bool' || info.type === 'boolean' ? 'false' : '0';
-      } else if (aliasField.value && !/^[A-Za-z_]\w*$/.test(aliasField.value)) {
+      } else if (!nativeIndependent && !fullEdit && aliasField.value && !/^[A-Za-z_]\w*$/.test(aliasField.value)) {
         // Ordinary INO contacts retain the existing ASCII alias restriction.
         aliasField.value = name;
       }
@@ -2832,11 +3139,50 @@
       var role = roleField.value;
       var alias = aliasField.value;
       var def = defaultField.value.trim();
+      if (fullEdit) {
+        try {
+          commitFullVariable(name,info,{name:nativeNameField.value.trim(),role,alias,default:def,type:typeField.value,
+            description:descriptionField.value},adding);
+        } catch (error) {
+          let status = modalEditBody.querySelector('.status');
+          if (!status) { status=document.createElement('p'); status.className='status'; modalEditBody.appendChild(status); }
+          setStatus(error.message,true,status);
+        }
+        return;
+      }
       // Confirming an unchanged input must not materialize display suggestions
       // as native edits. Defaults become real values only on parameter conversion.
-      if (nativeInputPreview && role === info.role && alias === initialAlias &&
+      if (!nativeIndependent && nativeInputPreview && role === info.role && alias === initialAlias &&
           defaultField.value === initialDefault && state === originalState) {
         modalEdit.hidden = true;
+        return;
+      }
+      if (nativeIndependent) {
+        try {
+          const archive = activeImport(), native = writer.inspect(archive);
+          const blockKey = activePackageBlock ?? native.result.blocks[0].key;
+          const names = reverseProject.originalNames(native.result, blockKey, false, archive.physicalPinProjection === true, true);
+          const itemKey = names.get(name);
+          const changes = { role };
+          if (alias !== initialAlias) changes.alias = alias;
+          if (nativeNameField && nativeNameField.value !== originalNativeName) changes.name = nativeNameField.value;
+          if (typeField.value !== info.type) changes.type = typeField.value;
+          if (descriptionField && descriptionField.value !== (info.description ?? '')) changes.description = descriptionField.value;
+          if (role === 'parameter' && (role !== info.role || def !== String(info.default ?? ''))) {
+            if (info.type === 'String') changes.defaultValue = def.startsWith('"') ? JSON.parse(def) : def;
+            else if (def !== '') changes.defaultValue = def;
+          }
+          const edited = writer.editInterface(currentPackage(), blockKey, itemKey, changes);
+          modalEdit.hidden = true;
+          openPackageFile(edited, edited.blocks[0].id, {saved:true});
+          if (ubiSelection?.currentOriginal === archive.original) ubiSelection.currentOriginal = edited.reverseImport.original;
+          document.querySelector('[data-tab="variables"]').click();
+          setStatus('Свойства переменной сохранены.');
+        } catch (error) {
+          let status = modalEditBody.querySelector('.status');
+          if (!status) { status = document.createElement('p'); status.className = 'status'; modalEditBody.appendChild(status); }
+          setStatus(error.message, true, status);
+        }
         return;
       }
       const transition = roleTransition(role);
@@ -3091,7 +3437,9 @@
       retained.push('nativeMainFragments');
       draft.leading_comment = leading_comment;
     }
-    if (previous.nativeOutputBindings) retained.push('nativeOutputBindings');
+    if (previous.nativeOutputBindings && !isFullEdit(code)) retained.push('nativeOutputBindings');
+    if (isFullEdit(code) && previous.fullEditConfirmation && previous.fullEditConfirmation===fullEditReviewSignature(code,draft))
+      draft.fullEditConfirmation=previous.fullEditConfirmation;
     for (const field of retained)
       draft[field] = previous[field];
 
@@ -3130,6 +3478,7 @@
         buildProfessional(parsedSource, draft);
       }
       state = draft;
+      renderFullEditReview();
       return true;
     } catch (error) {
       let message = modalEditBody.querySelector('.status');
@@ -3280,6 +3629,10 @@
   }
 
   function buildPackage(project, { exporting = false, removedSharedNames, reviewImport = false, selectedId } = {}) {
+    if (exporting) for (const {node} of tree.entries(project.blocks)) if (node.workspace) {
+      const issues = fullEditIssues(node.workspace.source,node.workspace.state);
+      if (issues.length) throw new Error(issues.join('\n'));
+    }
     const nativePackage = window.ino2ubiNativePackage;
     const native = nativePackage.inspect(project.reverseImport);
     if (project.roleReconstruction !== undefined && project.roleReconstruction !== true)
@@ -3446,6 +3799,8 @@
     else {
       const code = codeInput.value;
       if (!code.trim()) throw new Error('Вставьте код Arduino.');
+      const review = fullEditIssues(code,state);
+      if (review.length) throw new Error(review.join('\n') + '\nДопустимые предупреждения подтверждаются в интерфейсе. Неразрешённые участки требуют исправления INO.');
       assertCppSyntax(code);
       if (parsedSource !== code) {
         if (!activeImport() && hasRemoteXY(code)) {

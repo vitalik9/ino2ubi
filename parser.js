@@ -1067,6 +1067,7 @@ function cppStringPointerArray(declaration) {
 }
 
 function parseGlobalSection(section) {
+  const fullCopy = /^\s*\/\/ INO2UBI_FULL_COPY\s*$/m.test(section);
   const directives=cppDirectives(section);
   const globalIncludes=directives.filter(d=>d.depth===0 && d.kind==='include')
     .map(d=>d.raw.replace(/^#[ \t]*include\b/,'#include'));
@@ -1122,8 +1123,8 @@ function parseGlobalSection(section) {
     // A bare role marker uses the C++ name. An explicit empty label is
     // meaningful for Professional contacts. Keep the legacy nonempty alias rules.
     if (!match) return undefined;
-    const candidate = match[1].trim();
-    return candidate === '' || /^[A-Za-z_][A-Za-z_0-9]*$/.test(candidate) ? candidate : undefined;
+    const candidate = (fullCopy ? match[1].split(/\s*\|\s*description\s*:/i)[0] : match[1]).trim();
+    return fullCopy || candidate === '' || /^[A-Za-z_][A-Za-z_0-9]*$/.test(candidate) ? candidate : undefined;
   }
 
   const defines = [];
@@ -1235,7 +1236,8 @@ function parseGlobalSection(section) {
           qualifiers: qualifierText.trim(),
           alias: role === 'parameter' ? (roleLabel(lineText, role) || varName) : (roleLabel(lineText, role) ?? varName),
           choices: role === 'parameter' ? parameterChoices(lineText) : null,
-          description: role === 'parameter' ? parameterDescription(lineText) : '',
+          description: role === 'parameter' ? parameterDescription(lineText) : fullCopy ?
+            (lineText.match(/\|\s*description\s*:\s*(.*)$/i)?.[1] || '') : '',
           position: anchorIdx
         };
       });
@@ -1279,7 +1281,7 @@ function parseArduinoCode(code) {
     static_declarations: staticDeclarations,
     declaration_order: declarationOrder
   };
-  if (typeof window !== 'undefined' && code.includes('INO2UBI_NATIVE_OUTPUTS_V1'))
+  if (typeof window !== 'undefined' && (code.includes('INO2UBI_NATIVE_OUTPUTS_V1') || code.includes('INO2UBI_FULL_OUTPUT')))
     window.ino2ubiReverseProject?.restorePortableOutputs(parsed, code);
   return parsed;
 }

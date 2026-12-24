@@ -1,0 +1,235 @@
+{
+  "format": "ino2ubi-project-v1",
+  "version": 1,
+  "code": "/*\nНазвание блока: PackageReader\nПоказывает значение общего счётчика и достижение общего предела.\n*/\n#include <Arduino.h>\nint countOut = 0; // out\nbool atLimit = false; // out\nvoid setup() {}\nvoid loop() {\n  countOut = packageCounter;\n  atLimit = countOut >= getPackageLimit();\n}\n",
+  "parsed": {
+    "variables": {
+      "countOut": {
+        "type": "int",
+        "default": "0",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "countOut",
+        "choices": null,
+        "description": "",
+        "position": 122
+      },
+      "atLimit": {
+        "type": "bool",
+        "default": "false",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "atLimit",
+        "choices": null,
+        "description": "",
+        "position": 147
+      }
+    },
+    "functions": {},
+    "entry_points": [
+      "setup",
+      "loop"
+    ],
+    "global_section_raw": "/*\nНазвание блока: PackageReader\nПоказывает значение общего счётчика и достижение общего предела.\n*/\n#include <Arduino.h>\nint countOut = 0; // out\nbool atLimit = false; // out",
+    "global_declarations_raw": "/*\nНазвание блока: PackageReader\nПоказывает значение общего счётчика и достижение общего предела.\n*/\n#include <Arduino.h>\nint countOut = 0; // out\nbool atLimit = false; // out\n               \n             \n                            \n                                          \n \n",
+    "global_includes": [
+      "#include <Arduino.h>"
+    ],
+    "defines": [],
+    "extra_declarations": [],
+    "static_declarations": [],
+    "declaration_order": [
+      {
+        "kind": "variable",
+        "name": "countOut",
+        "position": 122
+      },
+      {
+        "kind": "variable",
+        "name": "atLimit",
+        "position": 147
+      }
+    ]
+  },
+  "settings": {
+    "blockName": "PackageReader",
+    "blockDescription": "Название блока: PackageReader\nПоказывает значение общего счётчика и достижение общего предела.",
+    "enableInput": false,
+    "allowMultipleInstances": false,
+    "remoteXYEepromOffset": "0",
+    "remoteXYBidirectional": true,
+    "activeBlockId": 2,
+    "exportMode": "professional",
+    "professionalHeader": "",
+    "professionalHeaderFilename": "",
+    "targetProfile": "esp32-arduino-2.0.17"
+  },
+  "package": {
+    "name": "stage14_final_package",
+    "layout": "flat",
+    "blocks": [
+      {
+        "id": 1,
+        "name": "PackageWriter",
+        "workspace": {
+          "source": "/*\nНазвание блока: PackageWriter\nКаждый фронт tick увеличивает общий счётчик до общего предела.\n*/\n#include <Arduino.h>\nbool tick = false; // in\nbool previous = false; // variable\nvoid setup() { previous = false; }\nvoid loop() {\n  if (tick && !previous && packageCounter < getPackageLimit()) {\n    ++packageCounter;\n  }\n  previous = tick;\n}\n",
+          "parsedSource": "/*\nНазвание блока: PackageWriter\nКаждый фронт tick увеличивает общий счётчик до общего предела.\n*/\n#include <Arduino.h>\nbool tick = false; // in\nbool previous = false; // variable\nvoid setup() { previous = false; }\nvoid loop() {\n  if (tick && !previous && packageCounter < getPackageLimit()) {\n    ++packageCounter;\n  }\n  previous = tick;\n}\n",
+          "state": {
+            "variables": {
+              "tick": {
+                "type": "bool",
+                "default": "false",
+                "role": "input",
+                "qualifiers": "",
+                "alias": "tick",
+                "choices": null,
+                "description": "",
+                "position": 120
+              },
+              "previous": {
+                "type": "bool",
+                "default": "false",
+                "role": "variable",
+                "qualifiers": "",
+                "alias": "previous",
+                "choices": null,
+                "description": "",
+                "position": 145
+              }
+            },
+            "functions": {},
+            "entry_points": [
+              "setup",
+              "loop"
+            ],
+            "global_section_raw": "/*\nНазвание блока: PackageWriter\nКаждый фронт tick увеличивает общий счётчик до общего предела.\n*/\n#include <Arduino.h>\nbool tick = false; // in\nbool previous = false; // variable",
+            "global_declarations_raw": "/*\nНазвание блока: PackageWriter\nКаждый фронт tick увеличивает общий счётчик до общего предела.\n*/\n#include <Arduino.h>\nbool tick = false; // in\nbool previous = false; // variable\n                                  \n             \n                                                                \n                     \n   \n                  \n \n",
+            "global_includes": [
+              "#include <Arduino.h>"
+            ],
+            "defines": [],
+            "extra_declarations": [],
+            "static_declarations": [],
+            "declaration_order": [
+              {
+                "kind": "variable",
+                "name": "tick",
+                "position": 120
+              },
+              {
+                "kind": "variable",
+                "name": "previous",
+                "position": 145
+              }
+            ]
+          },
+          "name": "PackageWriter",
+          "description": "Название блока: PackageWriter\nКаждый фронт tick увеличивает общий счётчик до общего предела.",
+          "en": false,
+          "multiple": false,
+          "core": "2.0.17",
+          "remote": false,
+          "remotePreview": null,
+          "remoteData": null,
+          "eeprom": "0",
+          "bidirectional": true
+        }
+      },
+      {
+        "id": 2,
+        "name": "PackageReader",
+        "workspace": {
+          "source": "/*\nНазвание блока: PackageReader\nПоказывает значение общего счётчика и достижение общего предела.\n*/\n#include <Arduino.h>\nint countOut = 0; // out\nbool atLimit = false; // out\nvoid setup() {}\nvoid loop() {\n  countOut = packageCounter;\n  atLimit = countOut >= getPackageLimit();\n}\n",
+          "parsedSource": "/*\nНазвание блока: PackageReader\nПоказывает значение общего счётчика и достижение общего предела.\n*/\n#include <Arduino.h>\nint countOut = 0; // out\nbool atLimit = false; // out\nvoid setup() {}\nvoid loop() {\n  countOut = packageCounter;\n  atLimit = countOut >= getPackageLimit();\n}\n",
+          "state": {
+            "variables": {
+              "countOut": {
+                "type": "int",
+                "default": "0",
+                "role": "output",
+                "qualifiers": "",
+                "alias": "countOut",
+                "choices": null,
+                "description": "",
+                "position": 122
+              },
+              "atLimit": {
+                "type": "bool",
+                "default": "false",
+                "role": "output",
+                "qualifiers": "",
+                "alias": "atLimit",
+                "choices": null,
+                "description": "",
+                "position": 147
+              }
+            },
+            "functions": {},
+            "entry_points": [
+              "setup",
+              "loop"
+            ],
+            "global_section_raw": "/*\nНазвание блока: PackageReader\nПоказывает значение общего счётчика и достижение общего предела.\n*/\n#include <Arduino.h>\nint countOut = 0; // out\nbool atLimit = false; // out",
+            "global_declarations_raw": "/*\nНазвание блока: PackageReader\nПоказывает значение общего счётчика и достижение общего предела.\n*/\n#include <Arduino.h>\nint countOut = 0; // out\nbool atLimit = false; // out\n               \n             \n                            \n                                          \n \n",
+            "global_includes": [
+              "#include <Arduino.h>"
+            ],
+            "defines": [],
+            "extra_declarations": [],
+            "static_declarations": [],
+            "declaration_order": [
+              {
+                "kind": "variable",
+                "name": "countOut",
+                "position": 122
+              },
+              {
+                "kind": "variable",
+                "name": "atLimit",
+                "position": 147
+              }
+            ]
+          },
+          "name": "PackageReader",
+          "description": "Название блока: PackageReader\nПоказывает значение общего счётчика и достижение общего предела.",
+          "en": false,
+          "multiple": false,
+          "core": "2.0.17",
+          "remote": false,
+          "remotePreview": null,
+          "remoteData": null,
+          "eeprom": "0",
+          "bidirectional": true
+        }
+      }
+    ],
+    "shared": {
+      "variables": {
+        "packageLimit": {
+          "type": "int",
+          "default": "7",
+          "scope": "common",
+          "species": "input",
+          "description": "",
+          "minimumValue": "0",
+          "maximumValue": "1000",
+          "alias": "packageLimit",
+          "role": "parameter"
+        }
+      },
+      "functions": {},
+      "global_includes": [],
+      "defines": [],
+      "extra_declarations": [],
+      "static_declarations": [],
+      "commonCode": {
+        "declare": "int packageCounter = 0;",
+        "function": "int getPackageLimit() { return packageLimit; }",
+        "symbols": [
+          "packageCounter",
+          "getPackageLimit"
+        ]
+      }
+    }
+  }
+}

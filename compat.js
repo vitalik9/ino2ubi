@@ -303,7 +303,7 @@
     // Always check the source rather than trusting saved .i2u.json metadata.
     const fresh = typeof parseArduinoCode === 'function' ? parseArduinoCode(code) : parsed;
     if (!nativeOutputArchive && root.ino2ubiReverseProject && (parsed.nativeOutputBindings?.length ||
-        code.includes('INO2UBI_NATIVE_OUTPUTS_V1') || code.includes('FLProg: выражение при чтении') || code.includes('// FLProg: выход ')))
+        code.includes('INO2UBI_NATIVE_OUTPUTS_V1') || code.includes('INO2UBI_FULL_OUTPUT') || code.includes('FLProg: выражение при чтении') || code.includes('// FLProg: выход ')))
       errors.push(...root.ino2ubiReverseProject.portableOutputErrors(parsed,fresh,code));
     const globals = String(fresh.global_declarations_raw || '');
     const cleanGlobals = typeof maskNonCode === 'function' ? maskNonCode(globals) : globals;
@@ -480,7 +480,8 @@
       const original = nativeContacts && Object.hasOwn(nativeContacts, name) ? nativeContacts[name] :
         fresh.nativeOutputContactNames?.includes(name) && !fresh.nativeOutputBindingErrors?.length ? fresh.variables[name] : undefined;
       const retainedNativeLabel = original?.role === val.role && original.alias === val.alias;
-      if (val.role !== 'parameter' && val.alias !== name && val.alias !== '' && !retainedNativeLabel &&
+      const fullCopyLabel = /^\s*\/\/ INO2UBI_FULL_COPY\s*$/m.test(code) && fresh.variables[name]?.alias === val.alias;
+      if (val.role !== 'parameter' && val.alias !== name && val.alias !== '' && !retainedNativeLabel && !fullCopyLabel &&
           !/^[A-Za-z_][A-Za-z_0-9]*$/.test(val.alias || ''))
         errors.push('Псевдоним для ' + name + ' должен быть допустимым C++ идентификатором.');
     }

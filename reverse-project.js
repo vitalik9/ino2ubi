@@ -152,8 +152,12 @@
         importDetails: errors.map(issue => issue.message + (issue.path ? ' ' + issue.path : ''))
       });
     const active = option.keys.indexOf(option.activeId);
+    const { edges } = root.ino2ubiNativePackage.catalogueScopes(result);
+    const linkedScope = option.scopeKeys.some(key => edges.get(key).size ||
+      [...edges.values()].some(targets => targets.has(key)));
     return { result: scoped, option: { tree: scoped.tree, shared: scoped.tree.shared, package: true,
       activeId: scoped.blocks[active]?.key, keys: scoped.blocks.map(block => block.key),
+      linkedScope,
       scopedBasic: scoped.format === 'legacy', scopedProfessional: scoped.format === 'professional' } };
   }
 
@@ -178,6 +182,7 @@
         !strings(archive.notices) || !strings(archive.blockers) || !strings(archive.headers) ||
         (archive.scopedBasic !== undefined && typeof archive.scopedBasic !== 'boolean') ||
         (archive.scopedProfessional !== undefined && typeof archive.scopedProfessional !== 'boolean') ||
+        (archive.linkedScope !== undefined && typeof archive.linkedScope !== 'boolean') ||
         (archive.physicalPinProjection !== undefined && typeof archive.physicalPinProjection !== 'boolean') ||
         (archive.specialArrayProjection !== undefined && typeof archive.specialArrayProjection !== 'boolean') ||
         (archive.physicalPinEdits !== undefined && (!Array.isArray(archive.physicalPinEdits) ||
@@ -1017,6 +1022,38 @@
   }
 
   const outputMetadataPrefix = '// INO2UBI_NATIVE_OUTPUTS_V1 ';
+  const fullOutputPrefix = '// INO2UBI_FULL_OUTPUT ';
+
+  // Editable copies retain read expressions as ordinary expression macros.
+  // Rebuild the binding from the current INO so changing a referenced input
+  // into a parameter does not invalidate unrelated native metadata.
+  function restoreFullOutputs(parsed, source, tokens) {
+    const descriptors = tokens.filter(token=>token.kind==='line' && token.text.startsWith(fullOutputPrefix));
+    if (!descriptors.length) return;
+    try {
+      if (!/^\s*\/\/ INO2UBI_FULL_COPY\s*$/m.test(source) || source.includes(outputMetadataPrefix))
+        throw new Error('Неоднозначный режим нативных выходов.');
+      const names = new Set(), accessors = new Set(), bindings = [], variables = {};
+      const lines = source.split('\n');
+      for (const descriptor of descriptors) {
+        const {name,accessor,type,alias} = JSON.parse(descriptor.text.slice(fullOutputPrefix.length));
+        if (!identifier(name) || !identifier(accessor) || !accessor.startsWith('ubi_read_') || names.has(name) || accessors.has(accessor) ||
+            ![...types.values()].includes(type) || typeof alias !== 'string' || Object.hasOwn(parsed.variables,name))
+          throw new Error('Неоднозначное описание выхода '+name+'.');
+        const begin = '#define '+accessor+'() (';
+        const end = ') // out: '+textLine(alias)+' | FLProg: выражение при чтении';
+        const matching = lines.filter(line=>line.startsWith(begin) && line.endsWith(end));
+        if (matching.length !== 1) throw new Error('Не найдено выражение выхода '+name+'.');
+        const line = matching[0], expression = line.slice(begin.length,-end.length);
+        if (!readExpression(Array.from(root.cppLexemes(expression)))) throw new Error('Некорректное выражение выхода '+name+'.');
+        names.add(name); accessors.add(accessor);
+        bindings.push({name,accessor,expression,nativeExpression:expression,status:'active',conditionType:'none',line});
+        variables[name] = {role:'output',type,alias,conditionType:'none',default:null,qualifiers:'',position:source.indexOf(line)};
+      }
+      restoreOutputBindingState(parsed,source,bindings,variables);
+      parsed.nativeOutputContactNames = [...names];
+    } catch (error) { parsed.nativeOutputBindingErrors = [error.message]; }
+  }
 
   function arrayPlanChecksum(plan) {
     const text=JSON.stringify(plan);
@@ -1062,6 +1099,10 @@
 
   function restorePortableOutputs(parsed, source) {
     const tokens = Array.from(root.cppLexemes(source));
+    if (tokens.some(token=>token.kind==='line' && token.text.startsWith(fullOutputPrefix))) {
+      restoreFullOutputs(parsed,source,tokens);
+      return;
+    }
     const lines = tokens.filter(token=>token.kind==='line' && token.text.startsWith(outputMetadataPrefix));
     const errors = [];
     if (!lines.length) return;
@@ -1158,7 +1199,7 @@
   }
 
   function maskPortableOutputMacros(source, parsed) {
-    if (!parsed.nativeOutputBindings?.length || !source.includes(outputMetadataPrefix)) return source;
+    if (!parsed.nativeOutputBindings?.length || !source.includes(outputMetadataPrefix) && !source.includes(fullOutputPrefix)) return source;
     const fresh = root.parseArduinoCode(source);
     if (portableOutputErrors(parsed,fresh,source).length) return source;
     const lines = new Set(fresh.nativeOutputBindings.filter(binding=>binding.status==='active').map(binding=>binding.line));
@@ -1313,13 +1354,14 @@
   }
 
   // Read-only INO projection retains the original SIXX graph as the export authority.
-  function completeGenerationProjection(result, block, parent, symbols, inherited, parameters, referenced, decision, visibility, physicalPinProjection, nativeOutputProjection, nativeStringProjection, nativeOutputRoundtrip) {
+  function completeGenerationProjection(result, block, parent, symbols, inherited, parameters, referenced, decision, visibility, physicalPinProjection, nativeOutputProjection, nativeStringProjection, nativeOutputRoundtrip, fullEdit = false) {
     const contexts = [...new Set([parent, block].filter(Boolean))];
     const diagnostics = [], references = [], active = [], inactive = [], unresolved = [];
     const parameterInfos = new Map([...(inherited.vars || []),...symbols.vars].map(([,entry])=>[entry.item.key,entry.info]));
     const uuidProjection = nativeUuidResolver(result,parent,block,physicalPinProjection,nativeStringProjection);
     const {layouts} = uuidProjection;
     const ignore = () => {};
+    const review = [], confirmations = [], alternatives = [], frozen = new Map(), stringMarkers = new Map();
     function parameterLiteral(key) {
       const info = parameterInfos.get(key), parameter = parameters.get(key);
       if (!parameter || !info) return undefined;
@@ -1350,13 +1392,24 @@
         const string = tag.kind === 'parameter' && uuidProjection.stringParameters?.get(tag.target.key);
         if (string) {
           const replacement = nativeStringLiteral(uuidProjection, fragment, index, string.item, parameters.get(tag.target.key)?.value);
-          if (replacement !== undefined) { entry.identifier = name; return source + replacement; }
+          if (replacement !== undefined) {
+            entry.identifier = name;
+            if (fullEdit) {
+              if (!stringMarkers.has(fragment.key)) stringMarkers.set(fragment.key, new Map());
+              stringMarkers.get(fragment.key).set(marker, name); return source + marker;
+            }
+            return source + replacement;
+          }
         }
         if (lexeme.kind === 'literal' && lexeme.text === '"' + marker + '"' && tag.kind === 'parameter') {
           const parameter = parameters.get(tag.target.key);
           if (parameter?.type !== 'StringDataType' || typeof parameter.value !== 'string')
             return unavailable('нет подтверждённого значения строкового параметра');
           entry.identifier = name;
+          if (fullEdit) {
+            if (!stringMarkers.has(fragment.key)) stringMarkers.set(fragment.key, new Map());
+            stringMarkers.get(fragment.key).set(marker, name); return source + marker;
+          }
           return source + literal(parameter.value,'String').slice(1,-1);
         }
         if (lexeme.kind || lexeme.text !== marker) return unavailable('тег не образует самостоятельный идентификатор C++');
@@ -1378,9 +1431,86 @@
     const possible = new Set(symbols.names.values());
     const inactiveDeclarations = new Map();
     const seen = new Set();
-    for (const context of contexts) {
+    const restored = contexts.map(context => {
       const currentSymbols = context === block ? symbols : inherited;
       const {parts} = restoreFragments(context,currentSymbols,ignore,resolve);
+      if (fullEdit) for (const part of parts) for (const [marker, name] of stringMarkers.get(part.fragment.key) || []) {
+        part.source = part.source.replace(new RegExp('\\bF\\s*\\(\\s*(?:"'+marker+'"|'+marker+')\\s*\\)', 'g'), name + '.c_str()')
+          .replaceAll('"'+marker+'"', name + '.c_str()');
+        if (part.source.includes(marker)) part.complete = false;
+      }
+      return {context,currentSymbols,parts};
+    });
+    const conditionByKey = new Map(contexts.flatMap(context => context.conditions || []).map(condition=>[condition.key,condition]));
+    function dependencies(parts) {
+      return parts.flatMap(part=>part.parts ? dependencies(part.parts) : part.operand?.kind === 'parameter' ? [part.operand.target?.key] : []);
+    }
+    function conditionExpression(parts, specialize = false) {
+      parts = parts.filter(part=>part.kind !== 'link' || part.operator !== undefined);
+      const connectors = new Set(parts.filter((_, index)=>index % 2).map(part=>part.operator));
+      if (!parts.length || parts.length % 2 === 0 || connectors.size > 1 || [...connectors].some(op=>!['and','or'].includes(op))) return undefined;
+      const terms = [];
+      for (const part of parts.filter((_, index)=>!(index % 2))) {
+        let term;
+        if (part.kind === 'group') term = conditionExpression(part.parts || [],specialize);
+        else if (part.kind === 'comparison' && part.operand?.kind === 'parameter' && part.tagIsAvalible !== false &&
+            ['==','!=','<','<=','>','>='].includes(part.comparison)) {
+          const key = part.operand.target?.key, parameter = parameters.get(key), info = parameterInfos.get(key);
+          const valueType = part.valueType?.type?.replace(/ class$/,'');
+          const integral = ['IntegerDataType','ByteDataType','LongDataType','UnsignedLongDataType'];
+          if (!parameter || !info || (valueType !== parameter.type && !(integral.includes(valueType) && integral.includes(parameter.type)))) return undefined;
+          if (specialize && frozen.has(key)) {
+            const value = evaluateGeneration([part], key=>parameters.get(key));
+            if (value === undefined) return undefined;
+            terms.push(value); continue;
+          }
+          const value = parameter && generationScalar(part.value, parameter.type);
+          const rhs = value === undefined ? undefined : parameter.type === 'CharDataType' ? characterLiteral(value) : literal(value, info.type);
+          if (rhs !== undefined) term = parameter.symbol + ' ' + part.comparison + ' ' + rhs;
+        }
+        if (term === undefined) return undefined;
+        terms.push(typeof term === 'boolean' ? (part.isNot ? !term : term) : (part.isNot ? '!' : '') + '(' + term + ')');
+      }
+      const or = connectors.has('or');
+      if (terms.includes(or)) return or;
+      const dynamic = terms.filter(term=>typeof term !== 'boolean');
+      return dynamic.length ? dynamic.join(or ? ' || ' : ' && ') : !or;
+    }
+    const balanced = source => {
+      const stack = [], closing = {')':'(',']':'[','}':'{'};
+      for (const token of root.cppTokens(source)) {
+        if (['(','[','{'].includes(token.text)) stack.push(token.text);
+        else if (Object.hasOwn(closing, token.text) && stack.pop() !== closing[token.text]) return false;
+      }
+      return !stack.length;
+    };
+    function runtimeEligible(part) {
+      if (!part.complete || part.fragment.scope !== 'instance' || !['setup','loop'].includes(part.fragment.hostSection) ||
+          root.cppDirectives(part.source).length || !balanced(part.source) ||
+          !conditionExpression(conditionByKey.get(part.fragment.condition?.key)?.parts || [])) return false;
+      let declarations;
+      try { declarations = globalDeclarationNames(part.source); }
+      catch (_) { return false; }
+      if (declarations.size && restored.some(({parts})=>parts.some(other=>other!==part &&
+          other.fragment.hostSection===part.fragment.hostSection && root.cppTokens(other.source).some(token=>declarations.has(token.text))))) return false;
+      return true;
+    }
+    if (fullEdit) {
+      for (const {parts} of restored) for (const part of parts) {
+        if ((part.fragment.conditionType ?? 'none') === 'none' || runtimeEligible(part)) continue;
+        for (const key of dependencies(conditionByKey.get(part.fragment.condition?.key)?.parts || [])) {
+          const parameter = parameters.get(key);
+          if (parameter) frozen.set(key, parameter);
+        }
+      }
+    }
+    function runtimeGuard(item) {
+      if (!fullEdit || item.conditionIsAvalible === false || !['true','false'].includes(item.conditionType)) return undefined;
+      const parts = conditionByKey.get(item.condition?.key)?.parts || [];
+      const expression = conditionExpression(parts,true);
+      return typeof expression === 'string' && (item.conditionType === 'false' ? '!(' + expression + ')' : expression);
+    }
+    for (const {currentSymbols,parts} of restored) {
       for (const part of parts.filter(part=>part.complete && ['declare','function'].includes(part.fragment.hostSection))) {
         const fragment=part.fragment;
         const inactiveDeclaration=decision(fragment)===false;
@@ -1400,9 +1530,14 @@
           const fragment = part.fragment;
           if (seen.has(fragment.key)) continue;
           seen.add(fragment.key);
-          const value = decision(fragment);
+          const guard = fullEdit && runtimeEligible(part) && runtimeGuard(fragment);
+          const value = guard ? true : decision(fragment);
           const conditional = (fragment.conditionType ?? 'none') !== 'none';
-          if (value === false) { if (conditional) inactive.push(fragment.key); continue; }
+          if (value === false) {
+            if (conditional) inactive.push(fragment.key);
+            if (fullEdit) alternatives.push({fragment,source:part.source});
+            continue;
+          }
           const reason = !graphSafe ? 'граф SIXX содержит ошибки' : value === undefined ? 'условие не определено' :
             !part.complete ? 'не все нативные ссылки разрешены' :
             fragment.additionalPlacements?.length || fragment.isNotViewInclude || fragment.section !== section ||
@@ -1415,10 +1550,11 @@
           if (reason) {
             unresolved.push(fragment.key);
             diagnostics.push((fragment.codeName || 'Фрагмент') + ' · ' + reason + ' · SIXX ' + (fragment.sixxId ?? fragment.key));
+            if (fullEdit) alternatives.push({fragment,source:part.source});
             continue;
           }
           if (conditional) active.push(fragment.key);
-          sections[section].push(part);
+          sections[section].push(guard ? {...part, source:'if (' + guard + ') {\n' + part.source + '\n}'} : part);
         }
       }
     }
@@ -1430,13 +1566,47 @@
     sections.declare = orderedParts(sections.declare);
 
     const arrayPlan = nativeOutputRoundtrip && nativeArrayPlan(result,block,parent,symbols,inherited,parameters,uuidProjection,parameterLiteral);
-    const declarations = [];
+    if (fullEdit && arrayPlan) for (const name of [...(arrayPlan.extents || []), ...(arrayPlan.templateParameters || [])]) {
+      const parameter = [...parameters.values()].find(item=>item.symbol===name);
+      if (parameter) frozen.set(parameter.key, parameter);
+    }
+    const declarations = [], declarationIndex = new Map(), projectedLabels = new Map(), parameterSettings = {};
+    const contactLabels = new Set();
     for (const group of [inherited,symbols]) for (const [name,{item,info}] of group.vars || []) {
-      if (nativeOutputProjection && info.role==='output' && item.hasVariable===false) continue;
+      if (!fullEdit && nativeOutputProjection && info.role==='output' && item.hasVariable===false) continue;
       const value = parameterLiteral(item.key);
       if (info.role === 'parameter' && value === undefined)
         diagnostics.push('Не определено начальное значение параметра «' + item.name + '» · SIXX ' + (item.sixxId ?? item.key));
-      declarations.push((arrayPlan?.extents?.includes(name) || arrayPlan?.templateParameters?.includes(name) ? 'const ' : '') + info.type + ' ' + name + (value === undefined ? '' : ' = ' + value) + ';' + marker(info));
+      let annotation = info;
+      if (fullEdit && ['input','output'].includes(info.role)) {
+        const label = info.alias || name;
+        if (contactLabels.has(label)) {
+          let unique = label + ' (' + name + ')';
+          while (contactLabels.has(unique)) unique += '_';
+          annotation = {...info,alias:unique};
+          confirmations.push('Контакт ' + name + ': повторяющаяся подпись «' + label + '» уточнена как «' + unique + '».');
+        }
+        contactLabels.add(annotation.alias || name);
+      }
+      declarationIndex.set(name,declarations.length);
+      projectedLabels.set(name,annotation.alias ?? name);
+      if (fullEdit && info.role==='parameter') {
+        const settings = {};
+        for (const field of ['species','minimumValue','maximumValue','choices','checkboxText','descriptionFormat'])
+          if (info[field] !== undefined && info[field] !== null) settings[field]=info[field];
+        if (info.type==='char' && settings.choices) settings.choices=settings.choices.map(choice=>{
+          const nativeChoice = [...(item.form?.choices || []),...(item.form?.booleanChoices || [])].find(entry=>entry.value===choice.value && entry.text===choice.label);
+          const field = result.graph.nodes[nativeChoice?.key]?.children.map(key=>result.graph.nodes[key]).find(node=>node.name==='value');
+          const stored = field && result.graph.nodes[field.target??field.key];
+          return {...choice,value:stored?.type==='String' ? characterLiteral(choice.value) ?? choice.value : choice.value};
+        });
+        if (info.type==='char') { delete settings.minimumValue; delete settings.maximumValue; }
+        const options = root.ino2ubiProfessional.parameterEditorOptions({...info,...settings});
+        if (!options.forms[settings.species]) settings.species=settings.choices ? 'radio' : options.boolean ? 'checkbox' : 'input';
+        if (settings.choices && settings.choices.length > 10 && settings.species==='radio' && options.forms.select) settings.species='select';
+        parameterSettings[name]=settings;
+      }
+      declarations.push((!fullEdit && (arrayPlan?.extents?.includes(name) || arrayPlan?.templateParameters?.includes(name)) ? 'const ' : '') + info.type + ' ' + name + (value === undefined ? '' : ' = ' + value) + ';' + marker(annotation));
     }
     const body = part => part.source;
     // Recognize native UUID definitions in the same projected global region.
@@ -1477,6 +1647,7 @@
       for (const section of Object.keys(sections)) sections[section] = sections[section].filter(part => {
         if (!references.some(entry => entry.fragmentKey === part.fragment.key && missing.has(entry.identifier))) return true;
         unresolved.push(part.fragment.key);
+        if (fullEdit) alternatives.push({fragment:part.fragment,source:part.source});
         const index = active.indexOf(part.fragment.key);
         if (index >= 0) active.splice(index,1);
         return false;
@@ -1493,14 +1664,34 @@
       return (target?.name || 'блок') + ' (SIXX ' + (target?.sixxId ?? key) + ')';
     }).join(', ') + ' · выберите соответствующий связанный блок в FLProg.');
     const output = nativeOutputProjection ? outputBindings(block,parent,symbols,uuidProjection,
-      item=>graphSafe ? decision(item) : undefined,
+      item=>graphSafe ? runtimeGuard(item) ? true : decision(item) : undefined,
       globalDeclarationNames([prefix,...declarations,declare,...sections.function.map(body)].join('\n')),possible,false,parameterLiteral,inactiveDeclarations) :
       {bindings:[],diagnostics:[]};
     diagnostics.push(...output.diagnostics);
+    const outputLines = [], outputAssignments = [];
+    if (fullEdit) for (const binding of output.bindings) {
+      const item = block.outputs.find(item=>item.key===binding.key), guard = runtimeGuard(item);
+      if (binding.expression && binding.status === 'active') {
+        if ((item.conditionType ?? 'none') === 'none' && !guard && !root.cppTokens(binding.expression).some(token=>
+            [...symbols.vars].some(([name,{info}])=>name===token.text && info.role==='output'))) {
+          const alias = projectedLabels.get(binding.name), type = parameterInfos.get(binding.key)?.type;
+          declarations[declarationIndex.get(binding.name)] = '';
+          outputLines.push('#define '+binding.accessor+'() ('+binding.expression+') // out: '+textLine(alias)+' | FLProg: выражение при чтении',
+            fullOutputPrefix+JSON.stringify({name:binding.name,accessor:binding.accessor,type,alias}));
+          continue;
+        }
+        const assignment = binding.name + ' = (' + binding.expression + ');';
+        outputAssignments.push(guard ? 'if (' + guard + ') { ' + assignment + ' }' : assignment);
+        confirmations.push('Выход ' + binding.name + ': выражение при чтении заменено вычислением в конце loop; проверьте момент обновления.');
+      } else {
+        outputLines.push('// Сохранённое выражение: ' + binding.line.replace(/^\/\/\s*/,''));
+        if (binding.status !== 'inactive') review.push('Выход ' + binding.name + ': ' + (binding.reason || 'нужно восстановить выражение'));
+      }
+    }
     let source = normalizeCode(['// Реконструкция INO по выбранным нативным условиям FLProg', prefix, ...declarations, declare,
-      ...sections.function.map(body), ...output.bindings.map(binding=>binding.line),
+      ...sections.function.map(body), ...(fullEdit ? outputLines : output.bindings.map(binding=>binding.line)),
       'void setup() {\n' + sections.setup.map(body).join('\n') + '\n}',
-      'void loop() {\n' + sections.loop.map(body).join('\n') + '\n}', ''].filter(Boolean).join('\n'),ignore);
+      'void loop() {\n' + sections.loop.map(body).join('\n') + (outputAssignments.length ? '\n' + outputAssignments.join('\n') : '') + '\n}', ''].filter(Boolean).join('\n'),ignore);
     const stack = [], closing = {')':'(',']':'[','}':'{'};
     for (const token of root.cppLexemes(source)) {
       if (token.kind) continue;
@@ -1516,15 +1707,50 @@
         binding.reason = 'привязка сохранена, но выбранная секция C++ не завершена';
         diagnostics.push('Выход «' + binding.name + '» · SIXX ' + (binding.sixxId ?? binding.key) + ' · ' + binding.reason);
       }
-      source = '// Реконструкция неполная: см. нативный код и технические подробности.\n';
+      if (!fullEdit) source = '// Реконструкция неполная: см. нативный код и технические подробности.\n';
     }
-    if (nativeOutputRoundtrip && !stack.length) source = outputMetadata(source,output.bindings,[inherited,symbols],output.diagnostics,
+    if (!fullEdit && nativeOutputRoundtrip && !stack.length) source = outputMetadata(source,output.bindings,[inherited,symbols],output.diagnostics,
       unresolved.length || output.diagnostics.length ? undefined : arrayPlan);
+    if (fullEdit) {
+      // Keep every excluded native fragment as editable reference text. The
+      // selected static configuration is recorded against its parameters.
+      for (const part of alternatives) source += '\n// Вариант SIXX ' + (part.fragment.sixxId ?? part.fragment.key) + '\n' +
+        part.source.split('\n').map(line=>'// ' + line.replace(/\\$/, '\\ ')).join('\n') + '\n';
+      if (arrayPlan) {
+        const constants = new Set([...(arrayPlan.extents || []), ...(arrayPlan.templateParameters || [])]);
+        const replacements = [];
+        const tokens = root.cppTokens(source);
+        for (const [index,token] of tokens.entries()) if (constants.has(token.text) &&
+          ((tokens[index-1]?.text === '[' && tokens[index+1]?.text === ']') ||
+           (['<',','].includes(tokens[index-1]?.text) && tokens[index+1]?.text === '>'))) {
+          const parameter = [...parameters.values()].find(item=>item.symbol===token.text);
+          const value = parameterLiteral(parameter.key);
+          if (value !== undefined) replacements.push({pos:token.pos,name:token.text,value});
+        }
+        for (const replacement of replacements.reverse()) source = source.slice(0,replacement.pos) + replacement.value + source.slice(replacement.pos+replacement.name.length);
+      }
+      for (const parameter of frozen.values()) {
+        const defaultValue = parameterLiteral(parameter.key);
+        const locations = restored.flatMap(({parts})=>parts.filter(part=>
+          dependencies(conditionByKey.get(part.fragment.condition?.key)?.parts || []).includes(parameter.key) ||
+          root.cppTokens(part.source).some(token=>token.text===parameter.symbol)))
+          .slice(0,6).map(part=>part.fragment.hostSection + ' SIXX ' + (part.fragment.sixxId ?? part.fragment.key) + ': ' + textLine(part.source).slice(0,110));
+        if (defaultValue !== undefined) source += '\n// INO2UBI_FIXED ' + JSON.stringify({name:parameter.symbol,type:parameterInfos.get(parameter.key)?.type,default:defaultValue,locations}) + '\n';
+      }
+      if (visibility.length) source += '\n// Условные контакты в копии доступны постоянно. Их исходные условия видимости:\n' +
+        visibility.map(item => {
+          const port = [...block.inputs,...block.outputs,...flatten(block.parameters || []).map(entry=>entry.item)].find(entry=>entry.key===item.key);
+          return '// ' + textLine(item.name) + ' · ' + (port && runtimeGuard(port) || (item.active === true ? 'выбран' : item.active === false ? 'скрыт в выбранной конфигурации' : 'условие требует проверки'));
+        }).join('\n') + '\n';
+      source = '// INO2UBI_FULL_COPY\n' + source;
+      for (const warning of [...new Set([...review, ...diagnostics])]) source += '\n// INO2UBI_REVIEW: ' + textLine(warning) + '\n';
+      for (const warning of [...new Set(confirmations)]) source += '\n// INO2UBI_CONFIRM: ' + textLine(warning) + '\n';
+    }
     return {source, parameters:[...parameters.values()], active, inactive,
-      unresolved, diagnostics, visibility, references, projected, links, outputBindings:output.bindings};
+      unresolved, diagnostics, visibility, references, projected, links, outputBindings:output.bindings,...(fullEdit && {parameterSettings})};
   }
 
-  function generationPreview(result, blockKey, workspace, configuration = {}, board, physicalPinProjection = true, completeContext = false, nativeUuidProjection = false, nativeOutputProjection = false, nativeStringProjection = false, nativeOutputRoundtrip = workspace.source.includes(outputMetadataPrefix)) {
+  function generationPreview(result, blockKey, workspace, configuration = {}, board, physicalPinProjection = true, completeContext = false, nativeUuidProjection = false, nativeOutputProjection = false, nativeStringProjection = false, nativeOutputRoundtrip = workspace.source.includes(outputMetadataPrefix), fullEdit = false) {
     const block = result.blocks.find(item => item.key === blockKey && item.format === 'professional');
     if (!block) return null;
     const parent = professionalContexts(result.tree).get(blockKey) ?? result.tree.shared;
@@ -1597,7 +1823,7 @@
     const visibility = contexts.flatMap(context => [...(context.inputs || []), ...(context.outputs || []),
       ...flatten(context.parameters || []).map(entry => entry.item)]).filter(item => (item.conditionType ?? 'none') !== 'none')
       .map(item => ({key:item.key, name:item.label || item.name, active:decision(item)}));
-    if (completeContext) return completeGenerationProjection(result, block, parent, symbols, inherited, parameters, referenced, decision, visibility, physicalPinProjection,nativeOutputProjection,nativeStringProjection,nativeOutputRoundtrip);
+    if (completeContext) return completeGenerationProjection(result, block, parent, symbols, inherited, parameters, referenced, decision, visibility, physicalPinProjection,nativeOutputProjection,nativeStringProjection,nativeOutputRoundtrip,fullEdit);
     const diagnostics = [], edits = [], active = [], inactive = [], unresolved = [];
     const source = workspace.source;
     const graphSafe = !result.diagnostics.some(issue => issue.severity === 'error' &&
@@ -2249,6 +2475,7 @@
     }));
     const archive = { format: 'ubi-import-v1', filename, original: encode(result.source.bytes),
       ...(option.scopedBasic && { scopedBasic: true }), ...(option.scopedProfessional && { scopedProfessional: true }),
+      ...(option.linkedScope && { linkedScope: true }),
       ...(nestedProjection && { nestedProjection: true }),
       ...(standaloneCodeProjection && { standaloneCodeProjection: true }),
       ...(structuralProjection && { structuralCodeProjection: true }),
@@ -2288,7 +2515,7 @@
   }
 
   // Reuse the reconstruction's symbol allocation without changing any saved state.
-  function originalNames(result, blockKey, packageScope = false, physicalPinProjection = false) {
+  function originalNames(result, blockKey, packageScope = false, physicalPinProjection = false, nativeKeys = false) {
     const empty = { names: new Map(), conditionNames: new Map() };
     const ignore = () => {};
     const shared = result.tree.shared;
@@ -2298,7 +2525,7 @@
     if (!block) return new Map();
     const parent = professionalContexts(result.tree).get(block.key);
     const inherited = parent && parent !== shared ? prepareSymbols(parent, empty, ignore, physicalPinProjection) : sharedSymbols;
-    return new Map([...prepareSymbols(block, inherited, ignore, physicalPinProjection).vars].map(([key, {item}]) => [key, item.name]));
+    return new Map([...prepareSymbols(block, inherited, ignore, physicalPinProjection).vars].map(([key, {item}]) => [key, nativeKeys ? item.key : item.name]));
   }
 
   function nativeParameters(result, blockKey, packageScope, kind) {
@@ -2318,5 +2545,5 @@
     return [...new Map([...own, ...shared].map(array => [array.key, array])).values()];
   }
 
-  root.ino2ubiReverseProject = { originalNames, generationPreviewAvailable, generationPreview, generationPreviewValueValid, evaluateGeneration, physicalPins, specialArrays, choices, select, project, nativeLayout, validateArchive, decode, legacyExportLimits, archiveLibraries, restoreStandaloneLibraryArchive, restoreOutputBindingState, restorePortableOutputs, portableOutputErrors, maskPortableOutputMacros, nativeArrayExtent, nativeConstantParameter };
+  root.ino2ubiReverseProject = { originalNames, nativeTypes: () => new Map(types), generationPreviewAvailable, generationPreview, generationPreviewValueValid, evaluateGeneration, physicalPins, specialArrays, choices, select, project, nativeLayout, validateArchive, decode, legacyExportLimits, archiveLibraries, restoreStandaloneLibraryArchive, restoreOutputBindingState, restorePortableOutputs, portableOutputErrors, maskPortableOutputMacros, nativeArrayExtent, nativeConstantParameter };
 })(window);

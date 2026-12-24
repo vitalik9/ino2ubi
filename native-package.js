@@ -115,6 +115,7 @@
       physicalPinArchive(result) || specialArrayArchive(result) || result.conditionFolders.length > 0 ||
       result.diagnostics.some(issue => issue.code === 'UNSUPPORTED_XML_ELEMENT') ||
       containers(result.tree).some(node => node.shared.externalLibraries.length || node.items.some(item => item.kind === 'folder')) ||
+      result.blocks.some(block => block.outputs.some(output => output.hasVariable === false)) ||
       // Hidden include fragments carry native visibility/placement metadata which
       // the ordinary C++ projection cannot reproduce. Preserve their whole container.
       [...result.blocks, ...containers(result.tree).map(node => node.shared)].some(context =>
@@ -956,7 +957,7 @@
     return { changed, appended };
   }
 
-  function checkEditedGraph(editor, original, checked, { changed, appended }) {
+  function checkEditedGraph(editor, original, checked, { changed, appended, types = new Map(), fields = new Map() }) {
     const slots = Array.from(editor.document.getElementsByTagName('sixx.object'));
     const keys = new Map(slots.map((el, index) => [el, index]));
     const key = index => keys.get(editor.elements[index]);
@@ -965,7 +966,8 @@
       const children = appended.has(el) ? Array.from(el.children).filter(child => keys.has(child)).map(child => keys.get(child)) :
         node.children.map(key);
       return !sameData(checked.graph.nodes[key(node.key)], { ...node, key: key(node.key), parent: key(node.parent),
-        target: key(node.target), children, text: changed.has(el) ? changed.get(el) : node.text });
+        target: key(node.target), children, type: types.get(el) ?? node.type, text: changed.has(el) ? changed.get(el) : node.text,
+        ...fields.get(el) });
     }) || [...appended].some(([slot, children]) => children.some((child, index) => slot.children[index] !== child)))
       fail('Правка изменила защищённый граф SIXX.');
     return key;
@@ -1341,50 +1343,397 @@
   // Commit an explicit default-value change on a verified copy of a single
   // native container. Preview configurations alone never modify the archive.
   function editStringDefault(project, blockKey, parameterKey, value) {
+    return editInterface(project, blockKey, parameterKey, { defaultValue: value });
+  }
+
+  function independentInterface(archive) {
+    const inspected = inspect(archive);
+    if (!inspected?.baseline || !['professional', 'legacy'].includes(inspected.mode) || inspected.result.blocks.length !== 1 ||
+        !['UserCodeMultiBlockBlockLibraryElement', 'BlocksLibraryElement'].includes(inspected.result.tree.type) || archive.links.length || archive.linkedScope) return false;
+    const { scopes, edges } = catalogueScopes(inspected.result);
+    return scopes.length === 1 && !edges.get(scopes[0].key).size &&
+      !inspected.result.blocks[0].settings.isReadOnly && !inspected.result.tree.shared?.settings.isReadOnly;
+  }
+
+  function editInterface(project, blockKey, itemKey, changes) {
     const archive = project.reverseImport, inspected = inspect(archive);
-    const {result, baseline, mode} = inspected || {};
-    if (mode !== 'professional' || !baseline || !archive.nativeStringProjection || typeof value !== 'string' ||
-        /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value) || result.blocks.length !== 1)
-      fail('Изменение нативного строкового значения доступно для отдельного проверенного блока Professional.');
+    if (!independentInterface(archive)) fail('Редактирование интерфейса доступно для отдельного независимого блока.');
+    const { result, baseline } = inspected;
     const block = result.blocks.find(item => item.key === blockKey);
-    const fields = ({name, description, en, multiple, state, source, parsedSource, adaptation}) =>
-      ({name, description, en, multiple, state, source, parsedSource, adaptation});
-    verifyProfessionalStructure(project, baseline);
-    if (!block || block.settings.isReadOnly || containers(result.tree).some(node => node.shared.settings.isReadOnly) ||
-        !sameData(keyedWorkspaces(project.blocks).map(node => fields(node.workspace)),
-          keyedWorkspaces(baseline.blocks).map(node => fields(node.workspace))) ||
-        archive.nativeFragmentEdits?.length || archive.physicalPinEdits?.length || archive.specialArrayEdits?.length)
-      fail('Сначала сохраните остальные правки блока.');
+    if (inspected.mode === 'professional') verifyProfessionalStructure(project, baseline);
     const output = build(project, inspected);
     if (output.bytes.length !== result.source.bytes.length || output.bytes.some((byte,index)=>byte !== result.source.bytes[index]))
-      fail('Исходный граф блока изменён.');
+      fail('Сначала сохраните остальные правки блока.');
     const flatten = items => items.flatMap(item => item.kind === 'folder' ? flatten(item.items) : [item]);
-    const item = flatten(block.parameters).find(item => item.key === parameterKey);
-    if (!item || item.dataType?.type !== 'StringDataType class' || item.form?.kind !== 'input' ||
-        typeof item.form.defaultValue !== 'string') fail('Неподдерживаемое строковое свойство SIXX.');
-    if (value === item.form.defaultValue) return project;
-    const editor = xmlEditor(result);
-    const slot = editor.field(editor.elements[item.form.key], 'defaultValue');
-    if (editor.resolve(slot) !== slot || attr(slot, 'type') !== 'String' || slot.children.length ||
-        editor.references.get(attr(slot, 'id')) || slot.textContent !== item.form.defaultValue)
-      fail('Значение по умолчанию разделяется с другим объектом SIXX.');
-    editor.scalar(slot, value);
+    const item = [...block.inputs, ...block.outputs, ...flatten(block.parameters)].find(item => item.key === itemKey);
+    if (!item) fail('Определение переменной отсутствует в нативном блоке.');
+    const role = item.kind === 'parameter' ? 'parameter' : item.role;
+    if (changes.role !== undefined && changes.role !== role) {
+      const uses = parts => parts.some(part => part.operand?.target?.key === item.key || uses(part.parts || []));
+      if ([...(block.conditions || []), ...(result.tree.shared?.conditions || [])].some(condition => uses(condition.parts)))
+        fail('Смена роли невозможна: параметр используется в условии генерации.');
+      const { role: newRole, defaultValue, ...properties } = changes;
+      const converted = convertNativeRole(project, inspected, block, item, { role: newRole, defaultValue });
+      if (!Object.keys(properties).length) return converted;
+      const parsed = inspect(converted.reverseImport).result;
+      const convertedBlock = parsed.blocks[0];
+      const convertedItem = (newRole === 'input' ? convertedBlock.inputs : convertedBlock.parameters)
+        .find(entry => entry.sixxId === item.sixxId);
+      return editInterface(converted, convertedBlock.key, convertedItem.key, properties);
+    }
+    if (Object.keys(changes).every(key => key === 'role')) return project;
+    const editor = xmlEditor(result), changed = new Map(), types = new Map(), fields = new Map();
+    const scalar = (slot, value) => {
+      const target = editor.resolve(slot);
+      if (target.children.length || editor.references.get(attr(slot, 'id')))
+        fail('Поле разделяется с другим объектом SIXX.');
+      if (target !== slot) {
+        if (!pooledScalar.test(attr(target, 'type'))) fail('Поле имеет сложную общую структуру SIXX.');
+        slot.removeAttribute('sixx.idref');
+        set(slot, 'type', attr(target, 'type'));
+        set(slot, 'env', attr(target, 'env'));
+        slot.textContent = target.textContent;
+        fields.set(slot, { ref: undefined, target: undefined, env: attr(target, 'env'), type: attr(target, 'type') });
+      }
+      if (typeof value === 'boolean') {
+        editor.scalar(slot, value, ['True', 'False']);
+        types.set(slot, value ? 'True' : 'False');
+        if (fields.has(slot)) fields.get(slot).type = value ? 'True' : 'False';
+      } else {
+        editor.scalar(slot, value, ['String', 'SmallInteger', 'LargePositiveInteger', 'LargeNegativeInteger', 'Float', 'Double']);
+        changed.set(slot, String(value));
+      }
+    };
+    const text = (slot, value) => {
+      if (attr(editor.resolve(slot), 'type') === 'String') return scalar(slot, value);
+      if (editor.resolve(slot) !== slot) fail('Форматированный текст разделяется с другим определением SIXX.');
+      editor.text(slot, value);
+      for (const child of slot.getElementsByTagName('sixx.object')) {
+        const index = editor.elements.indexOf(child);
+        if (index >= 0 && !child.children.length && child.textContent !== result.graph.nodes[index].text)
+          changed.set(child, child.textContent);
+      }
+    };
+    const node = editor.elements[item.key];
+    if (changes.name !== undefined) {
+      if (inspected.mode !== 'professional' || !changes.name.trim() ||
+          [...block.inputs, ...block.outputs, ...flatten(block.parameters), ...flatten(result.tree.shared.parameters)]
+            .some(entry => entry.key !== item.key && entry.name === changes.name))
+        fail('Имя нативной переменной должно быть непустым и уникальным.');
+      scalar(editor.field(node, 'name'), changes.name);
+    }
+    if (changes.type !== undefined) {
+      const nativeType = [...reverse.nativeTypes()].find(([, cpp]) => cpp === changes.type)?.[0];
+      const oldType = item.dataType?.type;
+      const newType = nativeType && nativeType + (inspected.mode === 'professional' ? ' class' : '');
+      if (!newType) fail('Этот тип не поддерживается нативным редактором.');
+      const uses = parts => parts.some(part => part.operand?.target?.key === item.key || uses(part.parts || []));
+      if ([...(block.conditions || []), ...(result.tree.shared?.conditions || [])].some(condition => uses(condition.parts)))
+        fail('Тип параметра связан с условием генерации.');
+      if (oldType !== newType) {
+        if (item.hasVariable === false)
+          fail('Тип этого определения связан с формой параметра или нативным выражением.');
+        if (role === 'parameter') {
+          const integral = /^(?:Byte|Integer|Long|UnsignedLong)DataType(?: class)?$/;
+          if (!integral.test(oldType) || !integral.test(newType) || item.form && item.form.kind !== 'input')
+            fail('Новая форма или тип параметра требуют перестройки нативного значения.');
+          const workspace = keyedWorkspaces(baseline.blocks)[0].workspace;
+          const symbol = [...reverse.originalNames(result, blockKey, false, archive.physicalPinProjection === true, true)]
+            .find(([, key]) => key === itemKey)?.[0];
+          const info = workspace.state.variables[symbol];
+          for (const value of [changes.defaultValue ?? info.default, info.minimumValue, info.maximumValue].filter(value => value != null))
+            parameterValue(item.name, { ...info, type: changes.type }, value);
+        }
+        const slot = editor.field(node, 'type');
+        const target = result.graph.nodes.find(entry => entry.type === newType && entry.id !== undefined);
+        if (attr(slot, 'idref') !== null && target) {
+          set(slot, 'idref', target.id);
+          fields.set(slot, { ref: target.id, target: target.key });
+        } else if (inspected.mode === 'legacy' && editor.resolve(slot) === slot && !slot.children.length && !editor.references.get(attr(slot, 'id'))) {
+          set(slot, 'type', newType);
+          types.set(slot, newType);
+        } else fail('Тип нельзя изменить без перестройки общей структуры SIXX.');
+      }
+    }
+    if (changes.alias !== undefined) {
+      if (!changes.alias.trim() && role === 'parameter') fail('Имя параметра не может быть пустым.');
+      if (inspected.mode === 'legacy' && changes.alias !== item.name) {
+        const name = changes.alias;
+        const workspace = keyedWorkspaces(baseline.blocks)[0].workspace;
+        if (!/^[A-Za-z_]\w*$/.test(name) || !/^[A-Za-z_]\w*$/.test(item.name) ||
+            root.cppTokens(workspace.source).some(token => token.text === name))
+          fail('Новое имя Basic должно быть свободным идентификатором C++.');
+        const rename = (source, formalNames = []) => {
+          const bindings = root.cppLocalBindings(source, new Set([item.name]), new Set(formalNames));
+          const tokens = root.cppTokens(source);
+          let next = source;
+          for (let index = tokens.length - 1; index >= 0; index--) {
+            const token = tokens[index];
+            if (token.text === item.name && !bindings.binding(item.name, token.pos) &&
+                !['.', '->', '::'].includes(tokens[index - 1]?.text))
+              next = next.slice(0, token.pos) + name + next.slice(token.pos + item.name.length);
+          }
+          return next;
+        };
+        if (block.code.declarations.some(part => root.cppTokens(part.text || '').some(token => token.text === item.name)))
+          fail('Имя Basic используется в нативном глобальном объявлении.');
+        for (const part of ['setup', 'loop']) {
+          const source = block.code[part]?.text || '', renamed = rename(source);
+          if (source !== renamed) text(editor.field(editor.resolve(editor.field(editor.elements[block.key], part + 'CodePart')), 'code'), renamed);
+        }
+        for (const fn of block.code.functions) {
+          const source = fn.body?.text || '', renamed = rename(source, fn.arguments.map(arg => arg.name));
+          if (source !== renamed) text(editor.field(editor.elements[fn.key], 'functionBody'), renamed);
+        }
+        scalar(editor.field(node, 'name'), name);
+      } else if (inspected.mode === 'professional') {
+        if (role === 'parameter' && [...block.inputs, ...block.outputs, ...flatten(block.parameters), ...flatten(result.tree.shared.parameters)]
+          .some(entry => entry.key !== item.key && entry.name === changes.alias)) fail('Имя параметра уже используется.');
+        scalar(editor.field(node, role === 'parameter' ? 'name' : 'label'), changes.alias);
+      }
+    }
+    if (changes.description !== undefined) {
+      const owner = inspected.mode === 'legacy' ? editor.elements[item.adapter.key] : node;
+      if (inspected.mode === 'professional' && role !== 'parameter') fail('У контакта Professional отсутствует поле описания.');
+      text(editor.field(owner, inspected.mode === 'legacy' ? 'comment' : 'description'), changes.description);
+      if (inspected.mode === 'legacy' && role === 'parameter') text(editor.field(node, 'comment'), changes.description);
+    }
+    if (changes.defaultValue !== undefined) {
+      if (role !== 'parameter') fail('Значение по умолчанию доступно для параметра.');
+      const workspace = keyedWorkspaces(baseline.blocks)[0].workspace;
+      if (inspected.mode === 'legacy') {
+        const symbol = [...reverse.originalNames(result, blockKey, false, false, true)].find(([, key]) => key === itemKey)?.[0];
+        const info = workspace.state.variables[symbol];
+        const value = parameterValue(item.name, info, changes.defaultValue);
+        if (item.bounds?.hasLower && Number(value) < Number(item.bounds.lower) ||
+            item.bounds?.hasUpper && Number(value) > Number(item.bounds.upper)) fail('Значение выходит за границы параметра.');
+        scalar(editor.field(node, info.type === 'String' ? 'stringDefaultValue' : info.type === 'bool' ? 'booleanDefaultValue' : 'numberDefaultValue'), value);
+      } else {
+        const preview = reverse.generationPreview(result, blockKey, workspace, {}, undefined,
+          archive.physicalPinProjection === true, true, archive.nativeUuidProjection === true,
+          archive.nativeOutputProjection === true, archive.nativeStringProjection === true);
+        const parameter = preview?.parameters.find(entry => entry.key === itemKey);
+        if (!parameter || !reverse.generationPreviewValueValid(parameter, changes.defaultValue))
+          fail('Недопустимое значение параметра «' + item.name + '».');
+        const form = item.form;
+        const value = changes.defaultValue;
+        if (form.kind === 'input') scalar(editor.field(editor.elements[form.key], 'defaultValue'),
+          parameter.type === 'BooleanDataType' ? String(value) === 'true' : value);
+        else if (form.kind === 'checkbox') scalar(editor.field(editor.elements[form.key], 'isEnabledByDefault'), String(value) === 'true');
+        else if (['radio', 'select'].includes(form.kind)) {
+          for (const choices of [form.choices, form.booleanChoices].filter(list => list.some(choice => choice.isDefault || choice.text)))
+            for (const choice of choices) {
+              const selected = String(choice.value) === String(value);
+              if (selected !== choice.isDefault) scalar(editor.field(editor.elements[choice.key], 'isDefault'), selected);
+            }
+        } else fail('Форма параметра недоступна для изменения.');
+      }
+    }
     const checked = root.ino2ubiReverseParser.parse(serialize(editor.document).bytes);
     if (!checked.graph || checked.diagnostics.some(issue => !nativeWarning(checked, issue))) fail('Повреждён граф после правки.');
-    checkEditedGraph(editor, result, checked, {changed:new Map([[slot,value]]), appended:new Map()});
-    const option = reverse.choices(checked).find(choice => same(choice.keys, archive.blocks.map(item=>item.key)));
+    checkEditedGraph(editor, result, checked, {changed, types, fields, appended:new Map()});
+    return reprojectInterface(project, checked, itemKey);
+  }
+
+  function convertNativeRole(project, inspected, block, item, changes) {
+    const { result } = inspected;
+    const basic = inspected.mode === 'legacy';
+    const from = item.role || (item.kind === 'parameter' ? 'parameter' : undefined);
+    const to = changes.role;
+    if (!['input', 'parameter'].includes(from) || !['input', 'parameter'].includes(to) ||
+        item.isNot || item.hasVariable === false || (!basic && from === 'parameter' &&
+          (item.scope !== 'instance' || item.isInsertWithoutBrackets || !['input', 'checkbox', 'radio', 'select'].includes(item.form?.kind))))
+      fail('Смена роли этого определения нарушает нативные свойства или связь.');
+    const editor = xmlEditor(result);
+    const { document, elements, field, resolve, scalar } = editor;
+    const object = elements[item.key];
+    const workspace = keyedWorkspaces(project.blocks)[0].workspace;
+    const names = reverse.originalNames(result, block.key, false, project.reverseImport.physicalPinProjection === true, true);
+    const symbol = [...names].find(([, key]) => key === item.key)?.[0];
+    const info = workspace.state.variables[symbol];
+    if (!info) fail('Не удалось сопоставить определение переменной.');
+    if (block.outputs.some(output => output.hasVariable === false && output.code?.some(token => token.tag?.target?.key === item.key)))
+      fail('Смена роли нарушает нативную привязку выхода по выражению.');
+    if (from === 'parameter' && reverse.nativeConstantParameter(workspace.state, symbol))
+      fail('Параметр используется как константа размера массива или аргумент шаблона.');
+    if (to === 'parameter') {
+      const sources = [workspace.source, ...(workspace.state.codeParts || []).map(part => part.source)];
+      const writes = new Set(['=', '+=', '-=', '*=', '/=', '%=', '++', '--', '|=', '&=', '^=', '<<=', '>>=']);
+      if (sources.some(source => { const tokens = root.cppTokens(source); return tokens.some((token, index) =>
+        token.text === symbol && (writes.has(tokens[index + 1]?.text) || ['++', '--'].includes(tokens[index - 1]?.text))); }))
+        fail('В нативном коде есть запись во вход. Параметр должен оставаться константой.');
+    }
+    const value = to === 'parameter' ? parameterValue(item.name, info, changes.defaultValue ?? info.default ??
+      (info.type === 'String' ? '' : info.type === 'bool' ? 'false' : '0')) : undefined;
+    const add = (parent, name, type, text = '') => {
+      const node = document.createElement('sixx.object');
+      if (name) set(node, 'name', name);
+      set(node, 'type', type);
+      set(node, 'env', /^(?:User|Universal)/.test(type) ? 'Arduino' : 'Core');
+      node.textContent = String(text);
+      parent.appendChild(node);
+      return node;
+    };
+    const reference = (parent, name, id) => {
+      const node = document.createElement('sixx.object');
+      if (name) set(node, 'name', name);
+      set(node, 'idref', id);
+      parent.appendChild(node);
+      return node;
+    };
+    // A definition can be serialized inside a reference-bearing field. Move its
+    // actual object to an existing reference before removing the role field.
+    const referencesOutside = (node, scope) => {
+      const id = attr(node, 'id');
+      return id === null ? [] : Array.from(document.getElementsByTagName('sixx.object')).filter(entry =>
+        attr(entry, 'idref') === id && !scope.contains(entry));
+    };
+    const relocate = (node, replacement) => {
+      node.removeAttribute('sixx.name');
+      if (attr(replacement, 'name') !== null) set(node, 'name', attr(replacement, 'name'));
+      replacement.replaceWith(node);
+    };
+    const remove = slot => {
+      const refs = referencesOutside(slot, slot);
+      if (refs.length) {
+        relocate(slot, refs[0]);
+      } else {
+        for (const child of Array.from(slot.getElementsByTagName('sixx.object'))) {
+          const external = referencesOutside(child, slot);
+          if (!external.length) continue;
+          // FLProg can intern integer defaults and choice values in the same
+          // SIXX object. Retain that immutable value at a surviving choice;
+          // the role-specific form itself can then be removed safely.
+          if (!basic && attr(slot, 'type') === 'UserCodeMultiBlockInputFieldParametrSpecies' &&
+              child.parentElement === slot && attr(child, 'name') === 'defaultValue' &&
+              attr(child, 'type') === 'SmallInteger' && attr(child, 'env') === 'Core' && !child.children.length &&
+              external.every(entry => !object.contains(entry) && attr(entry, 'name') === 'value' &&
+                attr(entry.parentElement, 'type') === 'UserCodeMultiBlockComboBoxParametrSpeciesChoice')) {
+            relocate(child, external[0]);
+          } else fail('Смена роли затрагивает общее нативное определение.');
+        }
+        slot.remove();
+      }
+    };
+    const defaultType = info.type === 'String' || !basic && info.type === 'char' ? 'String' : info.type === 'bool' ? (value ? 'True' : 'False') :
+      info.type === 'float' || info.type === 'double' ? 'Float' : 'SmallInteger';
+    const defaultText = to === 'parameter' && !basic && info.type === 'char' ? root.ino2ubiProfessional.serializeCharParameter(item.name,value) : typeof value === 'boolean' ? '' : value;
+    if (basic) {
+      const blockNode = elements[block.key];
+      const adapter = elements[item.adapter.key];
+      if (to === 'parameter') {
+        remove(field(object, 'block'));
+        remove(field(object, 'isInput'));
+        remove(field(object, 'isNot'));
+        set(object, 'type', 'UserBlockParametr');
+        add(object, 'hasDefaultValue', 'True');
+        add(object, info.type === 'String' ? 'stringDefaultValue' : info.type === 'bool' ? 'booleanDefaultValue' : 'numberDefaultValue', defaultType, defaultText);
+        add(object, 'hasUpRange', 'False');
+        add(object, 'hasDownRange', 'False');
+        add(object, 'comment', 'String', item.adapter.comment?.text || '');
+        field(blockNode, 'parametrs').appendChild(adapter);
+      } else {
+        if (item.pasteWithoutBrackets)
+          fail('Смена роли нарушает ограничения исходного параметра Basic.');
+        for (const slot of Array.from(object.children)) if (['hasDefaultValue','numberDefaultValue','booleanDefaultValue',
+          'stringDefaultValue','hasUpRange','hasDownRange','upRangeValue','downRangeValue','comment','currentValue','pasteWithoutBrackets'].includes(attr(slot,'name'))) remove(slot);
+        set(object, 'type', 'UniversalBlockInputOutput');
+        reference(object, 'block', block.sixxId);
+        add(object, 'isInput', 'True');
+        add(object, 'isNot', 'False');
+        field(blockNode, 'inputs').appendChild(adapter);
+      }
+    } else {
+      const blockNode = elements[block.key];
+      const library = role => resolve(field(blockNode, role === 'input' ? 'inputsLibrary' : 'instanceParametrsLibrary'));
+      const oldItems = resolve(field(library(from), 'items')), newItems = resolve(field(library(to), 'items'));
+      const membership = Array.from(oldItems.children).find(slot => resolve(slot) === object);
+      if (!membership) fail('Переменная находится в общей или вложенной библиотеке.');
+      const tags = result.graph.nodes.filter(node => /UserCodeMultiBlockUseInCode(?:InputOutput|StandartParametr)Tag$/.test(node.type || '') &&
+        node.children.some(key => { const child = result.graph.nodes[key]; return child.name === 'object' && (child.target ?? child.key) === item.key; }));
+      if (tags.some(tag => !tag.id)) fail('Тег нативного кода не имеет устойчивого идентификатора.');
+      if (to === 'parameter') {
+        remove(field(object, 'isInput'));
+        remove(field(object, 'hasVariable'));
+        remove(field(object, 'useInCodeTags'));
+        remove(field(object, 'label'));
+        set(object, 'type', 'UserCodeMultiBlockStandartParametr');
+        add(object, 'description', 'String');
+        const form = add(object, 'parametrSpecies', info.type === 'bool' ?
+          'UserCodeMultiBlockCheckBoxParametrSpecies' : 'UserCodeMultiBlockInputFieldParametrSpecies');
+        const logicalIds = new Set(result.graph.nodes.filter(entry => entry.name === 'id').map(entry => entry.text));
+        let logicalId = 1;
+        while (logicalIds.has(String(logicalId))) logicalId++;
+        add(form, 'id', 'SmallInteger', logicalId);
+        add(form, info.type === 'bool' ? 'isEnabledByDefault' : 'defaultValue', defaultType, defaultText);
+        if (info.type === 'bool') add(form, 'text', 'String');
+        add(object, 'isInsertWithoutBrackets', 'False');
+      } else {
+        remove(field(object, 'description'));
+        remove(field(object, 'parametrSpecies'));
+        remove(field(object, 'isInsertWithoutBrackets'));
+        set(object, 'type', 'UserCodeMultiBlockInputOutput');
+        add(object, 'isInput', 'True');
+        add(object, 'hasVariable', 'True');
+        const tagList = add(object, 'useInCodeTags', 'OrderedCollection');
+        for (const tag of tags) reference(tagList, null, tag.id);
+        add(object, 'label', 'String', changes.alias ?? item.name);
+        if (!Array.from(object.children).some(slot => attr(slot,'name') === 'conditionIsAvalible')) add(object, 'conditionIsAvalible', 'True');
+      }
+      for (const tag of tags) set(elements[tag.key], 'type', to === 'input' ?
+        'UserCodeMultiBlockUseInCodeInputOutputTag' : 'UserCodeMultiBlockUseInCodeStandartParametrTag');
+      newItems.appendChild(membership);
+    }
+    const checked = root.ino2ubiReverseParser.parse(serialize(document).bytes);
+    const nextBlock = checked.blocks[0];
+    const edited = (to === 'input' ? nextBlock?.inputs : nextBlock?.parameters)?.find(entry => entry.sixxId === item.sixxId);
+    if (!edited || checked.diagnostics.some(issue => !nativeWarning(checked, issue)) ||
+        nextBlock.sixxId !== block.sixxId || !same(edited.logicalId?.value, item.logicalId?.value) ||
+        !same(edited.dataType?.type, item.dataType?.type) || checked.dependencies.length !== result.dependencies.length)
+      fail('Не удалось подтвердить нативную структуру после смены роли.');
+    const stable = value => JSON.stringify(value, (key, entry) => ['key', 'path'].includes(key) ? undefined : entry);
+    if (!basic) {
+      // Folder keys are positions in the parsed XML, not persistent IDs.
+      // Compare the same surviving folder objects at their new positions.
+      const positions = new Map(Array.from(document.getElementsByTagName('sixx.object')).map((node, index) => [node, index]));
+      const conditions = (context, remap = key => key) => stable(context.conditions.map(condition => ({
+        ...condition, folders: condition.folders?.map(remap)
+      })));
+      const remapFolder = key => positions.get(elements[key]);
+      if (conditions(block, remapFolder) !== conditions(nextBlock) ||
+          conditions(result.tree.shared, remapFolder) !== conditions(checked.tree.shared))
+        fail('После смены роли изменились условия генерации.');
+      const code = context => context.code.fragments.map(fragment => ({
+        id: fragment.sixxId, condition: fragment.condition?.sixxId,
+        tokens: fragment.tokens.map(token => token.kind === 'tag' && token.tag?.target?.sixxId === item.sixxId ?
+          [token.tag.sixxId, token.tag.target.sixxId] : stable(token))
+      }));
+      if (!same(code(block), code(nextBlock)) || !same(code(result.tree.shared), code(checked.tree.shared)))
+        fail('После смены роли изменились нативные выражения.');
+    } else if (stable(block.code) !== stable(nextBlock.code)) fail('После смены роли изменился исходный код Basic.');
+    return reprojectInterface(project, checked, item.key);
+  }
+
+  function reprojectInterface(project, checked, itemKey) {
+    const archive = project.reverseImport;
+    const option = reverse.choices(checked).find(choice => choice.keys.length === 1);
     if (!option) fail('Не удалось восстановить выбранный блок.');
     const workspace = keyedWorkspaces(project.blocks)[0].workspace;
-    const next = reverse.project(checked, {...option, scopedProfessional:archive.scopedProfessional},
+    const next = reverse.project(checked, {...option, package:true, scopedBasic:archive.scopedBasic, scopedProfessional:archive.scopedProfessional},
       {filename:archive.filename, core:workspace.core, physicalPinProjection:archive.physicalPinProjection === true,
         specialArrayProjection:archive.specialArrayProjection === true}).package;
     if (!next || !inspect(next.reverseImport).baseline) fail('Не удалось проверить изменённый проект.');
-    next.reverseImport.generationPreviewConfig = (archive.generationPreviewConfig || []).filter(entry =>
-      entry.blockKey !== blockKey || entry.parameterKey !== parameterKey);
+    const previous = inspect(archive).result;
+    const remap = key => checked.graph.byId.get(previous.graph.nodes[key]?.id);
+    next.reverseImport.generationPreviewConfig = (archive.generationPreviewConfig || []).flatMap(entry => {
+      if (entry.parameterKey === itemKey) return [];
+      const blockKey = remap(entry.blockKey), parameterKey = remap(entry.parameterKey);
+      return blockKey === undefined || parameterKey === undefined ? [] : [{ ...entry, blockKey, parameterKey }];
+    });
     return next;
   }
 
   root.ino2ubiNativePackage = Object.freeze({ recognize, protectedProfessional, professionalDependencies, nativeWarning, physicalPinArchive,
     specialArrayArchive, editNativeFragment, restoreNativeFragment,
-    inspect, remaining, build, editStringDefault, migrateStandaloneHeaders, verifyProfessionalStructure, warningOptions, legacyParameterTypes, catalogueScopes, isolate });
+    inspect, remaining, build, editStringDefault, independentInterface, editInterface, migrateStandaloneHeaders, verifyProfessionalStructure, warningOptions, legacyParameterTypes, catalogueScopes, isolate });
 })(window);

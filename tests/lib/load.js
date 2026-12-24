@@ -22,19 +22,19 @@ function loadWindow(files) {
 function loadProduction() { return loadWindow(indexScripts()); }
 
 /** Mirrors app.js runChecks() so tests exercise the same validation path as the UI. */
-function runChecks(win, code, parsed, enableInput, allowMultiple) {
+function runChecks(win, code, parsed, enableInput, allowMultiple, core = process.env.ESP32_CORE || '3.3.11') {
   const compat = win.ino2ubiCompat, esp32 = win.ino2ubiEsp32;
   const conv = compat.validateConverterInput(code, parsed, enableInput, allowMultiple);
-  const board = esp32.checkEsp32Core(code, parsed, process.env.ESP32_CORE || '3.3.11');
+  const board = esp32.checkEsp32Core(code, parsed, core);
   const api = win.ino2ubiFlprogApiAudit ? win.ino2ubiFlprogApiAudit.analyze(code) : { errors: [], warnings: [], infos: [] };
   const uniq = a => [...new Set(a)];
   return { errors: uniq([...conv.errors, ...board.errors, ...api.errors]),
            warnings: uniq([...conv.warnings, ...board.warnings, ...api.warnings]) };
 }
 /** Mirrors the btnGenerate handler of app.js. */
-function exportBlock(win, code, { name = 'Test Block', enableInput = false, allowMultiple = true, state } = {}) {
+function exportBlock(win, code, { name = 'Test Block', enableInput = false, allowMultiple = true, state, core } = {}) {
   const parsed = state || win.parseArduinoCode(code);
-  const checks = runChecks(win, code, parsed, enableInput, allowMultiple);
+  const checks = runChecks(win, code, parsed, enableInput, allowMultiple, core);
   if (checks.errors.length) return { checks, errors: checks.errors };
   const result = win.ino2ubiProfessional.build({
     template: win.ino2ubiProfessionalTemplate, name, description: '', state: parsed, source: code,
