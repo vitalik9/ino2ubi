@@ -29,7 +29,7 @@
   const CODE_PART_SECTIONS = Object.freeze(['declare','setup','loop','function']);
   function conditionOperandOptions(type) {
     const operandType=TYPE[type];
-    if (['IntegerDataType','ByteDataType','UnsignedLongDataType'].includes(operandType)) {
+    if (['IntegerDataType','ByteDataType','LongDataType','UnsignedLongDataType'].includes(operandType)) {
       const operators=operandType==='UnsignedLongDataType'?['==','!=']:[...CONDITION_OPERATORS.keys()];
       return {kind:'number',operators};
     }
@@ -112,21 +112,22 @@
       });
     }
     for (const group of groups) {
+      const hasCode=typeof group?.source==='string' && Boolean(group.source.trim());
       if (!group || typeof group.name!=='string' || !group.name.trim() || names.has(group.name) ||
-          typeof group.selector!=='string' || typeof group.source!=='string' || !group.source.trim() ||
-          !codePartPositions('instance',group.section).includes(group.position))
-        throw new Error('Группе видимости нужны уникальное имя, параметр управления, позиция и код.');
+          typeof group.selector!=='string' || (group.source!=null && typeof group.source!=='string') ||
+          (hasCode && !codePartPositions('instance',group.section).includes(group.position)))
+        throw new Error('Группе видимости нужны уникальное имя и параметр управления; при наличии кода требуется допустимая позиция.');
       names.add(group.name);
       function addBranch(label,operator,value,replacements) {
         const name=`${group.name} · ${label}`;
         conditions.push({name,parts:[{parameter:group.selector,operator,value}]});
-        codeParts.push({name,section:group.section,position:group.position,
+        if (hasCode) codeParts.push({name,section:group.section,position:group.position,
           conditionType:'true',condition:name,source:substitute(group.source,replacements),blockLocals:group.kind==='count'});
         return name;
       }
       if (group.kind==='source') {
         controller(group,'boolean');
-        if (!maskCppRawLiterals(group.source).includes('@value@')) throw new Error('Укажите @value@ для подстановки источника значения.');
+        if (hasCode && !maskCppRawLiterals(group.source).includes('@value@')) throw new Error('Укажите @value@ для подстановки источника значения.');
         bind(group.valueParameter,'parameter',addBranch('Параметр','==',false,{value:group.valueParameter}));
         bind(group.input,'input',addBranch('Вход','==',true,{value:group.input}));
       } else if (group.kind==='count') {
@@ -780,19 +781,22 @@
         return cppLocalBindings(source,watchedNames(),protectedNames,region,isGlobalValue,recordTypes);
       }
       function partsFromCode(text,items,instance,common,
-                             {protectedNames,protectedOffsets,region,isolateLocals=false,macro,checkVisibility,blockLocals}={}) {
-        const source=String(text || '');
+                             {protectedNames,protectedOffsets,region,isolateLocals=false,macro,checkVisibility,blockLocals,bodyRange}={}) {
+        const source=bodyRange?.context.source ?? String(text || '');
+        const rangeStart=bodyRange?.start ?? 0, rangeEnd=bodyRange?.end ?? source.length;
         const symbols=watchedNames();
-        const locals=region?analyzeLocals(source,protectedNames,region):null;
+        const locals=bodyRange?.context.locals ?? (region?analyzeLocals(source,protectedNames,region):null);
         const isValueName=locals?.isValueName || (name=>symbols.has(name));
-        const tokens=cppTokens(source);
+        const tokens=bodyRange?.context.tokens ?? cppTokens(source);
         const localBlock=blockLocals && region==='body' && tokens.some(({text,pos})=>locals.binding(text,pos)?.at===pos);
         if (localBlock) items.appendChild(plain('{\n'));
         const directives=userMacros.size && source.includes('#')?cppDirectives(source):[];
         let directiveIndex=0;
-        let cursor=0;
+        let cursor=rangeStart;
         for (let i=0;i<tokens.length;i++) {
           const {text:key,pos}=tokens[i];
+          if (pos<rangeStart) continue;
+          if (pos>=rangeEnd) break;
           if (protectedOffsets?.has(pos)) continue;
           const managedMacro=userMacros.get(key);
           const ownMacro=macro?.name===key && tokens[i-1]?.text==='define';
@@ -845,7 +849,7 @@
           } else items.appendChild(newTag(userIO.get(key)||userParams.get(key),contact,key));
           cursor=pos+key.length;
         }
-        items.appendChild(plain(source.slice(cursor)+(localBlock?'}\n':'')));
+        items.appendChild(plain(source.slice(cursor,rangeEnd)+(bodyRange?'\n':localBlock?'}\n':'')));
       }
       const pendingParts = new Map();
       function validateForeignNames(names, message) {
@@ -855,12 +859,15 @@
           const section=required(part,'section').textContent;
           const region=section==='setup'||section==='loop'?'body':'functions';
           for (const chunk of chunks || [{text:source,region}]) {
-            const tokens=cppTokens(chunk.text);
-            if (!tokens.some(token=>names.has(token.text))) continue;
-            const locals=cppLocalBindings(chunk.text,names,chunk.protectedNames,chunk.region,isGlobalValue);
-            const includes=chunk.text.includes('#')?cppDirectives(chunk.text).filter(d=>d.kind==='include'):[];
+            const body=chunk.bodyRange;
+            const text=body?.context.source ?? chunk.text;
+            const tokens=body?.context.tokens ?? cppTokens(text);
+            const contains=pos=>!body || (body.start<=pos && pos<body.end);
+            if (!tokens.some(token=>contains(token.pos) && names.has(token.text))) continue;
+            const locals=cppLocalBindings(text,names,chunk.protectedNames,chunk.region,isGlobalValue);
+            const includes=text.includes('#')?cppDirectives(text).filter(d=>d.kind==='include'):[];
             for (const [index,{text,pos}] of tokens.entries()) {
-              if (!names.has(text) || chunk.protectedOffsets?.has(pos) ||
+              if (!contains(pos) || !names.has(text) || chunk.protectedOffsets?.has(pos) ||
                   (chunk.macro?.parameters?.has(text) && !(chunk.macro.name===text && tokens[index-1]?.text==='define')) ||
                   includes.some(d=>d.position<=pos && pos<d.end)) continue;
               const access=cppNameAccess(tokens,index,locals.isValueName);
@@ -1441,7 +1448,7 @@
       b.codePart(inst,section,position,name,source,{common,isolateLocals,conditionType,condition,blockLocals,
         diagnosticTarget:{kind:'fragment',name,section}});
     }
-    return b.renderCode(inst,conditions,Boolean(options.state?.visibilityGroups?.length));
+    return b.renderCode(inst,conditions,Boolean(options.state?.visibilityGroups?.length || conditions.some(condition=>condition.fromIno)));
   }
   function emitNativeArrayParts(b,inst,plan,common) {
     for (const fragment of plan.fragments.filter(part=>part.common===common)) {
@@ -1457,8 +1464,97 @@
         {common,conditionType:fragment.conditionType,condition:fragment.condition,nativeTokens:fragment.tokens});
     }
   }
+  // The parser supplies complete top-level statements and lexical bindings. Only
+  // statements which actually reference annotated contacts require projection.
+  function projectAnnotatedAssignments(source, section, options, locals) {
+    const conditions=options.conditions ?? options.state?.conditions ?? [];
+    if (!Array.isArray(conditions) || !conditions.some(condition=>condition?.fromIno)) return [];
+    const state=options.state;
+    const variables=state.variables;
+    const bindings=new Map([...Object.entries(variables),...(state.defines || []).map(info=>[info.name,info])]);
+    const annotated=new Set(conditions.filter(condition=>condition.fromIno).map(condition=>condition.name));
+    const tokens=cppTokens(source);
+    const references=tokens.filter(({text,pos},index)=>{
+      const access=cppNameAccess(tokens,index,locals.isValueName);
+      return annotated.has(bindings.get(text)?.condition) && access!=='member' &&
+        (access!=='plain' || !locals.binding(text,pos));
+    });
+    if (!references.length) return [];
+    if (section==='loop' && options.enableInput)
+      throw new Error('visible: автоматическое разбиение loop недоступно с EN. Используйте явные условные фрагменты.');
+
+    // A skipped unguarded output assignment must not skip any user side effect.
+    // A fixed array element is safe only with a proven constant, in-range index.
+    const scalar=info=>info && RECOGNIZED.has(info.type) && info.type!=='String' &&
+      !info.volatile && !/\bvolatile\b/.test(info.qualifiers || '');
+    const arrayExtents=new Map();
+    for (const raw of state.static_declarations || []) {
+      const declaration=maskComments(typeof raw==='string'?raw:(raw.code||raw.text||'')).trim();
+      const primitive=PRIMITIVE_TYPE_REGEX.exec(declaration.replace(/^(?:(?:static|const)\s+)+/,''));
+      const array=primitive && /^([A-Za-z_]\w*)\s*\[\s*(\w+)\s*\]\s*(?:=|;)/.exec(primitive[2]);
+      if (!array || !scalar({type:primitive[1].replace(/\s+/g,' ')})) continue;
+      const extent=/^\d+$/.test(array[2])?array[2]:(state.defines || []).find(info=>info.name===array[2] && info.role!=='parameter')?.value;
+      if (/^[1-9]\d*$/.test(String(extent))) arrayExtents.set(array[1],BigInt(extent));
+    }
+    const operand='!?\\s*[A-Za-z_]\\w*(?:\\s*\\[\\s*(?:0|[1-9]\\d*)\\s*\\])?|[+-]?\\d+';
+    const simpleAssignment=new RegExp('^\\s*([A-Za-z_]\\w*)\\s*=\\s*('+operand+')(?:\\s*(==|!=|&&|\\|\\|)\\s*('+operand+'))?\\s*;$');
+    const directives=cppDirectives(source);
+    const pieces=[];
+    for (const [statementIndex,{start,end,hasElse}] of locals.topLevelStatements.entries()) {
+      const used=references.filter(token=>start<=token.pos && token.pos<end);
+      if (!used.length) continue;
+      const original=source.slice(start,end);
+      const statement=maskComments(original);
+      const fail=()=>{throw new Error('visible: безопасное разбиение '+section+' невозможно, строка '+
+        (source.slice(0,start).split('\n').length)+', «'+[...new Set(used.map(token=>token.text))].join(', ')+'»: '+
+        statement.trim().split('\n')[0].slice(0,180)+'. Используйте условный фрагмент.');};
+      const previous=locals.topLevelStatements[statementIndex-1];
+      if (directives.some(d=>d.position<end && d.end>start) ||
+          (previous && source.slice(previous.start,previous.end).endsWith(':'))) fail();
+      const guard=/^if\s*\(\s*([A-Za-z_]\w*)\s*(>=|<=|==|!=|>)\s*([+-]?\d+|true|false)\s*\)/.exec(statement);
+      const guardName=guard && start+statement.indexOf(guard[1],statement.indexOf('(')+1);
+      const guardCondition=guard && !locals.binding(guard[1],guardName) && conditions.find(condition=>
+        condition.fromIno && condition.parts.length===1 && condition.parts[0].parameter===guard[1] &&
+        condition.parts[0].operator===guard[2] && String(condition.parts[0].value)===guard[3] && !condition.parts[0].not);
+      if (guardCondition) {
+        const labels=new Set(locals.labels.filter(label=>start<=label.pos && label.pos<end).map(label=>label.name));
+        if (labels.size && tokens.some((token,index)=>token.text==='goto' &&
+            (token.pos<start || token.pos>=end) && labels.has(tokens[index+1]?.text))) fail();
+        // An else arm would need its own condition. An unbraced non-assignment
+        // retains the implicit scope of the original controlled statement.
+        if (hasElse!==false) fail();
+        const body=statement.slice(guard[0].length);
+        const wrapBody=cppTokens(body)[0]?.text!=='{' && !simpleAssignment.test(body);
+        pieces.push({start,end,bodyStart:start+guard[0].length,wrapBody,
+          condition:guardCondition.name,conditionType:'true'});
+        continue;
+      }
+      const match=simpleAssignment.exec(statement);
+      if (!match) fail();
+      const output=variables[match[1]];
+      if (!output || output.role!=='output' || !annotated.has(output.condition) || locals.binding(match[1],start))
+        throw new Error('visible: присваивание '+match[1]+' читает скрытый контакт или параметр без условия.');
+      if (!scalar(output)) fail();
+      for (const value of [match[2],match[4]].filter(Boolean)) {
+        const read=/^!?\s*([A-Za-z_]\w*)(?:\s*\[\s*(\d+)\s*\])?$/.exec(value);
+        if (!read || (read[2]===undefined && ['true','false'].includes(read[1]))) continue;
+        const name=read[1], index=read[2];
+        const offset=start+statement.indexOf(value)+value.indexOf(name);
+        const local=locals.binding(name,offset);
+        if (index!==undefined) {
+          if (local || !arrayExtents.has(name) || BigInt(index)>=arrayExtents.get(name)) fail();
+        } else if (!scalar(local?local.scalar:bindings.get(name))) fail();
+      }
+      pieces.push({start,end,bodyStart:start,condition:output.condition,conditionType:output.conditionType});
+    }
+    return pieces;
+  }
+
   function configureBlock(b,inst,options,inheritedParameters={},singleBlockPackage=true) {
     options=expandVisibilityGroups(options);
+    const annotatedConditions=options.conditions ?? options.state?.conditions;
+    if (Array.isArray(annotatedConditions) && annotatedConditions.some(condition=>condition?.fromIno))
+      options={...options,conditions:annotatedConditions,codeParts:options.codeParts ?? options.state?.codeParts};
     const state=options.state || {};
     if (state.nativeOutputBindings?.length && options.conditions===undefined) options={...options,conditions:state.conditions};
     const parameterState={...state,variables:{...inheritedParameters,...state.variables}};
@@ -1972,14 +2068,78 @@
       {common:true});
     b.codePart(inst,'declare','stop','Объявления и функции',
       declareChunks.map(chunk=>chunk.text).join(''),{chunks:declareChunks});
-    const setupLocals=analyzeSketchBody(options.setupCode,'setup');
-    const loopLocals=analyzeSketchBody(options.loopCode,'loop');
-    const setup=transformBody(options.setupCode,setupLocals);
-    let loop=transformBody(options.loopCode,loopLocals);
-    if (options.enableInput) loop='if (En) {\n'+loop+'\n}';
     const instanceScope={isolateLocals:options.allowMultipleInstances===true};
-    b.codePart(inst,'setup','stop','Инициализация','{\n'+setup+'\n}',instanceScope);
-    b.codePart(inst,'loop','stop','Основной цикл','{\n'+loop+'\n}',instanceScope);
+    function emitBody(section, body, name) {
+      body=String(body || '');
+      const locals=analyzeSketchBody(body,section);
+      const projected=projectAnnotatedAssignments(body,section,options,locals);
+      if (!projected.length) {
+        let transformed=transformBody(body,locals);
+        if (section==='loop' && options.enableInput) transformed='if (En) {\n'+transformed+'\n}';
+        b.codePart(inst,section,'stop',name,'{\n'+transformed+'\n}',instanceScope);
+        return;
+      }
+      const conditionalParams=new Set([...Object.entries(state.variables),...(state.defines || []).map(info=>[info.name,info])]
+        .filter(([,info])=>info.role==='parameter' && info.condition).map(([key])=>key));
+      function transformSelected(text, scope, conditional) {
+        const selected=key=>conditionalParams.has(key)===conditional;
+        const numbers=numericParams.filter(selected);
+        numbers.types=numericParams.types;
+        return window.ino2ubiStringParams.transformScoped(text,stringParams.filter(selected),numbers,scope,true);
+      }
+      const pieces=[];
+      let cursor=0;
+      for (const part of projected) {
+        pieces.push({text:body.slice(cursor,part.start)});
+        const offset=part.bodyStart;
+        const shifted={binding:(key,pos)=>locals.binding(key,pos+offset),
+          isValueName:(key,pos)=>locals.isValueName(key,pos+offset),
+          inLambda:pos=>locals.inLambda(pos+offset),isCapture:pos=>locals.isCapture(pos+offset)};
+        const text=transformSelected(body.slice(offset,part.end),shifted,true);
+        pieces.push({...part,text:part.wrapBody?'{\n'+text+'\n}':text});
+        cursor=part.end;
+      }
+      pieces.push({text:body.slice(cursor)});
+      // Keep one lexical body, even when FLProg omits some of the statements.
+      // Temporary comment boundaries survive the existing whole-body parameter
+      // transform. They are removed before any part is serialized.
+      let marker='__ino2ubi_visibility_boundary__';
+      while (body.includes(marker)) marker+='_';
+      const boundary=index=>`\n/*${marker}${index}*/\n`;
+      const combined='{\n'+pieces.map((part,index)=>boundary(index)+part.text).join('')+'\n}';
+      const transformed=transformSelected(combined,b.analyzeLocals(combined),false);
+      let full='', previous=0;
+      for (let i=0;i<pieces.length;i++) {
+        const at=transformed.indexOf(boundary(i),previous);
+        if (at<0) throw new Error('visible: потеря границы условного фрагмента.');
+        full+=transformed.slice(previous,at);
+        if (i>0) pieces[i-1].end=full.length;
+        pieces[i].start=i===0?0:full.length;
+        previous=at+boundary(i).length;
+      }
+      full+=transformed.slice(previous);
+      pieces.at(-1).end=full.length;
+      const context={source:full,tokens:cppTokens(full),locals:b.analyzeLocals(full)};
+      // Interleaved ordinary statements and references to locals declared in an
+      // adjacent fragment require the native ordered layout on UBI re-import.
+      const linked=pieces.some((part,index)=>{
+        const tokens=context.tokens.filter(token=>part.start<=token.pos && token.pos<part.end);
+        if (!part.condition) return index>0 && tokens.some(token=>!['{','}'].includes(token.text));
+        return tokens.some(({text,pos})=>{
+          const binding=context.locals.binding(text,pos);
+          return binding && (binding.at<part.start || binding.at>=part.end);
+        });
+      });
+      for (const [index,part] of pieces.entries()) {
+        const text=full.slice(part.start,part.end);
+        if (!text.trim()) continue;
+        b.codePart(inst,section,'stop',`${name}${linked?' · связанные фрагменты':''} · ${index+1}`,text,{
+          ...instanceScope,conditionType:part.conditionType || 'none',condition:part.condition,
+          chunks:[{text,region:'body',...instanceScope,bodyRange:{context,start:part.start,end:part.end}}]});
+      }
+    }
+    emitBody('setup',options.setupCode,'Инициализация');
+    emitBody('loop',options.loopCode,'Основной цикл');
     const visibilityWarnings=configureCodeParts(b,inst,options,instanceScope.isolateLocals);
     const deps=includesFromSource;
     const unmatched=deps.filter(s=>!(hpp && s===headerName));

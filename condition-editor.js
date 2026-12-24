@@ -228,7 +228,7 @@
         const parts = expression(form, operands, existing?.parts || [{}], true);
         scope.addEventListener('change', parts.refresh);
         return () => {
-          const condition = { name: name.value.trim(), scope: scope.value, parts: parts.read() };
+          const condition = { ...existing, name: name.value.trim(), scope: scope.value, parts: parts.read() };
           const draft = { ...project, conditions: replaceAt(items, index, condition) };
           return existing && existing.name !== condition.name
             ? mapBindings(draft, item => item.condition === existing.name ? { ...item, condition: condition.name } : item)
@@ -358,8 +358,16 @@
         section.addEventListener('change',()=>refreshPosition(position.value));
         const source=field(form,'Шаблон C++','textarea',existing?.source);
         source.dataset.syntaxField = 'group';
+        hint.textContent += ' Для управления только видимостью оставьте шаблон пустым.';
+        function refreshCodeFields() {
+          const empty=!source.value.trim();
+          section.closest('.form-row').hidden=empty;
+          position.closest('.form-row').hidden=empty;
+        }
+        source.addEventListener('input',refreshCodeFields);
+        refreshCodeFields();
         return ()=>({...project,visibilityGroups:replaceAt(groups,index,{kind,name:name.value.trim(),selector:selector.value,
-          section:section.value,position:position.value,source:source.value,...members()})});
+          ...(source.value.trim()?{section:section.value,position:position.value,source:source.value}:{}),...members()})});
       },existing && (()=>({...project,visibilityGroups:replaceAt(groups,index)})));
     }
 

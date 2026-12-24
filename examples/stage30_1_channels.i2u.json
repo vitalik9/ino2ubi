@@ -1,0 +1,503 @@
+{
+  "format": "ino2ubi-project-v1",
+  "version": 1,
+  "code": "long activeCount = 5; // par: Активных каналов\nbool fb1 = false; // in: fb1\nbool fb2 = false; // in: fb2 | visible: activeCount >= 2\nbool fb3 = false; // in: fb3 | visible: activeCount >= 3\nbool fb4 = false; // in: fb4 | visible: activeCount >= 4\nbool fb5 = false; // in: fb5 | visible: activeCount >= 5\nbool fb6 = false; // in: fb6 | visible: activeCount >= 6\nbool fb7 = false; // in: fb7 | visible: activeCount >= 7\nbool fb8 = false; // in: fb8 | visible: activeCount >= 8\nbool fb9 = false; // in: fb9 | visible: activeCount >= 9\nbool fb10 = false; // in: fb10 | visible: activeCount >= 10\nbool out1 = false; // out: out1\nbool out2 = false; // out: out2 | visible: activeCount >= 2\nbool out3 = false; // out: out3 | visible: activeCount >= 3\nbool out4 = false; // out: out4 | visible: activeCount >= 4\nbool out5 = false; // out: out5 | visible: activeCount >= 5\nbool out6 = false; // out: out6 | visible: activeCount >= 6\nbool out7 = false; // out: out7 | visible: activeCount >= 7\nbool out8 = false; // out: out8 | visible: activeCount >= 8\nbool out9 = false; // out: out9 | visible: activeCount >= 9\nbool out10 = false; // out: out10 | visible: activeCount >= 10\nbool invert10 = false; // par: Инверсия канала 10 | visible: activeCount >= 10\nvoid setup() {}\nvoid loop() {\n  out1 = fb1;\n  out2 = fb2;\n  out3 = fb3;\n  out4 = fb4;\n  out5 = fb5;\n  out6 = fb6;\n  out7 = fb7;\n  out8 = fb8;\n  out9 = fb9;\n  out10 = fb10 != invert10;\n}\n",
+  "parsed": {
+    "variables": {
+      "activeCount": {
+        "type": "long",
+        "default": "5",
+        "role": "parameter",
+        "qualifiers": "",
+        "alias": "Активных каналов",
+        "choices": null,
+        "description": "",
+        "position": 0
+      },
+      "fb1": {
+        "type": "bool",
+        "default": "false",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "fb1",
+        "choices": null,
+        "description": "",
+        "position": 47
+      },
+      "fb2": {
+        "type": "bool",
+        "default": "false",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "fb2",
+        "choices": null,
+        "description": "",
+        "position": 76,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 2"
+      },
+      "fb3": {
+        "type": "bool",
+        "default": "false",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "fb3",
+        "choices": null,
+        "description": "",
+        "position": 133,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 3"
+      },
+      "fb4": {
+        "type": "bool",
+        "default": "false",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "fb4",
+        "choices": null,
+        "description": "",
+        "position": 190,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 4"
+      },
+      "fb5": {
+        "type": "bool",
+        "default": "false",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "fb5",
+        "choices": null,
+        "description": "",
+        "position": 247,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 5"
+      },
+      "fb6": {
+        "type": "bool",
+        "default": "false",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "fb6",
+        "choices": null,
+        "description": "",
+        "position": 304,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 6"
+      },
+      "fb7": {
+        "type": "bool",
+        "default": "false",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "fb7",
+        "choices": null,
+        "description": "",
+        "position": 361,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 7"
+      },
+      "fb8": {
+        "type": "bool",
+        "default": "false",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "fb8",
+        "choices": null,
+        "description": "",
+        "position": 418,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 8"
+      },
+      "fb9": {
+        "type": "bool",
+        "default": "false",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "fb9",
+        "choices": null,
+        "description": "",
+        "position": 475,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 9"
+      },
+      "fb10": {
+        "type": "bool",
+        "default": "false",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "fb10",
+        "choices": null,
+        "description": "",
+        "position": 532,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 10"
+      },
+      "out1": {
+        "type": "bool",
+        "default": "false",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "out1",
+        "choices": null,
+        "description": "",
+        "position": 592
+      },
+      "out2": {
+        "type": "bool",
+        "default": "false",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "out2",
+        "choices": null,
+        "description": "",
+        "position": 624,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 2"
+      },
+      "out3": {
+        "type": "bool",
+        "default": "false",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "out3",
+        "choices": null,
+        "description": "",
+        "position": 684,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 3"
+      },
+      "out4": {
+        "type": "bool",
+        "default": "false",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "out4",
+        "choices": null,
+        "description": "",
+        "position": 744,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 4"
+      },
+      "out5": {
+        "type": "bool",
+        "default": "false",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "out5",
+        "choices": null,
+        "description": "",
+        "position": 804,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 5"
+      },
+      "out6": {
+        "type": "bool",
+        "default": "false",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "out6",
+        "choices": null,
+        "description": "",
+        "position": 864,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 6"
+      },
+      "out7": {
+        "type": "bool",
+        "default": "false",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "out7",
+        "choices": null,
+        "description": "",
+        "position": 924,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 7"
+      },
+      "out8": {
+        "type": "bool",
+        "default": "false",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "out8",
+        "choices": null,
+        "description": "",
+        "position": 984,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 8"
+      },
+      "out9": {
+        "type": "bool",
+        "default": "false",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "out9",
+        "choices": null,
+        "description": "",
+        "position": 1044,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 9"
+      },
+      "out10": {
+        "type": "bool",
+        "default": "false",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "out10",
+        "choices": null,
+        "description": "",
+        "position": 1104,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 10"
+      },
+      "invert10": {
+        "type": "bool",
+        "default": "false",
+        "role": "parameter",
+        "qualifiers": "",
+        "alias": "Инверсия канала 10",
+        "choices": null,
+        "description": "",
+        "position": 1167,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 10"
+      }
+    },
+    "functions": {},
+    "entry_points": [
+      "setup",
+      "loop"
+    ],
+    "global_section_raw": "long activeCount = 5; // par: Активных каналов\nbool fb1 = false; // in: fb1\nbool fb2 = false; // in: fb2 | visible: activeCount >= 2\nbool fb3 = false; // in: fb3 | visible: activeCount >= 3\nbool fb4 = false; // in: fb4 | visible: activeCount >= 4\nbool fb5 = false; // in: fb5 | visible: activeCount >= 5\nbool fb6 = false; // in: fb6 | visible: activeCount >= 6\nbool fb7 = false; // in: fb7 | visible: activeCount >= 7\nbool fb8 = false; // in: fb8 | visible: activeCount >= 8\nbool fb9 = false; // in: fb9 | visible: activeCount >= 9\nbool fb10 = false; // in: fb10 | visible: activeCount >= 10\nbool out1 = false; // out: out1\nbool out2 = false; // out: out2 | visible: activeCount >= 2\nbool out3 = false; // out: out3 | visible: activeCount >= 3\nbool out4 = false; // out: out4 | visible: activeCount >= 4\nbool out5 = false; // out: out5 | visible: activeCount >= 5\nbool out6 = false; // out: out6 | visible: activeCount >= 6\nbool out7 = false; // out: out7 | visible: activeCount >= 7\nbool out8 = false; // out: out8 | visible: activeCount >= 8\nbool out9 = false; // out: out9 | visible: activeCount >= 9\nbool out10 = false; // out: out10 | visible: activeCount >= 10\nbool invert10 = false; // par: Инверсия канала 10 | visible: activeCount >= 10",
+    "global_declarations_raw": "long activeCount = 5; // par: Активных каналов\nbool fb1 = false; // in: fb1\nbool fb2 = false; // in: fb2 | visible: activeCount >= 2\nbool fb3 = false; // in: fb3 | visible: activeCount >= 3\nbool fb4 = false; // in: fb4 | visible: activeCount >= 4\nbool fb5 = false; // in: fb5 | visible: activeCount >= 5\nbool fb6 = false; // in: fb6 | visible: activeCount >= 6\nbool fb7 = false; // in: fb7 | visible: activeCount >= 7\nbool fb8 = false; // in: fb8 | visible: activeCount >= 8\nbool fb9 = false; // in: fb9 | visible: activeCount >= 9\nbool fb10 = false; // in: fb10 | visible: activeCount >= 10\nbool out1 = false; // out: out1\nbool out2 = false; // out: out2 | visible: activeCount >= 2\nbool out3 = false; // out: out3 | visible: activeCount >= 3\nbool out4 = false; // out: out4 | visible: activeCount >= 4\nbool out5 = false; // out: out5 | visible: activeCount >= 5\nbool out6 = false; // out: out6 | visible: activeCount >= 6\nbool out7 = false; // out: out7 | visible: activeCount >= 7\nbool out8 = false; // out: out8 | visible: activeCount >= 8\nbool out9 = false; // out: out9 | visible: activeCount >= 9\nbool out10 = false; // out: out10 | visible: activeCount >= 10\nbool invert10 = false; // par: Инверсия канала 10 | visible: activeCount >= 10\n               \n             \n             \n             \n             \n             \n             \n             \n             \n             \n             \n                           \n \n",
+    "global_includes": [],
+    "defines": [],
+    "extra_declarations": [],
+    "static_declarations": [],
+    "declaration_order": [
+      {
+        "kind": "variable",
+        "name": "activeCount",
+        "position": 0
+      },
+      {
+        "kind": "variable",
+        "name": "fb1",
+        "position": 47
+      },
+      {
+        "kind": "variable",
+        "name": "fb2",
+        "position": 76
+      },
+      {
+        "kind": "variable",
+        "name": "fb3",
+        "position": 133
+      },
+      {
+        "kind": "variable",
+        "name": "fb4",
+        "position": 190
+      },
+      {
+        "kind": "variable",
+        "name": "fb5",
+        "position": 247
+      },
+      {
+        "kind": "variable",
+        "name": "fb6",
+        "position": 304
+      },
+      {
+        "kind": "variable",
+        "name": "fb7",
+        "position": 361
+      },
+      {
+        "kind": "variable",
+        "name": "fb8",
+        "position": 418
+      },
+      {
+        "kind": "variable",
+        "name": "fb9",
+        "position": 475
+      },
+      {
+        "kind": "variable",
+        "name": "fb10",
+        "position": 532
+      },
+      {
+        "kind": "variable",
+        "name": "out1",
+        "position": 592
+      },
+      {
+        "kind": "variable",
+        "name": "out2",
+        "position": 624
+      },
+      {
+        "kind": "variable",
+        "name": "out3",
+        "position": 684
+      },
+      {
+        "kind": "variable",
+        "name": "out4",
+        "position": 744
+      },
+      {
+        "kind": "variable",
+        "name": "out5",
+        "position": 804
+      },
+      {
+        "kind": "variable",
+        "name": "out6",
+        "position": 864
+      },
+      {
+        "kind": "variable",
+        "name": "out7",
+        "position": 924
+      },
+      {
+        "kind": "variable",
+        "name": "out8",
+        "position": 984
+      },
+      {
+        "kind": "variable",
+        "name": "out9",
+        "position": 1044
+      },
+      {
+        "kind": "variable",
+        "name": "out10",
+        "position": 1104
+      },
+      {
+        "kind": "variable",
+        "name": "invert10",
+        "position": 1167
+      }
+    ],
+    "conditions": [
+      {
+        "name": "visible: activeCount >= 2",
+        "parts": [
+          {
+            "parameter": "activeCount",
+            "operator": ">=",
+            "value": "2"
+          }
+        ],
+        "fromIno": true
+      },
+      {
+        "name": "visible: activeCount >= 3",
+        "parts": [
+          {
+            "parameter": "activeCount",
+            "operator": ">=",
+            "value": "3"
+          }
+        ],
+        "fromIno": true
+      },
+      {
+        "name": "visible: activeCount >= 4",
+        "parts": [
+          {
+            "parameter": "activeCount",
+            "operator": ">=",
+            "value": "4"
+          }
+        ],
+        "fromIno": true
+      },
+      {
+        "name": "visible: activeCount >= 5",
+        "parts": [
+          {
+            "parameter": "activeCount",
+            "operator": ">=",
+            "value": "5"
+          }
+        ],
+        "fromIno": true
+      },
+      {
+        "name": "visible: activeCount >= 6",
+        "parts": [
+          {
+            "parameter": "activeCount",
+            "operator": ">=",
+            "value": "6"
+          }
+        ],
+        "fromIno": true
+      },
+      {
+        "name": "visible: activeCount >= 7",
+        "parts": [
+          {
+            "parameter": "activeCount",
+            "operator": ">=",
+            "value": "7"
+          }
+        ],
+        "fromIno": true
+      },
+      {
+        "name": "visible: activeCount >= 8",
+        "parts": [
+          {
+            "parameter": "activeCount",
+            "operator": ">=",
+            "value": "8"
+          }
+        ],
+        "fromIno": true
+      },
+      {
+        "name": "visible: activeCount >= 9",
+        "parts": [
+          {
+            "parameter": "activeCount",
+            "operator": ">=",
+            "value": "9"
+          }
+        ],
+        "fromIno": true
+      },
+      {
+        "name": "visible: activeCount >= 10",
+        "parts": [
+          {
+            "parameter": "activeCount",
+            "operator": ">=",
+            "value": "10"
+          }
+        ],
+        "fromIno": true
+      }
+    ]
+  },
+  "settings": {
+    "blockName": "stage30_1_channels",
+    "blockDescription": "Автоматически сгенерированный блок",
+    "enableInput": false,
+    "allowMultipleInstances": false,
+    "remoteXYEepromOffset": "0",
+    "remoteXYBidirectional": true,
+    "exportMode": "professional",
+    "professionalHeader": "",
+    "professionalHeaderFilename": "",
+    "targetProfile": "esp32-arduino-2.0.17"
+  }
+}

@@ -1,0 +1,1197 @@
+{
+  "format": "ino2ubi-project-v1",
+  "version": 1,
+  "code": "/* Название блока: CascadeLine10\n   Назначение: Каскадное включение/выключение технологической линии до 10 каналов с контролем обратных связей и сохранением аварии в EEPROM.\n   Алгоритм:\n   - В setup() один раз инициализирует EEPROM (для ESP32 / ESP8266 / STM32) и внутренние массивы.\n   - При первом проходе loop() восстанавливает индекс аварии из EEPROM и инициализирует таймеры.\n   - Читает видимые входы fb1..fb10 во внутренние переменные/массив fbs[] с учётом activeCount >= N.\n   - По фронту cmdStart (при targetId == blockId) запускает каскадный пуск от 1-го канала к активному пределу с проверкой fbs[] и задержкой delayTime.\n   - По фронту cmdStop (при targetId == blockId) запускает каскадный останов (от конца при stopFromEnd == true или с начала).\n   - Контролирует рассогласование outs[]/fbs[] по таймауту fbTimeout для активных каналов при currentMode == true; при аварии фиксирует faultIdx, запрашивает импульс pulseOut, гасит каналы до виновника включительно и пишет код аварии в EEPROM.\n   - По фронту ackFault сбрасывает аварию и очищает запись в EEPROM.\n   - Формирует isReady по совпадению outs[] и fbs[] на активных каналах.\n   Входы: cmdStart, cmdStop, stopFromEnd, targetId, ackFault, fb1..fb10 (fb2..fb10 с visible: activeCount >= N).\n   Выходы: isReady, faultIdx, pulseOut, out1..out10 (out2..out10 с visible: activeCount >= N).\n   Параметры: blockId (ID блока), activeCount (число активных каналов), delayTime (мс), fbTimeout (мс).\n   Начальное состояние: выходы и внутренние массивы сброшены, авария считывается из EEPROM при первом проходе loop.\n   Зависимости: Arduino.h, EEPROM.h.\n*/\n#include <Arduino.h>\n#include <EEPROM.h>\n\n#define BLOCK_MAX_CHANNELS 10\n\nbool cmdStart = false; // in: cmdStart\nbool cmdStop = false; // in: cmdStop\nbool stopFromEnd = false; // in: stopFromEnd\nlong targetId = 0; // in: targetId\n\nbool fb1 = false; // in: fb1\nbool fb2 = false; // in: fb2 | visible: activeCount >= 2\nbool fb3 = false; // in: fb3 | visible: activeCount >= 3\nbool fb4 = false; // in: fb4 | visible: activeCount >= 4\nbool fb5 = false; // in: fb5 | visible: activeCount >= 5\nbool fb6 = false; // in: fb6 | visible: activeCount >= 6\nbool fb7 = false; // in: fb7 | visible: activeCount >= 7\nbool fb8 = false; // in: fb8 | visible: activeCount >= 8\nbool fb9 = false; // in: fb9 | visible: activeCount >= 9\nbool fb10 = false; // in: fb10 | visible: activeCount >= 10\nbool ackFault = false; // in: ackFault\n\nbool out1 = false; // out: out1\nbool out2 = false; // out: out2 | visible: activeCount >= 2\nbool out3 = false; // out: out3 | visible: activeCount >= 3\nbool out4 = false; // out: out4 | visible: activeCount >= 4\nbool out5 = false; // out: out5 | visible: activeCount >= 5\nbool out6 = false; // out: out6 | visible: activeCount >= 6\nbool out7 = false; // out: out7 | visible: activeCount >= 7\nbool out8 = false; // out: out8 | visible: activeCount >= 8\nbool out9 = false; // out: out9 | visible: activeCount >= 9\nbool out10 = false; // out: out10 | visible: activeCount >= 10\nbool isReady = false; // out: isReady\nlong faultIdx = 0; // out: faultIdx\nbool pulseOut = false; // out: pulseOut\n\nlong blockId = 1; // par: ID блока | description: Уникальный адрес блока для cmdStart/cmdStop и смещения EEPROM\nlong activeCount = 5; // par: Активных каналов | description: Количество отображаемых и рабочих каналов (1..10)\nlong delayTime = 2000; // par: Задержка шага (мс) | description: Пауза между включением/выключением соседних каналов\nlong fbTimeout = 3000; // par: Таймаут обратной связи (мс) | description: Допустимое время рассогласования выхода и датчика\n\nbool fbInternal1 = false; // variable\nbool fbInternal2 = false; // variable\nbool fbInternal3 = false; // variable\nbool fbInternal4 = false; // variable\nbool fbInternal5 = false; // variable\nbool fbInternal6 = false; // variable\nbool fbInternal7 = false; // variable\nbool fbInternal8 = false; // variable\nbool fbInternal9 = false; // variable\nbool fbInternal10 = false; // variable\n\nbool outInternal1 = false; // variable\nbool outInternal2 = false; // variable\nbool outInternal3 = false; // variable\nbool outInternal4 = false; // variable\nbool outInternal5 = false; // variable\nbool outInternal6 = false; // variable\nbool outInternal7 = false; // variable\nbool outInternal8 = false; // variable\nbool outInternal9 = false; // variable\nbool outInternal10 = false; // variable\n\nbool fbs[BLOCK_MAX_CHANNELS] = {false}; // variable\nbool outs[BLOCK_MAX_CHANNELS] = {false}; // variable\nunsigned long fbTimers[BLOCK_MAX_CHANNELS] = {0}; // variable\n\nbool anyFault = false; // variable\nbool isRunning = false; // variable\nbool currentMode = false; // variable\nlong validCount = 5; // variable\nbool lastStart = false; // variable\nbool lastStop = false; // variable\nbool oldAck = false; // variable\nbool latched = false; // variable\nbool initDone = false; // variable\nbool pulseActive = false; // variable\nunsigned long seqTmr = 0; // variable\nint memAddr = 0; // variable\n\nstatic long clampChannelCount(long value) {\n  if (value < 1) return 1;\n  if (value > BLOCK_MAX_CHANNELS) return BLOCK_MAX_CHANNELS;\n  return value;\n}\n\nstatic void commitEepromIfNeeded() {\n#if defined(ARDUINO_ARCH_STM32) || defined(ESP8266) || defined(ESP32)\n  EEPROM.commit();\n#endif\n}\n\nvoid setup() {\n  isRunning = false;\n  currentMode = false;\n  validCount = BLOCK_MAX_CHANNELS;\n  lastStart = false;\n  lastStop = false;\n  oldAck = false;\n  latched = false;\n  anyFault = false;\n  faultIdx = 0;\n  isReady = false;\n  initDone = false;\n  pulseActive = false;\n  pulseOut = false;\n  memAddr = 0;\n\n  for (int i = 0; i < BLOCK_MAX_CHANNELS; i++) {\n    fbs[i] = false;\n    outs[i] = false;\n    fbTimers[i] = 0;\n  }\n\n#if defined(ARDUINO_ARCH_STM32) || defined(ESP8266) || defined(ESP32)\n  EEPROM.begin(512);\n#endif\n}\n\nvoid loop() {\n  unsigned long nowMs = millis();\n\n  // 1. Однократная инициализация параметров и восстановление аварии из EEPROM\n  if (!initDone) {\n    validCount = clampChannelCount(activeCount);\n    memAddr = (int)((blockId - 1) * 2);\n    if (memAddr < 0) memAddr = 0;\n\n    byte savedFault = EEPROM.read(memAddr);\n    if (savedFault > BLOCK_MAX_CHANNELS) {\n      EEPROM.write(memAddr, 0);\n      commitEepromIfNeeded();\n      savedFault = 0;\n    }\n\n    if (savedFault >= 1 && savedFault <= BLOCK_MAX_CHANNELS) {\n      faultIdx = (long)savedFault;\n      anyFault = true;\n      latched = true;\n    } else {\n      faultIdx = 0;\n      anyFault = false;\n      latched = false;\n    }\n\n    for (int i = 0; i < BLOCK_MAX_CHANNELS; i++) {\n      fbTimers[i] = nowMs;\n    }\n\n    initDone = true;\n  }\n\n  validCount = clampChannelCount(activeCount);\n\n  // Безопасное чтение условных входов во внутренние переменные без роли\n  fbInternal1 = fb1;\n  fbInternal2 = false;\n  if (activeCount >= 2) fbInternal2 = fb2;\n  fbInternal3 = false;\n  if (activeCount >= 3) fbInternal3 = fb3;\n  fbInternal4 = false;\n  if (activeCount >= 4) fbInternal4 = fb4;\n  fbInternal5 = false;\n  if (activeCount >= 5) fbInternal5 = fb5;\n  fbInternal6 = false;\n  if (activeCount >= 6) fbInternal6 = fb6;\n  fbInternal7 = false;\n  if (activeCount >= 7) fbInternal7 = fb7;\n  fbInternal8 = false;\n  if (activeCount >= 8) fbInternal8 = fb8;\n  fbInternal9 = false;\n  if (activeCount >= 9) fbInternal9 = fb9;\n  fbInternal10 = false;\n  if (activeCount >= 10) fbInternal10 = fb10;\n\n  fbs[0] = fbInternal1;\n  fbs[1] = fbInternal2;\n  fbs[2] = fbInternal3;\n  fbs[3] = fbInternal4;\n  fbs[4] = fbInternal5;\n  fbs[5] = fbInternal6;\n  fbs[6] = fbInternal7;\n  fbs[7] = fbInternal8;\n  fbs[8] = fbInternal9;\n  fbs[9] = fbInternal10;\n\n  // 2. Сброс аварии по переднему фронту ackFault\n  if (ackFault && !oldAck) {\n    anyFault = false;\n    faultIdx = 0;\n    latched = false;\n\n    EEPROM.write(memAddr, 0);\n    commitEepromIfNeeded();\n\n    for (int i = 0; i < BLOCK_MAX_CHANNELS; i++) {\n      fbTimers[i] = nowMs;\n    }\n  }\n  oldAck = ackFault;\n\n  // Безопасный сброс неактивных элементов внутренних массивов\n  for (int i = 0; i < BLOCK_MAX_CHANNELS; i++) {\n    if (i >= validCount) {\n      outs[i] = false;\n      fbs[i] = false;\n      fbTimers[i] = nowMs;\n    }\n  }\n\n  // Если сохранённый индекс аварии вышел за новый диапазон — сбрасываем\n  if (anyFault && faultIdx > validCount) {\n    faultIdx = 0;\n    anyFault = false;\n    latched = false;\n  }\n\n  // 3. Контроль обратных связей среди активных каналов\n  unsigned long fbLimit = fbTimeout > 0 ? (unsigned long)fbTimeout : 0UL;\n  for (int i = 0; i < validCount; i++) {\n    if (!currentMode) {\n      fbTimers[i] = nowMs;\n      continue;\n    }\n\n    bool mismatch = (outs[i] && !fbs[i]) || (!outs[i] && fbs[i]);\n    if (mismatch) {\n      if ((unsigned long)(nowMs - fbTimers[i]) >= fbLimit) {\n        if (!latched) {\n          anyFault = true;\n          faultIdx = (long)(i + 1);\n          latched = true;\n          pulseActive = true;\n\n          EEPROM.write(memAddr, (byte)faultIdx);\n          commitEepromIfNeeded();\n        }\n      }\n    } else {\n      fbTimers[i] = nowMs;\n    }\n  }\n\n  // 4. Аварийная отсечка до виновника включительно\n  if (anyFault && latched && faultIdx > 0) {\n    long zeroBasedIdx = faultIdx - 1;\n    for (int i = 0; i < validCount; i++) {\n      if (i <= zeroBasedIdx) {\n        outs[i] = false;\n      }\n    }\n  }\n\n  // 5. Команды пуска и остановки с проверкой targetId\n  if (cmdStart && !lastStart) {\n    if (targetId == blockId) {\n      isRunning = true;\n      currentMode = true;\n      seqTmr = nowMs;\n      for (int i = 0; i < validCount; i++) {\n        fbTimers[i] = nowMs;\n      }\n    }\n  }\n  lastStart = cmdStart;\n\n  if (cmdStop && !lastStop) {\n    if (targetId == blockId) {\n      isRunning = true;\n      currentMode = false;\n      seqTmr = nowMs;\n      pulseActive = true;\n    }\n  }\n  lastStop = cmdStop;\n\n  // 6. Каскадный пуск / останов\n  unsigned long stepDelay = delayTime > 0 ? (unsigned long)delayTime : 0UL;\n  if (currentMode) {\n    if (anyFault) {\n      isRunning = false;\n    }\n\n    if (isRunning) {\n      bool priorElementsReady = true;\n      for (int i = 0; i < validCount; i++) {\n        if (outs[i] && !fbs[i]) {\n          priorElementsReady = false;\n          break;\n        }\n      }\n\n      if (priorElementsReady) {\n        long nextToTurnOn = -1;\n        for (int i = 0; i < validCount; i++) {\n          if (!outs[i]) {\n            nextToTurnOn = i;\n            break;\n          }\n        }\n\n        if (nextToTurnOn != -1) {\n          if ((unsigned long)(nowMs - seqTmr) >= stepDelay) {\n            outs[nextToTurnOn] = true;\n            fbTimers[nextToTurnOn] = nowMs;\n            seqTmr = nowMs;\n          }\n        } else {\n          isRunning = false;\n        }\n      }\n    }\n  } else {\n    if (isRunning) {\n      long nextToTurnOff = -1;\n      if (stopFromEnd) {\n        for (int i = (int)(validCount - 1); i >= 0; i--) {\n          if (outs[i]) {\n            nextToTurnOff = i;\n            break;\n          }\n        }\n      } else {\n        for (int i = 0; i < validCount; i++) {\n          if (outs[i]) {\n            nextToTurnOff = i;\n            break;\n          }\n        }\n      }\n\n      if (nextToTurnOff != -1) {\n        if ((unsigned long)(nowMs - seqTmr) >= stepDelay) {\n          outs[nextToTurnOff] = false;\n          fbTimers[nextToTurnOff] = nowMs;\n          seqTmr = nowMs;\n        }\n      } else {\n        isRunning = false;\n      }\n    }\n  }\n\n  // 7. Готовность линии по активным каналам\n  bool readyCheck = !anyFault;\n  for (int i = 0; i < validCount; i++) {\n    if (!outs[i] || !fbs[i]) {\n      readyCheck = false;\n      break;\n    }\n  }\n  isReady = readyCheck;\n\n  // Простое присваивание импульсного выхода (при необходимости вынесите в фрагмент INO2UBI)\n  pulseOut = pulseActive;\n  pulseActive = false;\n\n  // Выгрузка состояния на выходы\n  outInternal1 = outs[0];\n  outInternal2 = outs[1];\n  outInternal3 = outs[2];\n  outInternal4 = outs[3];\n  outInternal5 = outs[4];\n  outInternal6 = outs[5];\n  outInternal7 = outs[6];\n  outInternal8 = outs[7];\n  outInternal9 = outs[8];\n  outInternal10 = outs[9];\n\n  out1 = outInternal1;\n  out2 = outInternal2;\n  out3 = outInternal3;\n  out4 = outInternal4;\n  out5 = outInternal5;\n  out6 = outInternal6;\n  out7 = outInternal7;\n  out8 = outInternal8;\n  out9 = outInternal9;\n  out10 = outInternal10;\n}",
+  "parsed": {
+    "variables": {
+      "cmdStart": {
+        "type": "bool",
+        "default": "false",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "cmdStart",
+        "choices": null,
+        "description": "",
+        "position": 1687
+      },
+      "cmdStop": {
+        "type": "bool",
+        "default": "false",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "cmdStop",
+        "choices": null,
+        "description": "",
+        "position": 1726
+      },
+      "stopFromEnd": {
+        "type": "bool",
+        "default": "false",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "stopFromEnd",
+        "choices": null,
+        "description": "",
+        "position": 1763
+      },
+      "targetId": {
+        "type": "long",
+        "default": "0",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "targetId",
+        "choices": null,
+        "description": "",
+        "position": 1808
+      },
+      "fb1": {
+        "type": "bool",
+        "default": "false",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "fb1",
+        "choices": null,
+        "description": "",
+        "position": 1844
+      },
+      "fb2": {
+        "type": "bool",
+        "default": "false",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "fb2",
+        "choices": null,
+        "description": "",
+        "position": 1873,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 2"
+      },
+      "fb3": {
+        "type": "bool",
+        "default": "false",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "fb3",
+        "choices": null,
+        "description": "",
+        "position": 1930,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 3"
+      },
+      "fb4": {
+        "type": "bool",
+        "default": "false",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "fb4",
+        "choices": null,
+        "description": "",
+        "position": 1987,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 4"
+      },
+      "fb5": {
+        "type": "bool",
+        "default": "false",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "fb5",
+        "choices": null,
+        "description": "",
+        "position": 2044,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 5"
+      },
+      "fb6": {
+        "type": "bool",
+        "default": "false",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "fb6",
+        "choices": null,
+        "description": "",
+        "position": 2101,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 6"
+      },
+      "fb7": {
+        "type": "bool",
+        "default": "false",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "fb7",
+        "choices": null,
+        "description": "",
+        "position": 2158,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 7"
+      },
+      "fb8": {
+        "type": "bool",
+        "default": "false",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "fb8",
+        "choices": null,
+        "description": "",
+        "position": 2215,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 8"
+      },
+      "fb9": {
+        "type": "bool",
+        "default": "false",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "fb9",
+        "choices": null,
+        "description": "",
+        "position": 2272,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 9"
+      },
+      "fb10": {
+        "type": "bool",
+        "default": "false",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "fb10",
+        "choices": null,
+        "description": "",
+        "position": 2329,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 10"
+      },
+      "ackFault": {
+        "type": "bool",
+        "default": "false",
+        "role": "input",
+        "qualifiers": "",
+        "alias": "ackFault",
+        "choices": null,
+        "description": "",
+        "position": 2389
+      },
+      "out1": {
+        "type": "bool",
+        "default": "false",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "out1",
+        "choices": null,
+        "description": "",
+        "position": 2429
+      },
+      "out2": {
+        "type": "bool",
+        "default": "false",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "out2",
+        "choices": null,
+        "description": "",
+        "position": 2461,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 2"
+      },
+      "out3": {
+        "type": "bool",
+        "default": "false",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "out3",
+        "choices": null,
+        "description": "",
+        "position": 2521,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 3"
+      },
+      "out4": {
+        "type": "bool",
+        "default": "false",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "out4",
+        "choices": null,
+        "description": "",
+        "position": 2581,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 4"
+      },
+      "out5": {
+        "type": "bool",
+        "default": "false",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "out5",
+        "choices": null,
+        "description": "",
+        "position": 2641,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 5"
+      },
+      "out6": {
+        "type": "bool",
+        "default": "false",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "out6",
+        "choices": null,
+        "description": "",
+        "position": 2701,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 6"
+      },
+      "out7": {
+        "type": "bool",
+        "default": "false",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "out7",
+        "choices": null,
+        "description": "",
+        "position": 2761,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 7"
+      },
+      "out8": {
+        "type": "bool",
+        "default": "false",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "out8",
+        "choices": null,
+        "description": "",
+        "position": 2821,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 8"
+      },
+      "out9": {
+        "type": "bool",
+        "default": "false",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "out9",
+        "choices": null,
+        "description": "",
+        "position": 2881,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 9"
+      },
+      "out10": {
+        "type": "bool",
+        "default": "false",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "out10",
+        "choices": null,
+        "description": "",
+        "position": 2941,
+        "conditionType": "true",
+        "condition": "visible: activeCount >= 10"
+      },
+      "isReady": {
+        "type": "bool",
+        "default": "false",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "isReady",
+        "choices": null,
+        "description": "",
+        "position": 3004
+      },
+      "faultIdx": {
+        "type": "long",
+        "default": "0",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "faultIdx",
+        "choices": null,
+        "description": "",
+        "position": 3042
+      },
+      "pulseOut": {
+        "type": "bool",
+        "default": "false",
+        "role": "output",
+        "qualifiers": "",
+        "alias": "pulseOut",
+        "choices": null,
+        "description": "",
+        "position": 3078
+      },
+      "blockId": {
+        "type": "long",
+        "default": "1",
+        "role": "parameter",
+        "qualifiers": "",
+        "alias": "ID блока",
+        "choices": null,
+        "description": "Уникальный адрес блока для cmdStart/cmdStop и смещения EEPROM",
+        "position": 3119
+      },
+      "activeCount": {
+        "type": "long",
+        "default": "5",
+        "role": "parameter",
+        "qualifiers": "",
+        "alias": "Активных каналов",
+        "choices": null,
+        "description": "Количество отображаемых и рабочих каналов (1..10)",
+        "position": 3231
+      },
+      "delayTime": {
+        "type": "long",
+        "default": "2000",
+        "role": "parameter",
+        "qualifiers": "",
+        "alias": "Задержка шага (мс)",
+        "choices": null,
+        "description": "Пауза между включением/выключением соседних каналов",
+        "position": 3343
+      },
+      "fbTimeout": {
+        "type": "long",
+        "default": "3000",
+        "role": "parameter",
+        "qualifiers": "",
+        "alias": "Таймаут обратной связи (мс)",
+        "choices": null,
+        "description": "Допустимое время рассогласования выхода и датчика",
+        "position": 3460
+      },
+      "fbInternal1": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "fbInternal1",
+        "choices": null,
+        "description": "",
+        "position": 3585
+      },
+      "fbInternal2": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "fbInternal2",
+        "choices": null,
+        "description": "",
+        "position": 3623
+      },
+      "fbInternal3": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "fbInternal3",
+        "choices": null,
+        "description": "",
+        "position": 3661
+      },
+      "fbInternal4": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "fbInternal4",
+        "choices": null,
+        "description": "",
+        "position": 3699
+      },
+      "fbInternal5": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "fbInternal5",
+        "choices": null,
+        "description": "",
+        "position": 3737
+      },
+      "fbInternal6": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "fbInternal6",
+        "choices": null,
+        "description": "",
+        "position": 3775
+      },
+      "fbInternal7": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "fbInternal7",
+        "choices": null,
+        "description": "",
+        "position": 3813
+      },
+      "fbInternal8": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "fbInternal8",
+        "choices": null,
+        "description": "",
+        "position": 3851
+      },
+      "fbInternal9": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "fbInternal9",
+        "choices": null,
+        "description": "",
+        "position": 3889
+      },
+      "fbInternal10": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "fbInternal10",
+        "choices": null,
+        "description": "",
+        "position": 3927
+      },
+      "outInternal1": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "outInternal1",
+        "choices": null,
+        "description": "",
+        "position": 3967
+      },
+      "outInternal2": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "outInternal2",
+        "choices": null,
+        "description": "",
+        "position": 4006
+      },
+      "outInternal3": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "outInternal3",
+        "choices": null,
+        "description": "",
+        "position": 4045
+      },
+      "outInternal4": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "outInternal4",
+        "choices": null,
+        "description": "",
+        "position": 4084
+      },
+      "outInternal5": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "outInternal5",
+        "choices": null,
+        "description": "",
+        "position": 4123
+      },
+      "outInternal6": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "outInternal6",
+        "choices": null,
+        "description": "",
+        "position": 4162
+      },
+      "outInternal7": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "outInternal7",
+        "choices": null,
+        "description": "",
+        "position": 4201
+      },
+      "outInternal8": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "outInternal8",
+        "choices": null,
+        "description": "",
+        "position": 4240
+      },
+      "outInternal9": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "outInternal9",
+        "choices": null,
+        "description": "",
+        "position": 4279
+      },
+      "outInternal10": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "outInternal10",
+        "choices": null,
+        "description": "",
+        "position": 4318
+      },
+      "anyFault": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "anyFault",
+        "choices": null,
+        "description": "",
+        "position": 4527
+      },
+      "isRunning": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "isRunning",
+        "choices": null,
+        "description": "",
+        "position": 4562
+      },
+      "currentMode": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "currentMode",
+        "choices": null,
+        "description": "",
+        "position": 4598
+      },
+      "validCount": {
+        "type": "long",
+        "default": "5",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "validCount",
+        "choices": null,
+        "description": "",
+        "position": 4636
+      },
+      "lastStart": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "lastStart",
+        "choices": null,
+        "description": "",
+        "position": 4669
+      },
+      "lastStop": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "lastStop",
+        "choices": null,
+        "description": "",
+        "position": 4705
+      },
+      "oldAck": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "oldAck",
+        "choices": null,
+        "description": "",
+        "position": 4740
+      },
+      "latched": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "latched",
+        "choices": null,
+        "description": "",
+        "position": 4773
+      },
+      "initDone": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "initDone",
+        "choices": null,
+        "description": "",
+        "position": 4807
+      },
+      "pulseActive": {
+        "type": "bool",
+        "default": "false",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "pulseActive",
+        "choices": null,
+        "description": "",
+        "position": 4842
+      },
+      "seqTmr": {
+        "type": "unsigned long",
+        "default": "0",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "seqTmr",
+        "choices": null,
+        "description": "",
+        "position": 4880
+      },
+      "memAddr": {
+        "type": "int",
+        "default": "0",
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "memAddr",
+        "choices": null,
+        "description": "",
+        "position": 4918
+      }
+    },
+    "functions": {
+      "clampChannelCount": {
+        "name": "clampChannelCount",
+        "return_type": "static long",
+        "params": "long value",
+        "parsed_params": [
+          {
+            "type": "long",
+            "name": "value"
+          }
+        ],
+        "suffix": "",
+        "body": "if (value < 1) return 1;\n  if (value > BLOCK_MAX_CHANNELS) return BLOCK_MAX_CHANNELS;\n  return value;",
+        "paramsOpen": 4977,
+        "bodyOpen": 4990,
+        "location": "до setup/loop",
+        "start": 4948,
+        "end": 5097
+      },
+      "commitEepromIfNeeded": {
+        "name": "commitEepromIfNeeded",
+        "return_type": "static void",
+        "params": "",
+        "parsed_params": [],
+        "suffix": "",
+        "body": "#if defined(ARDUINO_ARCH_STM32) || defined(ESP8266) || defined(ESP32)\n  EEPROM.commit();\n#endif",
+        "paramsOpen": 5131,
+        "bodyOpen": 5134,
+        "location": "до setup/loop",
+        "start": 5099,
+        "end": 5233
+      }
+    },
+    "entry_points": [
+      "setup",
+      "loop"
+    ],
+    "global_section_raw": "/* Название блока: CascadeLine10\n   Назначение: Каскадное включение/выключение технологической линии до 10 каналов с контролем обратных связей и сохранением аварии в EEPROM.\n   Алгоритм:\n   - В setup() один раз инициализирует EEPROM (для ESP32 / ESP8266 / STM32) и внутренние массивы.\n   - При первом проходе loop() восстанавливает индекс аварии из EEPROM и инициализирует таймеры.\n   - Читает видимые входы fb1..fb10 во внутренние переменные/массив fbs[] с учётом activeCount >= N.\n   - По фронту cmdStart (при targetId == blockId) запускает каскадный пуск от 1-го канала к активному пределу с проверкой fbs[] и задержкой delayTime.\n   - По фронту cmdStop (при targetId == blockId) запускает каскадный останов (от конца при stopFromEnd == true или с начала).\n   - Контролирует рассогласование outs[]/fbs[] по таймауту fbTimeout для активных каналов при currentMode == true; при аварии фиксирует faultIdx, запрашивает импульс pulseOut, гасит каналы до виновника включительно и пишет код аварии в EEPROM.\n   - По фронту ackFault сбрасывает аварию и очищает запись в EEPROM.\n   - Формирует isReady по совпадению outs[] и fbs[] на активных каналах.\n   Входы: cmdStart, cmdStop, stopFromEnd, targetId, ackFault, fb1..fb10 (fb2..fb10 с visible: activeCount >= N).\n   Выходы: isReady, faultIdx, pulseOut, out1..out10 (out2..out10 с visible: activeCount >= N).\n   Параметры: blockId (ID блока), activeCount (число активных каналов), delayTime (мс), fbTimeout (мс).\n   Начальное состояние: выходы и внутренние массивы сброшены, авария считывается из EEPROM при первом проходе loop.\n   Зависимости: Arduino.h, EEPROM.h.\n*/\n#include <Arduino.h>\n#include <EEPROM.h>\n\n#define BLOCK_MAX_CHANNELS 10\n\nbool cmdStart = false; // in: cmdStart\nbool cmdStop = false; // in: cmdStop\nbool stopFromEnd = false; // in: stopFromEnd\nlong targetId = 0; // in: targetId\n\nbool fb1 = false; // in: fb1\nbool fb2 = false; // in: fb2 | visible: activeCount >= 2\nbool fb3 = false; // in: fb3 | visible: activeCount >= 3\nbool fb4 = false; // in: fb4 | visible: activeCount >= 4\nbool fb5 = false; // in: fb5 | visible: activeCount >= 5\nbool fb6 = false; // in: fb6 | visible: activeCount >= 6\nbool fb7 = false; // in: fb7 | visible: activeCount >= 7\nbool fb8 = false; // in: fb8 | visible: activeCount >= 8\nbool fb9 = false; // in: fb9 | visible: activeCount >= 9\nbool fb10 = false; // in: fb10 | visible: activeCount >= 10\nbool ackFault = false; // in: ackFault\n\nbool out1 = false; // out: out1\nbool out2 = false; // out: out2 | visible: activeCount >= 2\nbool out3 = false; // out: out3 | visible: activeCount >= 3\nbool out4 = false; // out: out4 | visible: activeCount >= 4\nbool out5 = false; // out: out5 | visible: activeCount >= 5\nbool out6 = false; // out: out6 | visible: activeCount >= 6\nbool out7 = false; // out: out7 | visible: activeCount >= 7\nbool out8 = false; // out: out8 | visible: activeCount >= 8\nbool out9 = false; // out: out9 | visible: activeCount >= 9\nbool out10 = false; // out: out10 | visible: activeCount >= 10\nbool isReady = false; // out: isReady\nlong faultIdx = 0; // out: faultIdx\nbool pulseOut = false; // out: pulseOut\n\nlong blockId = 1; // par: ID блока | description: Уникальный адрес блока для cmdStart/cmdStop и смещения EEPROM\nlong activeCount = 5; // par: Активных каналов | description: Количество отображаемых и рабочих каналов (1..10)\nlong delayTime = 2000; // par: Задержка шага (мс) | description: Пауза между включением/выключением соседних каналов\nlong fbTimeout = 3000; // par: Таймаут обратной связи (мс) | description: Допустимое время рассогласования выхода и датчика\n\nbool fbInternal1 = false; // variable\nbool fbInternal2 = false; // variable\nbool fbInternal3 = false; // variable\nbool fbInternal4 = false; // variable\nbool fbInternal5 = false; // variable\nbool fbInternal6 = false; // variable\nbool fbInternal7 = false; // variable\nbool fbInternal8 = false; // variable\nbool fbInternal9 = false; // variable\nbool fbInternal10 = false; // variable\n\nbool outInternal1 = false; // variable\nbool outInternal2 = false; // variable\nbool outInternal3 = false; // variable\nbool outInternal4 = false; // variable\nbool outInternal5 = false; // variable\nbool outInternal6 = false; // variable\nbool outInternal7 = false; // variable\nbool outInternal8 = false; // variable\nbool outInternal9 = false; // variable\nbool outInternal10 = false; // variable\n\nbool fbs[BLOCK_MAX_CHANNELS] = {false}; // variable\nbool outs[BLOCK_MAX_CHANNELS] = {false}; // variable\nunsigned long fbTimers[BLOCK_MAX_CHANNELS] = {0}; // variable\n\nbool anyFault = false; // variable\nbool isRunning = false; // variable\nbool currentMode = false; // variable\nlong validCount = 5; // variable\nbool lastStart = false; // variable\nbool lastStop = false; // variable\nbool oldAck = false; // variable\nbool latched = false; // variable\nbool initDone = false; // variable\nbool pulseActive = false; // variable\nunsigned long seqTmr = 0; // variable\nint memAddr = 0; // variable\n\nstatic long clampChannelCount(long value) {\n  if (value < 1) return 1;\n  if (value > BLOCK_MAX_CHANNELS) return BLOCK_MAX_CHANNELS;\n  return value;\n}\n\nstatic void commitEepromIfNeeded() {\n#if defined(ARDUINO_ARCH_STM32) || defined(ESP8266) || defined(ESP32)\n  EEPROM.commit();\n#endif\n}",
+    "global_declarations_raw": "/* Название блока: CascadeLine10\n   Назначение: Каскадное включение/выключение технологической линии до 10 каналов с контролем обратных связей и сохранением аварии в EEPROM.\n   Алгоритм:\n   - В setup() один раз инициализирует EEPROM (для ESP32 / ESP8266 / STM32) и внутренние массивы.\n   - При первом проходе loop() восстанавливает индекс аварии из EEPROM и инициализирует таймеры.\n   - Читает видимые входы fb1..fb10 во внутренние переменные/массив fbs[] с учётом activeCount >= N.\n   - По фронту cmdStart (при targetId == blockId) запускает каскадный пуск от 1-го канала к активному пределу с проверкой fbs[] и задержкой delayTime.\n   - По фронту cmdStop (при targetId == blockId) запускает каскадный останов (от конца при stopFromEnd == true или с начала).\n   - Контролирует рассогласование outs[]/fbs[] по таймауту fbTimeout для активных каналов при currentMode == true; при аварии фиксирует faultIdx, запрашивает импульс pulseOut, гасит каналы до виновника включительно и пишет код аварии в EEPROM.\n   - По фронту ackFault сбрасывает аварию и очищает запись в EEPROM.\n   - Формирует isReady по совпадению outs[] и fbs[] на активных каналах.\n   Входы: cmdStart, cmdStop, stopFromEnd, targetId, ackFault, fb1..fb10 (fb2..fb10 с visible: activeCount >= N).\n   Выходы: isReady, faultIdx, pulseOut, out1..out10 (out2..out10 с visible: activeCount >= N).\n   Параметры: blockId (ID блока), activeCount (число активных каналов), delayTime (мс), fbTimeout (мс).\n   Начальное состояние: выходы и внутренние массивы сброшены, авария считывается из EEPROM при первом проходе loop.\n   Зависимости: Arduino.h, EEPROM.h.\n*/\n#include <Arduino.h>\n#include <EEPROM.h>\n\n#define BLOCK_MAX_CHANNELS 10\n\nbool cmdStart = false; // in: cmdStart\nbool cmdStop = false; // in: cmdStop\nbool stopFromEnd = false; // in: stopFromEnd\nlong targetId = 0; // in: targetId\n\nbool fb1 = false; // in: fb1\nbool fb2 = false; // in: fb2 | visible: activeCount >= 2\nbool fb3 = false; // in: fb3 | visible: activeCount >= 3\nbool fb4 = false; // in: fb4 | visible: activeCount >= 4\nbool fb5 = false; // in: fb5 | visible: activeCount >= 5\nbool fb6 = false; // in: fb6 | visible: activeCount >= 6\nbool fb7 = false; // in: fb7 | visible: activeCount >= 7\nbool fb8 = false; // in: fb8 | visible: activeCount >= 8\nbool fb9 = false; // in: fb9 | visible: activeCount >= 9\nbool fb10 = false; // in: fb10 | visible: activeCount >= 10\nbool ackFault = false; // in: ackFault\n\nbool out1 = false; // out: out1\nbool out2 = false; // out: out2 | visible: activeCount >= 2\nbool out3 = false; // out: out3 | visible: activeCount >= 3\nbool out4 = false; // out: out4 | visible: activeCount >= 4\nbool out5 = false; // out: out5 | visible: activeCount >= 5\nbool out6 = false; // out: out6 | visible: activeCount >= 6\nbool out7 = false; // out: out7 | visible: activeCount >= 7\nbool out8 = false; // out: out8 | visible: activeCount >= 8\nbool out9 = false; // out: out9 | visible: activeCount >= 9\nbool out10 = false; // out: out10 | visible: activeCount >= 10\nbool isReady = false; // out: isReady\nlong faultIdx = 0; // out: faultIdx\nbool pulseOut = false; // out: pulseOut\n\nlong blockId = 1; // par: ID блока | description: Уникальный адрес блока для cmdStart/cmdStop и смещения EEPROM\nlong activeCount = 5; // par: Активных каналов | description: Количество отображаемых и рабочих каналов (1..10)\nlong delayTime = 2000; // par: Задержка шага (мс) | description: Пауза между включением/выключением соседних каналов\nlong fbTimeout = 3000; // par: Таймаут обратной связи (мс) | description: Допустимое время рассогласования выхода и датчика\n\nbool fbInternal1 = false; // variable\nbool fbInternal2 = false; // variable\nbool fbInternal3 = false; // variable\nbool fbInternal4 = false; // variable\nbool fbInternal5 = false; // variable\nbool fbInternal6 = false; // variable\nbool fbInternal7 = false; // variable\nbool fbInternal8 = false; // variable\nbool fbInternal9 = false; // variable\nbool fbInternal10 = false; // variable\n\nbool outInternal1 = false; // variable\nbool outInternal2 = false; // variable\nbool outInternal3 = false; // variable\nbool outInternal4 = false; // variable\nbool outInternal5 = false; // variable\nbool outInternal6 = false; // variable\nbool outInternal7 = false; // variable\nbool outInternal8 = false; // variable\nbool outInternal9 = false; // variable\nbool outInternal10 = false; // variable\n\nbool fbs[BLOCK_MAX_CHANNELS] = {false}; // variable\nbool outs[BLOCK_MAX_CHANNELS] = {false}; // variable\nunsigned long fbTimers[BLOCK_MAX_CHANNELS] = {0}; // variable\n\nbool anyFault = false; // variable\nbool isRunning = false; // variable\nbool currentMode = false; // variable\nlong validCount = 5; // variable\nbool lastStart = false; // variable\nbool lastStop = false; // variable\nbool oldAck = false; // variable\nbool latched = false; // variable\nbool initDone = false; // variable\nbool pulseActive = false; // variable\nunsigned long seqTmr = 0; // variable\nint memAddr = 0; // variable\n\n                                           \n                          \n                                                            \n               \n \n\n                                    \n                                                                     \n                  \n      \n \n\n              \n                    \n                      \n                                  \n                    \n                   \n                 \n                  \n                   \n               \n                  \n                   \n                      \n                   \n              \n\n                                                \n                   \n                    \n                    \n   \n\n                                                                     \n                    \n      \n \n\n             \n                                 \n\n                                                                              \n                  \n                                                \n                                       \n                                 \n\n                                           \n                                          \n                               \n                             \n                     \n     \n\n                                                              \n                                  \n                      \n                     \n            \n                   \n                       \n                      \n     \n\n                                                  \n                          \n     \n\n                    \n   \n\n                                              \n\n                                                                        \n                    \n                      \n                                          \n                      \n                                          \n                      \n                                          \n                      \n                                          \n                      \n                                          \n                      \n                                          \n                      \n                                          \n                      \n                                          \n                       \n                                             \n\n                       \n                       \n                       \n                       \n                       \n                       \n                       \n                       \n                       \n                        \n\n                                                 \n                            \n                     \n                 \n                    \n\n                             \n                           \n\n                                                  \n                          \n     \n   \n                    \n\n                                                              \n                                                \n                          \n                      \n                     \n                          \n     \n   \n\n                                                                        \n                                          \n                 \n                     \n                    \n   \n\n                                                       \n                                                                         \n                                        \n                       \n                          \n               \n     \n\n                                                                 \n                   \n                                                            \n                       \n                          \n                                   \n                         \n                             \n\n                                                \n                                 \n         \n       \n            \n                          \n     \n   \n\n                                                   \n                                            \n                                     \n                                          \n                              \n                        \n       \n     \n   \n\n                                                      \n                               \n                              \n                       \n                         \n                     \n                                            \n                            \n       \n     \n   \n                       \n\n                             \n                              \n                       \n                          \n                     \n                         \n     \n   \n                     \n\n                                \n                                                                           \n                    \n                   \n                        \n     \n\n                    \n                                     \n                                            \n                                 \n                                     \n                \n         \n       \n\n                               \n                               \n                                              \n                         \n                             \n                  \n           \n         \n\n                                 \n                                                             \n                                      \n                                           \n                           \n           \n                \n                            \n         \n       \n     \n          \n                    \n                              \n                        \n                                                          \n                        \n                              \n                  \n           \n         \n              \n                                              \n                        \n                              \n                  \n           \n         \n       \n\n                                \n                                                           \n                                      \n                                          \n                         \n         \n              \n                          \n       \n     \n   \n\n                                            \n                              \n                                        \n                              \n                         \n            \n     \n   \n                       \n\n                                                                                            \n                         \n                      \n\n                                 \n                         \n                         \n                         \n                         \n                         \n                         \n                         \n                         \n                         \n                          \n\n                      \n                      \n                      \n                      \n                      \n                      \n                      \n                      \n                      \n                        \n ",
+    "global_includes": [
+      "#include <Arduino.h>",
+      "#include <EEPROM.h>"
+    ],
+    "defines": [
+      {
+        "name": "BLOCK_MAX_CHANNELS",
+        "value": "10",
+        "role": "global",
+        "type": "long",
+        "alias": "BLOCK_MAX_CHANNELS",
+        "raw": "#define BLOCK_MAX_CHANNELS 10",
+        "choices": null,
+        "description": "",
+        "position": 1656
+      }
+    ],
+    "extra_declarations": [],
+    "static_declarations": [
+      "bool fbs[BLOCK_MAX_CHANNELS] = {false};",
+      "bool outs[BLOCK_MAX_CHANNELS] = {false};",
+      "unsigned long fbTimers[BLOCK_MAX_CHANNELS] = {0};"
+    ],
+    "declaration_order": [
+      {
+        "kind": "variable",
+        "name": "cmdStart",
+        "position": 1687
+      },
+      {
+        "kind": "variable",
+        "name": "cmdStop",
+        "position": 1726
+      },
+      {
+        "kind": "variable",
+        "name": "stopFromEnd",
+        "position": 1763
+      },
+      {
+        "kind": "variable",
+        "name": "targetId",
+        "position": 1808
+      },
+      {
+        "kind": "variable",
+        "name": "fb1",
+        "position": 1844
+      },
+      {
+        "kind": "variable",
+        "name": "fb2",
+        "position": 1873
+      },
+      {
+        "kind": "variable",
+        "name": "fb3",
+        "position": 1930
+      },
+      {
+        "kind": "variable",
+        "name": "fb4",
+        "position": 1987
+      },
+      {
+        "kind": "variable",
+        "name": "fb5",
+        "position": 2044
+      },
+      {
+        "kind": "variable",
+        "name": "fb6",
+        "position": 2101
+      },
+      {
+        "kind": "variable",
+        "name": "fb7",
+        "position": 2158
+      },
+      {
+        "kind": "variable",
+        "name": "fb8",
+        "position": 2215
+      },
+      {
+        "kind": "variable",
+        "name": "fb9",
+        "position": 2272
+      },
+      {
+        "kind": "variable",
+        "name": "fb10",
+        "position": 2329
+      },
+      {
+        "kind": "variable",
+        "name": "ackFault",
+        "position": 2389
+      },
+      {
+        "kind": "variable",
+        "name": "out1",
+        "position": 2429
+      },
+      {
+        "kind": "variable",
+        "name": "out2",
+        "position": 2461
+      },
+      {
+        "kind": "variable",
+        "name": "out3",
+        "position": 2521
+      },
+      {
+        "kind": "variable",
+        "name": "out4",
+        "position": 2581
+      },
+      {
+        "kind": "variable",
+        "name": "out5",
+        "position": 2641
+      },
+      {
+        "kind": "variable",
+        "name": "out6",
+        "position": 2701
+      },
+      {
+        "kind": "variable",
+        "name": "out7",
+        "position": 2761
+      },
+      {
+        "kind": "variable",
+        "name": "out8",
+        "position": 2821
+      },
+      {
+        "kind": "variable",
+        "name": "out9",
+        "position": 2881
+      },
+      {
+        "kind": "variable",
+        "name": "out10",
+        "position": 2941
+      },
+      {
+        "kind": "variable",
+        "name": "isReady",
+        "position": 3004
+      },
+      {
+        "kind": "variable",
+        "name": "faultIdx",
+        "position": 3042
+      },
+      {
+        "kind": "variable",
+        "name": "pulseOut",
+        "position": 3078
+      },
+      {
+        "kind": "variable",
+        "name": "blockId",
+        "position": 3119
+      },
+      {
+        "kind": "variable",
+        "name": "activeCount",
+        "position": 3231
+      },
+      {
+        "kind": "variable",
+        "name": "delayTime",
+        "position": 3343
+      },
+      {
+        "kind": "variable",
+        "name": "fbTimeout",
+        "position": 3460
+      },
+      {
+        "kind": "variable",
+        "name": "fbInternal1",
+        "position": 3585
+      },
+      {
+        "kind": "variable",
+        "name": "fbInternal2",
+        "position": 3623
+      },
+      {
+        "kind": "variable",
+        "name": "fbInternal3",
+        "position": 3661
+      },
+      {
+        "kind": "variable",
+        "name": "fbInternal4",
+        "position": 3699
+      },
+      {
+        "kind": "variable",
+        "name": "fbInternal5",
+        "position": 3737
+      },
+      {
+        "kind": "variable",
+        "name": "fbInternal6",
+        "position": 3775
+      },
+      {
+        "kind": "variable",
+        "name": "fbInternal7",
+        "position": 3813
+      },
+      {
+        "kind": "variable",
+        "name": "fbInternal8",
+        "position": 3851
+      },
+      {
+        "kind": "variable",
+        "name": "fbInternal9",
+        "position": 3889
+      },
+      {
+        "kind": "variable",
+        "name": "fbInternal10",
+        "position": 3927
+      },
+      {
+        "kind": "variable",
+        "name": "outInternal1",
+        "position": 3967
+      },
+      {
+        "kind": "variable",
+        "name": "outInternal2",
+        "position": 4006
+      },
+      {
+        "kind": "variable",
+        "name": "outInternal3",
+        "position": 4045
+      },
+      {
+        "kind": "variable",
+        "name": "outInternal4",
+        "position": 4084
+      },
+      {
+        "kind": "variable",
+        "name": "outInternal5",
+        "position": 4123
+      },
+      {
+        "kind": "variable",
+        "name": "outInternal6",
+        "position": 4162
+      },
+      {
+        "kind": "variable",
+        "name": "outInternal7",
+        "position": 4201
+      },
+      {
+        "kind": "variable",
+        "name": "outInternal8",
+        "position": 4240
+      },
+      {
+        "kind": "variable",
+        "name": "outInternal9",
+        "position": 4279
+      },
+      {
+        "kind": "variable",
+        "name": "outInternal10",
+        "position": 4318
+      },
+      {
+        "kind": "static",
+        "index": 0,
+        "position": 4359
+      },
+      {
+        "kind": "static",
+        "index": 1,
+        "position": 4411
+      },
+      {
+        "kind": "static",
+        "index": 2,
+        "position": 4464
+      },
+      {
+        "kind": "variable",
+        "name": "anyFault",
+        "position": 4527
+      },
+      {
+        "kind": "variable",
+        "name": "isRunning",
+        "position": 4562
+      },
+      {
+        "kind": "variable",
+        "name": "currentMode",
+        "position": 4598
+      },
+      {
+        "kind": "variable",
+        "name": "validCount",
+        "position": 4636
+      },
+      {
+        "kind": "variable",
+        "name": "lastStart",
+        "position": 4669
+      },
+      {
+        "kind": "variable",
+        "name": "lastStop",
+        "position": 4705
+      },
+      {
+        "kind": "variable",
+        "name": "oldAck",
+        "position": 4740
+      },
+      {
+        "kind": "variable",
+        "name": "latched",
+        "position": 4773
+      },
+      {
+        "kind": "variable",
+        "name": "initDone",
+        "position": 4807
+      },
+      {
+        "kind": "variable",
+        "name": "pulseActive",
+        "position": 4842
+      },
+      {
+        "kind": "variable",
+        "name": "seqTmr",
+        "position": 4880
+      },
+      {
+        "kind": "variable",
+        "name": "memAddr",
+        "position": 4918
+      }
+    ],
+    "conditions": [
+      {
+        "name": "visible: activeCount >= 2",
+        "parts": [
+          {
+            "parameter": "activeCount",
+            "operator": ">=",
+            "value": "2"
+          }
+        ],
+        "fromIno": true
+      },
+      {
+        "name": "visible: activeCount >= 3",
+        "parts": [
+          {
+            "parameter": "activeCount",
+            "operator": ">=",
+            "value": "3"
+          }
+        ],
+        "fromIno": true
+      },
+      {
+        "name": "visible: activeCount >= 4",
+        "parts": [
+          {
+            "parameter": "activeCount",
+            "operator": ">=",
+            "value": "4"
+          }
+        ],
+        "fromIno": true
+      },
+      {
+        "name": "visible: activeCount >= 5",
+        "parts": [
+          {
+            "parameter": "activeCount",
+            "operator": ">=",
+            "value": "5"
+          }
+        ],
+        "fromIno": true
+      },
+      {
+        "name": "visible: activeCount >= 6",
+        "parts": [
+          {
+            "parameter": "activeCount",
+            "operator": ">=",
+            "value": "6"
+          }
+        ],
+        "fromIno": true
+      },
+      {
+        "name": "visible: activeCount >= 7",
+        "parts": [
+          {
+            "parameter": "activeCount",
+            "operator": ">=",
+            "value": "7"
+          }
+        ],
+        "fromIno": true
+      },
+      {
+        "name": "visible: activeCount >= 8",
+        "parts": [
+          {
+            "parameter": "activeCount",
+            "operator": ">=",
+            "value": "8"
+          }
+        ],
+        "fromIno": true
+      },
+      {
+        "name": "visible: activeCount >= 9",
+        "parts": [
+          {
+            "parameter": "activeCount",
+            "operator": ">=",
+            "value": "9"
+          }
+        ],
+        "fromIno": true
+      },
+      {
+        "name": "visible: activeCount >= 10",
+        "parts": [
+          {
+            "parameter": "activeCount",
+            "operator": ">=",
+            "value": "10"
+          }
+        ],
+        "fromIno": true
+      }
+    ]
+  },
+  "settings": {
+    "blockName": "CascadeLine10",
+    "blockDescription": "Название блока: CascadeLine10\n   Назначение: Каскадное включение/выключение технологической линии до 10 каналов с контролем обратных связей и сохранением аварии в EEPROM.\n   Алгоритм:\n   - В setup() один раз инициализирует EEPROM (для ESP32 / ESP8266 / STM32) и внутренние массивы.\n   - При первом проходе loop() восстанавливает индекс аварии из EEPROM и инициализирует таймеры.\n   - Читает видимые входы fb1..fb10 во внутренние переменные/массив fbs[] с учётом activeCount >= N.\n   - По фронту cmdStart (при targetId == blockId) запускает каскадный пуск от 1-го канала к активному пределу с проверкой fbs[] и задержкой delayTime.\n   - По фронту cmdStop (при targetId == blockId) запускает каскадный останов (от конца при stopFromEnd == true или с начала).\n   - Контролирует рассогласование outs[]/fbs[] по таймауту fbTimeout для активных каналов при currentMode == true; при аварии фиксирует faultIdx, запрашивает импульс pulseOut, гасит каналы до виновника включительно и пишет код аварии в EEPROM.\n   - По фронту ackFault сбрасывает аварию и очищает запись в EEPROM.\n   - Формирует isReady по совпадению outs[] и fbs[] на активных каналах.\n   Входы: cmdStart, cmdStop, stopFromEnd, targetId, ackFault, fb1..fb10 (fb2..fb10 с visible: activeCount >= N).\n   Выходы: isReady, faultIdx, pulseOut, out1..out10 (out2..out10 с visible: activeCount >= N).\n   Параметры: blockId (ID блока), activeCount (число активных каналов), delayTime (мс), fbTimeout (мс).\n   Начальное состояние: выходы и внутренние массивы сброшены, авария считывается из EEPROM при первом проходе loop.\n   Зависимости: Arduino.h, EEPROM.h.",
+    "enableInput": false,
+    "allowMultipleInstances": false,
+    "remoteXYEepromOffset": "0",
+    "remoteXYBidirectional": true,
+    "exportMode": "professional",
+    "professionalHeader": "",
+    "professionalHeaderFilename": "",
+    "targetProfile": "esp32-arduino-2.0.17"
+  }
+}

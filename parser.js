@@ -183,7 +183,7 @@ function cppLocalBindings(source, watched=new Set(), formalNames=new Set(), regi
     if (closing.has(t)) stack.push(i);
     else if (t===closing.get(text(stack[stack.length-1]))) pairs.set(stack.pop(),i);
   }
-  const bindings=new Map(), lambdas=[], captures=new Set(), uncertainDeclarators=[];
+  const bindings=new Map(), lambdas=[], captures=new Set(), uncertainDeclarators=[], topLevelStatements=[], labels=[];
   const qualifiers=new Set(['const','volatile','static','constexpr','constinit','register','thread_local','mutable']);
   const primitive=new Set(['auto','bool','boolean','byte','char','wchar_t','char16_t','char32_t','short','int','long',
     'signed','unsigned','float','double','void','size_t','String',...PRIMITIVE_TYPES_LIST]);
@@ -337,6 +337,7 @@ function cppLocalBindings(source, watched=new Set(), formalNames=new Set(), regi
       }
       const scalar=known && !isolatedType && !deduced && name===part.first && next!=='[' ? {
         type:tokens.slice(typeStart,i).map(t=>t.text).filter(t=>!qualifiers.has(t)).join(' '),
+        volatile:tokens.slice(start,i).some(t=>t.text==='volatile'),
         editableInitializer:!tokens.slice(start,i).some(t=>['const','static','constexpr','constinit','thread_local'].includes(t.text))
       } : undefined;
       bind(name,options.visible ?? name,scopeEnd,options.rename!==false,scalar);
@@ -383,7 +384,7 @@ function cppLocalBindings(source, watched=new Set(), formalNames=new Set(), regi
       i=finish;
     }
   }
-  function statement(start,end,scopeEnd) {
+  function statement(start,end,scopeEnd,details) {
     const t=text(start);
     if (t==='{' && pairs.has(start)) {
       const close=pairs.get(start);
@@ -395,7 +396,9 @@ function cppLocalBindings(source, watched=new Set(), formalNames=new Set(), regi
     if (control.has(t) && text(open)==='(' && pairs.has(open)) {
       const close=pairs.get(open);
       let next=statement(close+1,end);
-      if (t==='if' && text(next)==='else') next=statement(next+1,end);
+      const hasElse=t==='if' && text(next)==='else';
+      if (details && t==='if') details.hasElse=hasElse;
+      if (hasElse) next=statement(next+1,end);
       const header=segments(open+1,close,t==='for'?[';',':']:[';']);
       for (const part of header) {
         if (part===header[0] || t==='if' || t==='switch' || (t==='for' && part.separator===':'))
@@ -420,7 +423,10 @@ function cppLocalBindings(source, watched=new Set(), formalNames=new Set(), regi
       const label=segments(start+1,end,[':', ';'],true)[0];
       if (label.separator===':') return label.end+1;
     }
-    if (id(start) && text(start+1)===':') return start+2;
+    if (id(start) && text(start+1)===':') {
+      labels.push({name:text(start),pos:pos(start)});
+      return start+2;
+    }
     let stop=start;
     while (stop<end && text(stop)!==';') {
       if (pairs.has(stop)) stop=pairs.get(stop);
@@ -431,11 +437,16 @@ function cppLocalBindings(source, watched=new Set(), formalNames=new Set(), regi
     expressions(start,stop);
     return next;
   }
-  function statements(start,end) {
-    for (let i=start;i<end;) i=statement(i,end,end);
+  function statements(start,end,topLevel=false) {
+    for (let i=start;i<end;) {
+      const details=topLevel?{}:undefined;
+      const next=statement(i,end,end,details);
+      if (topLevel) topLevelStatements.push({start:pos(i),end:pos(next-1)+text(next-1).length,...details});
+      i=next;
+    }
   }
   if (region==='body') {
-    statements(0,size);
+    statements(0,size,true);
   } else {
     expressions(0,size);
     if (region==='functions') {
@@ -467,7 +478,7 @@ function cppLocalBindings(source, watched=new Set(), formalNames=new Set(), regi
     ambiguous(name,'тип или выражение');
   }
   return {
-    binding,
+    binding, topLevelStatements, labels,
     isValueName(name,offset) { return watched.has(name) || Boolean(binding(name,offset)); },
     inLambda(offset) { return lambdas.some(({start,end})=>start<offset && offset<end); },
     isCapture(offset) { return captures.has(offset); }
@@ -1085,6 +1096,18 @@ function parseGlobalSection(section) {
   // Parameter metadata in the trailing role comment:
   // float value = 1.0f; // par: Русское название | description: Подробное пояснение
   // For radio parameters, choices and description may appear in either order.
+  const visibility = new Map();
+  function visibilityComment(line, name, role) {
+    const pieces = line.split(/\s*\|\s*(?=visible\s*:)/i);
+    if (pieces.length === 1) return line;
+    if (pieces.length !== 2 || !['input','output','parameter'].includes(role))
+      throw new Error('visible: недопустимая аннотация для '+name);
+    const tail = pieces[1].split(/\s*\|\s*(?=(?:description|choices)\s*:)/i);
+    const comparison = /^visible\s*:\s*([A-Za-z_]\w*)\s*(>=|<=|==|!=|>|<)\s*(.+?)\s*$/i.exec(tail.shift());
+    if (!comparison) throw new Error('visible: неверное сравнение для '+name);
+    visibility.set(name,{parameter:comparison[1],operator:comparison[2],literal:comparison[3]});
+    return [pieces[0],...tail].join(' | ');
+  }
   function parameterMetadata(line) {
     const match = String(line || '').match(/^\/\/\s*(?:par|parameter)\b\s*(?::|[-–—])\s*(.*)$/i);
     if (!match) return {alias:'', description:'', choices:null};
@@ -1136,8 +1159,10 @@ function parseGlobalSection(section) {
     // Only a real trailing line comment can declare converter metadata.
     let annotation;
     maskComments(directive.source,index=>{ if (annotation===undefined) annotation=index; });
-    const line=annotation===undefined?'':directive.source.slice(annotation);
+    let line=annotation===undefined?'':directive.source.slice(annotation);
     const role=/^\/\/\s*(?:par|parameter)\b/i.test(line)?'parameter':'global';
+    if (parameters && /\|\s*visible\s*:/i.test(line)) throw new Error('visible: требуется скалярный параметр: '+name);
+    line=visibilityComment(line,name,role);
     const storedValue=parameters ? directive.raw.replace(/^#[ \t]*define[ \t]+\w+/,'').trim() : value;
     defines.push({name,value:storedValue,role,type:inferDefineType(storedValue),alias:roleLabel(line,role)||name,
       raw:directive.raw,choices:role==='parameter'?parameterChoices(line):null,
@@ -1166,7 +1191,12 @@ function parseGlobalSection(section) {
     const stmt = statement.trim();
     if (!stmt || stmt.startsWith('#')) continue;
     const anchorIdx = maskedSection.indexOf(statement, startIdx);
+    // A role marker must start the actual line comment on the declaration's line.
+    let lineEnd = section.indexOf('\n', anchorIdx);
+    if (lineEnd === -1) lineEnd = section.length;
+    const lineText = lineComments.get(lineEnd) || '';
     if (cppStringPointerArray(stmt + ';')) {
+      if (/\|\s*visible\s*:/i.test(lineText)) throw new Error('visible: требуется скалярное объявление: '+stmt);
       const index = staticDeclarations.push(stmt + ';') - 1;
       declarationOrder.push({kind:'static', index, position:anchorIdx});
       continue;
@@ -1175,22 +1205,19 @@ function parseGlobalSection(section) {
     // Раньше мы их просто пропускали, теперь сохраняем как extra_declarations,
     // чтобы, например, строки вида "U8G2_ST7920_128X64_1_HW_SPI u8g2(...);" попадали в блок declare.
     if (/\w+\s*\([\s\S]*\)\s*(?:noexcept\s*)?$/.test(stmt) && findParameterDefault(stmt) === -1) {
+      if (/\|\s*visible\s*:/i.test(lineText)) throw new Error('visible: требуется скалярное объявление: '+stmt);
       const index = extraDeclarations.push(stmt + ';') - 1;
       declarationOrder.push({kind:'extra', index, position:anchorIdx});
       continue;
     }
 
-    // A role marker must start the actual line comment on the declaration's line.
-    let lineEnd = section.indexOf('\n', anchorIdx);
-    if (lineEnd === -1) lineEnd = section.length;
-    const lineText = lineComments.get(lineEnd) || '';
 
     // Автоопределение роли переменной по комментарию на той же строке:
     // // in, // out, // par
     let role = 'variable';
-    if (/^\/\/\s*(?:in|input)(?=\s*([:\-–—]|$))/i.test(lineText)) role = 'input';
-    else if (/^\/\/\s*(?:out|output)(?=\s*([:\-–—]|$))/i.test(lineText)) role = 'output';
-    else if (/^\/\/\s*(?:par|parameter)(?=\s*([:\-–—]|$))/i.test(lineText)) role = 'parameter';
+    if (/^\/\/\s*(?:in|input)(?=\s*([:\-–—]|\|\s*visible\s*:|$))/i.test(lineText)) role = 'input';
+    else if (/^\/\/\s*(?:out|output)(?=\s*([:\-–—]|\|\s*visible\s*:|$))/i.test(lineText)) role = 'output';
+    else if (/^\/\/\s*(?:par|parameter)(?=\s*([:\-–—]|\|\s*visible\s*:|$))/i.test(lineText)) role = 'parameter';
 
     const qualifiers = stmt.match(/^\s*((?:(?:static|const|volatile)\s+)+)/);
     let qualifierText = qualifiers ? qualifiers[1].trim().replace(/\s+/g, ' ') + ' ' : '';
@@ -1221,6 +1248,7 @@ function parseGlobalSection(section) {
         if (!one) return;
         const [namePart, valuePart] = splitInitializer(one);
         if (isStatic || /\[[^\]]*\]/.test(namePart) || /^[A-Za-z_]\w*\s*\{/.test(namePart)) {
+          if (/\|\s*visible\s*:/i.test(lineText)) throw new Error('visible: требуется скалярное объявление: '+one);
           const index = staticDeclarations.push(qualifierText + varType + ' ' + one + ';') - 1;
           declarationOrder.push({kind:'static', index, position:anchorIdx});
           return;
@@ -1229,20 +1257,22 @@ function parseGlobalSection(section) {
         const varName = nameMatch ? nameMatch[nameMatch.length - 1] : null;
         if (!varName) return;
         declarationOrder.push({kind:'variable', name:varName, position:anchorIdx});
+        const metadataLine=visibilityComment(lineText,varName,role);
         variables[varName] = {
           type: varType,
           default: valuePart,
           role,
           qualifiers: qualifierText.trim(),
-          alias: role === 'parameter' ? (roleLabel(lineText, role) || varName) : (roleLabel(lineText, role) ?? varName),
-          choices: role === 'parameter' ? parameterChoices(lineText) : null,
-          description: role === 'parameter' ? parameterDescription(lineText) : fullCopy ?
+          alias: role === 'parameter' ? (roleLabel(metadataLine, role) || varName) : (roleLabel(metadataLine, role) ?? varName),
+          choices: role === 'parameter' ? parameterChoices(metadataLine) : null,
+          description: role === 'parameter' ? parameterDescription(metadataLine) : fullCopy ?
             (lineText.match(/\|\s*description\s*:\s*(.*)$/i)?.[1] || '') : '',
           position: anchorIdx
         };
       });
       continue;
     }
+    if (/\|\s*visible\s*:/i.test(lineText)) throw new Error('visible: требуется поддерживаемое скалярное объявление: '+stmt);
     // A template argument list may contain commas and spaces: `std::array<int, 3> arr;`,
     // `std::map<int, String> m;`. Without allowing them such an object was dropped silently.
     if (/^[A-Za-z_][A-Za-z0-9_:]*(?:\s*<[^;{}]*>)?\s+.+$/s.test(stmt)) {
@@ -1251,7 +1281,35 @@ function parseGlobalSection(section) {
     }
   }
 
-  return [variables, globalIncludes, defines, extraDeclarations, staticDeclarations, declarationOrder];
+  const conditions=[];
+  const lookup=name=>Object.hasOwn(variables,name)?variables[name]:defines.find(info=>info.name===name);
+  for (const [name,{parameter,operator,literal}] of visibility) {
+    const controller=lookup(parameter);
+    if (controller?.role!=='parameter' || visibility.has(parameter))
+      throw new Error(`visible: ${name}: управляющий параметр ${parameter} должен существовать и быть безусловным.`);
+    const operand=window.ino2ubiProfessional?.conditionOperandOptions(controller.type);
+    if (!operand?.operators.includes(operator))
+      throw new Error(`visible: ${name}: оператор ${operator} недоступен для типа ${controller.type}.`);
+    let value=literal;
+    if (operand.kind==='number' && !/^[+-]?\d+$/.test(literal) ||
+        operand.kind==='boolean' && !/^(true|false|0|1)$/.test(literal))
+      throw new Error(`visible: ${name}: неверное значение ${literal} для ${controller.type}.`);
+    if (operand.kind==='string' || operand.kind==='char') {
+      const match=/^(["'])([^"'\\]*)\1$/.exec(literal);
+      if (!match || operand.kind==='char' && match[2].length!==1)
+        throw new Error(`visible: ${name}: требуется строковый или символьный литерал.`);
+      value=match[2];
+    }
+    if (operand.kind==='number') {
+      try { window.ino2ubiProfessional.validateParameterDefault(parameter,{type:controller.type,default:value}); }
+      catch (error) { throw new Error(`visible: ${name}: ${error.message}`); }
+    }
+    const condition=`visible: ${parameter} ${operator} ${literal}`;
+    if (!conditions.some(item=>item.name===condition))
+      conditions.push({name:condition,parts:[{parameter,operator,value}],fromIno:true});
+    Object.assign(lookup(name),{conditionType:'true',condition});
+  }
+  return [variables, globalIncludes, defines, extraDeclarations, staticDeclarations, declarationOrder, conditions];
 }
 
 function parseArduinoCode(code) {
@@ -1265,7 +1323,7 @@ function parseArduinoCode(code) {
       declarationsOnly.slice(start, end).replace(/[^\n]/g, ' ') +
       declarationsOnly.slice(end);
   }
-  const [variables, globalIncludes, defines, extraDeclarations, staticDeclarations, declarationOrder] =
+  const [variables, globalIncludes, defines, extraDeclarations, staticDeclarations, declarationOrder, conditions] =
     parseGlobalSection(declarationsOnly);
   const firstEntry=Math.min(code.length,...Object.values(entries).map(info=>info.start));
   const parsed = {
@@ -1279,7 +1337,8 @@ function parseArduinoCode(code) {
     defines,
     extra_declarations: extraDeclarations,
     static_declarations: staticDeclarations,
-    declaration_order: declarationOrder
+    declaration_order: declarationOrder,
+    ...(conditions.length ? {conditions} : {})
   };
   if (typeof window !== 'undefined' && (code.includes('INO2UBI_NATIVE_OUTPUTS_V1') || code.includes('INO2UBI_FULL_OUTPUT')))
     window.ino2ubiReverseProject?.restorePortableOutputs(parsed, code);

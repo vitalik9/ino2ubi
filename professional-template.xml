@@ -336,7 +336,7 @@
             <sixx.object sixx.id="1259" sixx.name="string" sixx.type="String" sixx.env="Core">SHT3x Датчик температуры(град.С)  и влажности (%). 
 Поддерживается "горячее" подключение, ошибочные измерения отфильтровываются.
 ---------------------------------------------------------------------------------------------------
- ecoins@mail.ru 30.03.2025. 
+  30.03.2025.
 </sixx.object>
             <sixx.object sixx.id="1260" sixx.name="runs" sixx.type="RunArray" sixx.env="Core">
               <sixx.object sixx.id="1261" sixx.name="runs" sixx.type="Array" sixx.env="Core">

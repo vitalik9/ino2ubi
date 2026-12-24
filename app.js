@@ -3431,7 +3431,7 @@
         next.body = fn.body;
       }
     }
-    const retained = ['conditions', 'codeParts', 'visibilityGroups', 'commonCode', 'autoCommonCode', 'importLabel', 'importEnableContact',
+    const retained = ['codeParts', 'visibilityGroups', 'commonCode', 'autoCommonCode', 'importLabel', 'importEnableContact',
       'physicalPins', 'specialArrays'];
     if (previous.nativeMainFragments) {
       retained.push('nativeMainFragments');
@@ -3442,6 +3442,15 @@
       draft.fullEditConfirmation=previous.fullEditConfirmation;
     for (const field of retained)
       draft[field] = previous[field];
+
+    const oldConditions=(original.conditions || []).filter(condition=>condition.fromIno);
+    const sourceConditions=(draft.conditions || []).filter(condition=>condition.fromIno);
+    if (oldConditions.length || sourceConditions.length) {
+      const retainedConditions=(previous.conditions || []).filter(condition=>
+        !oldConditions.some(old=>JSON.stringify(old)===JSON.stringify(condition)));
+      draft.conditions=[...sourceConditions.filter(condition=>!retainedConditions.some(old=>old.name===condition.name) &&
+        (!oldConditions.some(old=>old.name===condition.name) || (previous.conditions || []).some(old=>old.name===condition.name))),...retainedConditions];
+    } else draft.conditions=previous.conditions;
 
     const notices = [];
     for (const { name, info, reason } of [...issues, ...replay.issues]) {

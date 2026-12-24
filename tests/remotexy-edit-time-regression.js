@@ -28,7 +28,7 @@ const source=`#define REMOTEXY_MODE__WIFI_CLOUD
 #define REMOTEXY_WIFI_PASSWORD "YOUR_PASS"
 #define REMOTEXY_CLOUD_SERVER "cloud.remotexy.com"
 #define REMOTEXY_CLOUD_PORT 6376
-#define REMOTEXY_CLOUD_TOKEN "FIXTURE_DO_NOT_USE"
+#define REMOTEXY_CLOUD_TOKEN "TEST_CLOUD_TOKEN_VALUE"
 #include <RemoteXY.h>
 #pragma pack(push,1)
 uint8_t const PROGMEM RemoteXY_CONF_PROGMEM[] = {${conf.join(',')}};
@@ -55,5 +55,5 @@ assert.strictEqual(built.variables.editTime_01_hour.role,'output');
 assert.strictEqual(built.variables.editTime_01_minute.role,'output');
 assert.strictEqual(built.variables.realTime_01_utc.role,'output');
 assert.strictEqual(built.variables.notification_01_send.role,'input');
-assert(!built.state.extra_declarations[0].includes('FIXTURE_DO_NOT_USE'));
+assert(!built.state.extra_declarations[0].includes('TEST_CLOUD_TOKEN_VALUE'));
 console.log('PASS RemoteXY V21 EditTime + Notification + RealTimeNet (51 bytes)');

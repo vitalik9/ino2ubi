@@ -115,7 +115,11 @@
       physicalPinArchive(result) || specialArrayArchive(result) || result.conditionFolders.length > 0 ||
       result.diagnostics.some(issue => issue.code === 'UNSUPPORTED_XML_ELEMENT') ||
       containers(result.tree).some(node => node.shared.externalLibraries.length || node.items.some(item => item.kind === 'folder')) ||
-      result.blocks.some(block => block.outputs.some(output => output.hasVariable === false)) ||
+      result.blocks.some(block => block.outputs.some(output => output.hasVariable === false) ||
+        // Automatically split entry bodies share lexical scope and native order.
+        // Keep these interconnected parts in their original graph on re-import.
+        block.code.fragments.some(fragment => fragment.scope==='instance' && ['setup','loop'].includes(fragment.hostSection) &&
+          fragment.conditionType!=='none' && /^(?:Инициализация|Основной цикл) · связанные фрагменты · \d+$/.test(fragment.codeName))) ||
       // Hidden include fragments carry native visibility/placement metadata which
       // the ordinary C++ projection cannot reproduce. Preserve their whole container.
       [...result.blocks, ...containers(result.tree).map(node => node.shared)].some(context =>
