@@ -358,7 +358,7 @@
             <textarea id="blockDesc" rows="3" placeholder="Описание (подсказка в FLProg)">Автоматически сгенерированный блок</textarea>
           </div>
           <div id="professionalSettings" class="professional-settings">
-            <div class="field" id="stm32ExportFormat" hidden><label for="exportMode">Формат блока STM32F103</label><select id="exportMode"><option value="professional">Code Professional</option><option value="basic">Code Basic</option></select></div>
+            <div id="stm32ExportFormat" hidden style="display:none"><label for="exportMode">Формат блока STM32F103</label><select id="exportMode"><option value="professional">Code Professional</option><option value="basic">Code Basic</option></select></div>
             <p class="hint">Код Arduino экспортируется в выбранный формат. Код, помещающийся в UBI, остаётся внутри блока. Внешние заголовки проверяются как зависимости; отсутствующие библиотеки автоматически не выдумываются.</p>
           </div>
           <div class="field checkbox-field">

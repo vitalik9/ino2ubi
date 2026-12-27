@@ -76,7 +76,7 @@
   const directBasic = () => getProfile().board === 'STM32F103' && !packageProject && !activeImport() && exportMode.value === 'basic';
   function renderDirectFormat() {
     const available = getProfile().board === 'STM32F103' && !packageProject && !activeImport();
-    element('stm32ExportFormat').hidden = !available;
+    element('stm32ExportFormat').hidden = true;
     if (!available) exportMode.value = 'professional';
     if (available) {
       btnGenerate.textContent = 'Сгенерировать Code ' + (directBasic() ? 'Basic' : 'Professional') + ' .ubi';
@@ -2243,7 +2243,7 @@
           }
         }
         const {reverseImport: discarded, adaptation, ...settings} = current;
-        copy = {...settings,exportMode: getProfile().board === 'STM32F103' && native.result.format === 'legacy' ? 'basic' : 'professional',source,parsedSource:source,state:parsed, name:current.name + ' (копия)',en:native.result.format==='legacy' && current.en,multiple:false};
+        copy = {...settings,exportMode: 'professional',source,parsedSource:source,state:parsed, name:current.name + ' (копия)',en:native.result.format==='legacy' && current.en,multiple:false};
       }
       fullEditSession = {archive:archive.original,project:original,activeId:activePackageBlock,workspace:current,copy};
       if (packageProject) leavePackageMode(copy); else showWorkspace(copy);
@@ -2916,6 +2916,10 @@
     if (!activeImport() && packageProject && hasRemoteXY(code)) {
       setStatus('Скетч RemoteXY открывается в режиме одиночного блока.', true);
       return;
+    }
+    if (!activeImport() && !packageProject && parsedSource !== code) {
+      exportMode.value = 'professional';
+      renderDirectFormat();
     }
     // Dedicated RemoteXY parser: these generated sketches require a packed
     // GUI structure and FLProg-owned Wi-Fi, not ordinary #define processing.
