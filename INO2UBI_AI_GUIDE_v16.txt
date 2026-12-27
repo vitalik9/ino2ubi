@@ -247,7 +247,7 @@ void setup(){pinMode(PA0,INPUT); pinMode(PB0,OUTPUT);}
 void loop(){Level=digitalRead(PA0); Analog=analogRead(PA1); digitalWrite(PB0,Demand);}
 --- Конец файла ---
 
-Файл examples/stage32.5/HardwareTimer.ino. HardwareTimer TIM2, канал 1, частота и заполнение. Для PA0 и частоты нужна подтверждённая карта платы.
+HardwareTimer.ino. HardwareTimer TIM2, канал 1, частота и заполнение. Для PA0 и частоты нужна подтверждённая карта платы.
 
 --- HardwareTimer.ino ---
 #include <Arduino.h>
@@ -259,7 +259,7 @@ void setup(){pwm.setMode(1,TIMER_OUTPUT_COMPARE_PWM1,PA0); pwm.setOverflow(FREQ,
 void loop(){pwm.setCaptureCompare(1,Duty,PERCENT_COMPARE_FORMAT);}
 --- Конец файла ---
 
-Файл examples/stage32.5/PeripheralTypes.ino. HAL/CMSIS, макрос, указатели на периферию, структура, класс, массив, функция и активные ветви. Прямые операции с таймером и GPIO требуют согласования ресурсов.
+PeripheralTypes.ino. HAL/CMSIS, макрос, указатели на периферию, структура, класс, массив, функция и активные ветви. Прямые операции с таймером и GPIO требуют согласования ресурсов.
 
 --- PeripheralTypes.ino ---
 #include <Arduino.h>
@@ -285,7 +285,7 @@ Out=0;
 }
 --- Конец файла ---
 
-Файл examples/stage32.5/Visible.ino. Professional с управляющим параметром и явным if без else. Для Basic этот формат условий недоступен.
+Visible.ino. Professional с управляющим параметром и явным if без else. Для Basic этот формат условий недоступен.
 
 --- Visible.ino ---
 bool mode=false; // par
