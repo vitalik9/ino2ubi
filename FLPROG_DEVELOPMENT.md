@@ -3326,3 +3326,7 @@ examples/stage32.6 — 6 реконструированных INO и 6 зано�
 ### 32.9.1. Актуализация документации 2.25
 
 На копии GitHub main (0cf7cc3) синхронизированы TXT v16 и ai-guide.js, обновлены README и встроенная справка: новые STM32F103 — Professional, старые Basic сохраняются. Удалены устаревшие инструкции из подготовленной копии, история Git не изменяется. Тест инструкции адаптирован к скрытому выбору формата. Исходная логика не изменена. Резервный исходный архив ino2ubi-main(8).zip сохранён. Проверка синтаксиса и совпадения текста выполнена; браузерная регрессия не выполнена (нет jsdom). Публикация не выполнена.
+
+### 32.9.2. Очистка документации ветки main
+
+На копии архива ino2ubi-main (1).zip удалены 16 устаревших и служебных документов: CONVERSION_AUDIT.md, DELETE_OLD_GUIDES.txt, DIAGNOSTICS_DISPLAY_CHANGELOG.md, INO2UBI_AI_GUIDE.txt, INO2UBI_CHATGPT_INSTRUCTION_FIX20.txt, PARAMETER_DESCRIPTIONS_CHANGELOG.md, PLAN_2.23.md, README-29.2.5.txt, REMOTEXY_411_COMPATIBILITY_FIX.md, REMOTEXY_BIDIRECTIONAL_README.md, REMOTEXY_EDITTIME_FIX.md, REMOTEXY_INTEGRATION_README.md, ROUNDTRIP_AUDIT.md, RUNTIME_SAFETY_AUDIT.md, STAGE-26.1.1.txt, STAGE17_TEST_REPORT.md. README сокращён до актуальной документации 2.25 и кратких изменений 2.23–2.24.1. История сохранена в исходном архиве и прежних коммитах. Исходный код, тесты, примеры, ресурсы и сборочные файлы не изменены. Проверены локальные ссылки README и ресурсы HTML; функциональная регрессия не запускалась.
