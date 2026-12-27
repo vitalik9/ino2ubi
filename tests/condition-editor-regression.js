@@ -177,7 +177,7 @@ async function run() {
     $('editRole').value = 'variable';
     $('modalSave').click();
     assert.ok(!$('modalEdit').hidden);
-    assert.match($('modalEditBody').textContent, /недоступен параметр/);
+    assert.match($('modalEditBody').textContent, /Управляющий параметр условий генерации/);
     assert.equal(await e.snapshot(), saved);
     $('modalCancel').click();
 

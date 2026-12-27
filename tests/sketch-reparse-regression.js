@@ -37,23 +37,23 @@ async function run() {
     assert.ok(ubi, app.status().text);
     return app.readUbi(ubi);
   };
-  function assign(name, role, alias) {
-    $('varBody').querySelector(`[data-key="${name}"]`).dispatchEvent(new win.MouseEvent('dblclick'));
-    $('editRole').value = role;
-    $('editAlias').value = alias;
-    click('modalSave');
-    assert.ok($('modalEdit').hidden, $('modalEditBody').textContent);
-  }
-
   try {
     ui.setBlockName('Reader');
     ui.code = source;
     ui.parse();
-    assign('Signal', 'input', 'Signal_In');
-    assign('Result', 'output', 'Result_Out');
-    assign('threshold', 'parameter', 'Порог');
-    assign('Aux', 'output', 'Запасной выход');
-    assign('Removed', 'parameter', 'Удаляемый');
+    // A legacy project may already contain explicit role overrides, including
+    // contacts used only in a generation fragment that is configured later.
+    // Load that saved state to test reparse compatibility independently of the
+    // new safety checks on interactive role changes.
+    const legacy=JSON.parse(await snapshot());
+    for (const [name,role,alias] of [
+      ['Signal','input','Signal_In'],['Result','output','Result_Out'],
+      ['threshold','parameter','Порог'],['Aux','output','Aux_Out'],
+      ['Removed','parameter','Удаляемый']
+    ]) Object.assign(legacy.parsed.variables[name],{role,alias});
+    $('status').textContent='';
+    await ui.openProjectFile('legacy-roles.i2u.json',JSON.stringify(legacy));
+    assert.ok(!ui.status().error,ui.status().text+' '+ui.diagnostics());
     open('Свойства параметра threshold');
     $('parameterDescription').value = 'Порог срабатывания';
     $('parameterDefault').value = '10';

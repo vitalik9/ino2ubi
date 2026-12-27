@@ -6,6 +6,7 @@
   const family = board => profiles.filter(profile => profile.board === board);
   const esp8266 = family('ESP8266');
   const esp32 = family('ESP32');
+  const stm32 = family('STM32F103');
   const esp32v2 = esp32.filter(profile => profile.core.startsWith('2.'));
   const esp32v3 = esp32.filter(profile => profile.core.startsWith('3.'));
   const headers = new Map();
@@ -42,22 +43,34 @@
 
   function macros(profile) {
     const board32 = profile.board === 'ESP32';
+    const board8266 = profile.board === 'ESP8266';
+    const boardSTM32 = profile.board === 'STM32F103';
     const [major, minor, patch] = profile.core.split('.').map(Number);
     const definitions = new Map();
     function add(name, enabled, value = 1) {
       definitions.set(name, { defined: enabled, value: enabled ? value : 0 });
     }
     for (const name of ['ESP32', 'ARDUINO_ARCH_ESP32']) add(name, board32);
-    for (const name of ['ESP8266', 'ARDUINO_ARCH_ESP8266']) add(name, !board32);
+    for (const name of ['ESP8266', 'ARDUINO_ARCH_ESP8266']) add(name, board8266);
     add('ESP_ARDUINO_VERSION_MAJOR', board32, major);
     add('ESP_ARDUINO_VERSION_MINOR', board32, minor);
     add('ESP_ARDUINO_VERSION_PATCH', board32, patch);
     add('ESP_ARDUINO_VERSION', board32, packVersion(major, minor, patch));
     add('ESP_ARDUINO_VERSION_VAL', board32);
-    add('ARDUINO_ESP8266_MAJOR', !board32, major);
-    add('ARDUINO_ESP8266_MINOR', !board32, minor);
-    add('ARDUINO_ESP8266_REVISION', !board32, patch);
-    add('ARDUINO_ESP8266_RELEASE_3_1_2', !board32);
+    add('ARDUINO_ESP8266_MAJOR', board8266, major);
+    add('ARDUINO_ESP8266_MINOR', board8266, minor);
+    add('ARDUINO_ESP8266_REVISION', board8266, patch);
+    add('ARDUINO_ESP8266_RELEASE_3_1_2', board8266);
+    add('ARDUINO_ARCH_STM32', boardSTM32);
+    add('STM32F1xx', boardSTM32);
+    add('STM32_CORE_VERSION_MAJOR', boardSTM32, major);
+    add('STM32_CORE_VERSION_MINOR', boardSTM32, minor);
+    add('STM32_CORE_VERSION_PATCH', boardSTM32, patch);
+    add('STM32_CORE_VERSION_EXTRA', boardSTM32, 0);
+    add('STM32_CORE_VERSION', boardSTM32, major * 0x1000000 + minor * 0x10000 + patch * 0x100);
+    for (const group of STM32F103_GROUPS) {
+      if (!boardSTM32 || profile.controllerGroup) add(group, boardSTM32 && profile.controllerGroup === group);
+    }
     return definitions;
   }
 
@@ -178,10 +191,11 @@
     return { directives, evidence };
   }
 
-  function walkBranches(source, directives, profile, visit, includeMacros) {
+  function walkBranches(source, directives, profile, visit, includeMacros, inherited) {
     const stack = [];
     const definitions = macros(profile);
-    const localDefinitions = new Map();
+    for (const [name, value] of inherited?.definitions || []) definitions.set(name, value);
+    const localDefinitions = new Map(inherited?.locals || []);
     let visibility = true;
     for (const match of source.matchAll(/\bARDUINO_ESP8266_RELEASE_\d+_\d+_\d+\b/g)) {
       if (!definitions.has(match[0])) definitions.set(match[0], { defined: false, value: 0 });
@@ -189,7 +203,7 @@
     for (const directive of directives) {
       const { kind, raw } = directive;
       const expression = raw.replace(/^#\s*\w+\s*/, '').replace(/\\\r?\n/g, '').trim();
-      visit(directive, visibility, localDefinitions, expression, stack.at(-1)?.guard);
+      visit(directive, visibility, localDefinitions, expression, stack.at(-1)?.guard, definitions);
       if (/^if(?:def|ndef)?$/.test(kind)) {
         const match = evaluateBranch(kind, expression, definitions);
         const guard = '#' + kind + ' ' + expression.slice(0, 100);
@@ -209,7 +223,7 @@
           branch.taken = or(branch.taken, match);
         }
       } else if (visibility === true && kind === 'include' && includeMacros) {
-        for (const [name, value] of includeMacros(directive)) {
+        for (const [name, value] of includeMacros(directive, definitions, localDefinitions)) {
           if (!localDefinitions.has(name)) definitions.set(name, value);
         }
       } else if (visibility !== false && (kind === 'define' || kind === 'undef')) {
@@ -235,15 +249,17 @@
     return true;
   }
 
-  function branchRanges(source, profile, { includeMacros } = {}) {
-    const ranges = [];
+  function branchRanges(source, profile, { includeMacros, inherited, captureIncludes = false } = {}) {
+    const ranges = [], includeStates = new Map();
     let start = 0;
-    const valid = walkBranches(source, cppDirectives(source), profile, (directive, active) => {
+    const valid = walkBranches(source, cppDirectives(source), profile, (directive, active, locals, expression, guard, definitions) => {
+      if (captureIncludes && directive?.kind === 'include' && active !== false)
+        includeStates.set(directive.position, { definitions: new Map(definitions), locals: new Map(locals) });
       const end = directive?.end ?? source.length;
       if (end > start) ranges.push({ start, end, active });
       start = end;
-    }, includeMacros);
-    return { valid, ranges };
+    }, includeMacros, inherited);
+    return { valid, ranges, ...(captureIncludes && { includeStates }) };
   }
 
   function inspectUnit(source, libraryHeaders, states) {
@@ -271,7 +287,7 @@
           const providers = libraryHeaders.get(header?.[1]);
           if (providers?.size === 1) {
             const [{ name: library, architectures }] = providers;
-            const matching = profiles.filter(profile => architectures.includes(profile.board));
+            const matching = profiles.filter(profile => architectures.includes(profile.board) || architectures.includes(profile.architecture?.toUpperCase()));
             if (architectures.length && !architectures.includes('*') && matching.length !== profiles.length)
               contribute({ text: 'архитектура библиотеки ' + library + ' (' + architectures.join(', ') + ')',
                 profiles: matching }, visibility);
@@ -303,6 +319,15 @@
       const data = fields.map(node => ({ field: node.name, value: (node.ref === undefined ? node : nodes[node.target])?.text?.trim() || '' }));
       for (const { field, value } of data) {
         if (/version$/i.test(field)) continue;
+        const stm = /^(STM32F103)(x[6BEG])?(?:-arduino-([0-9]+\.[0-9]+\.[0-9]+)|\s+(?:Arduino\s+)?Core\s+([0-9]+\.[0-9]+\.[0-9]+))?$/i.exec(value);
+        if (stm) {
+          const versions = [stm[3] || stm[4], ...data.filter(item => /version$/i.test(item.field)).map(item => item.value)]
+            .filter(version => /^\d+\.\d+\.\d+$/.test(version || ''));
+          const group = stm[2] && 'STM32F103x' + stm[2].slice(1).toUpperCase();
+          signs.push({ text: 'метаданные ' + field + '=' + value, profiles: stm32.filter(profile => versions.every(version => profile.core === version)),
+            exactCore: versions.length > 0, group });
+          continue;
+        }
         const match = /^(?:ARDUINO_ARCH_|ESPRESSIF)?(ESP8266|ESP32|8266|32)(?:-arduino-([0-9]+\.[0-9]+\.[0-9]+)|\s+(?:Arduino\s+)?Core\s+([0-9]+\.[0-9]+\.[0-9]+)|:[^:\s]+:[^\s]+)?$/i.exec(value);
         if (!match) continue;
         const architecture = match[1].toUpperCase();
@@ -334,7 +359,9 @@
     for (const sign of metadata) for (const state of states) record(state, sign, true);
     let malformed = false;
     for (const unit of units) malformed = inspectUnit(unit.source, unit.libraryHeaders, states) || malformed;
-    const plausible = states.filter(state => !state.reject.size);
+    // The new family must have positive evidence; a branch excluding ESP alone
+    // is not evidence of STM32F103.
+    const plausible = states.filter(state => !state.reject.size && (state.profile.board !== 'STM32F103' || state.match.size));
     const boards = new Set(plausible.map(state => state.profile.board));
     const excluded = [...new Set(states.flatMap(state => [...state.reject]))];
     const conditionalEvidence = [...new Set(plausible.flatMap(state => [...state.maybe]))];
@@ -398,7 +425,37 @@
       if (key !== undefined && (containsController(nodes[key]) ||
           (chosen.size > 1 && result.tree.type === 'BlocksLibraryGroup'))) controllerConditions.add(key);
     }
-    return decide(blocks.map(block => unitForBlock(block, controllerConditions)), profileMetadata(result, keys));
+    const metadata = profileMetadata(result, keys);
+    const units = blocks.map(block => unitForBlock(block, controllerConditions));
+    // The original legacy PWM blocks describe STM32F103 explicitly and use
+    // the F1 GPIO/RCC/timer register layout. env="Arduino" alone is generic.
+    for (const [index, block] of blocks.entries()) {
+      const selected = /^INO2UBI target: STM32F103 Core 3\.0\.0 \/ (STM32F103x[6BEG])\s*$/m.exec(block.description?.text || '');
+      if (selected) metadata.push({ text: selected[0].trim(), profiles: stm32, group: selected[1], exactCore: true });
+      const source = units[index].source;
+      const code = maskNonCode(source);
+      if (block.format === 'legacy' && /\bSTM32F103\b/i.test(block.description?.text || '') &&
+          !cppDirectives(source).some(directive => conditional.test(directive.kind)) &&
+          /\bRCC\s*->\s*APB[12]ENR\b/.test(code) && /\bGPIO[AB]\s*->\s*CR[LH]\b/.test(code) &&
+          /\bTIM[1-4]\s*->\s*(?:PSC|ARR)\b/.test(code))
+        metadata.push({ text: 'STM32F103: описание и нативные регистры GPIO/RCC/TIM', profiles: stm32 });
+    }
+    const detected = decide(units, metadata);
+    if (detected.board === 'STM32F103') {
+      const signs = metadata.filter(sign => sign.profiles.some(profile => profile.board === detected.board));
+      const groups = [...new Set(signs.map(sign => sign.group).filter(Boolean))];
+      const group = groups.length === 1 ? { controllerGroup: groups[0] } : {};
+      if (!signs.some(sign => sign.exactCore))
+        return { kind: 'family', board: detected.board, reasons: detected.reasons, ...group,
+          detail: 'Распознано семейство STM32F103. Версия Core не установлена.' +
+            (groups.length === 1 ? '' : ' Группа контроллера не установлена.') };
+      return { ...detected, ...group };
+    }
+    // Core-3-only API identifies the major version, not the exact release of an imported block.
+    if (esp32v3.includes(detected.profile) && !metadata.some(sign => sign.profiles.length === 1 && sign.profiles[0] === detected.profile))
+      return { kind: 'family', board: detected.board, reasons: detected.reasons,
+        detail: 'Обнаружены признаки Core 3.x. Точная версия Core не установлена.' };
+    return detected;
   }
 
   root.ino2ubiPlatformDetection = Object.freeze({ fromSource, fromUbi, branchRanges, isProfileField });

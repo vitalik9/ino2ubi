@@ -1,6 +1,9 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { root } = require('./lib/load.js');
 const { openApp } = require('./lib/ui.js');
 const { cppSyntax, parseUbi } = require('./lib/ubi.js');
 
@@ -19,14 +22,14 @@ async function run() {
   try {
     const { text, filename } = win.ino2ubiAiGuide;
     const { version, date } = win.eval('({ version: VERSION, date: LAST_UPDATED })');
-    assert.equal(version, '2.24.1');
+    assert.equal(version, '2.25');
     assert.match(date, /^\d{4}-\d{2}-\d{2}$/);
     const dateLabel = date.split('-').reverse().join('.');
     assert.equal($('versionSpan').textContent, version);
     assert.equal($('lastUpdatedSpan').dateTime, date);
     assert.equal($('lastUpdatedSpan').textContent, dateLabel);
-    assert.equal(filename, 'INO2UBI_AI_GUIDE_v15.txt');
-    assert.ok(text.includes(`Редакция v15 для INO2UBI ${version}. Дата обновления конвертера ${dateLabel}.`));
+    assert.equal(filename, 'INO2UBI_AI_GUIDE_v16.txt');
+    assert.ok(text.includes(`Редакция v16 для INO2UBI ${version}. Дата обновления конвертера ${dateLabel}.`));
     assert.match(text, /10\. RemoteXY/);
     assert.match(text, /Tree-sitter/);
     assert.match(text, /Семантическая проверка компилятором в INO2UBI отложена/);
@@ -34,7 +37,18 @@ async function run() {
     assert.match(text, /слишком много|избыточное количество/);
     assert.match(text, /#define REMOTEXY_CLOUD_TOKEN ""/);
     assert.match(text, /if \(threshold > 0\) \{ RemoteXY\.value_01 = RemoteXY\.edit_03; \}/);
-    assert.doesNotMatch(text, /MQTT/);
+    const read = file => fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n');
+    assert.equal(text, read(filename));
+    for (const token of ['2.0.17', '3.3.11', '3.1.2', 'STM32duino Core 3.0.0',
+      'STM32F103x6', 'STM32F103xB', 'STM32F103xE', 'STM32F103xG', 'C++17',
+      'HardwareTimer', 'CMSIS', 'TIM4', 'visible:', 'BLEAdvertisedDeviceCallbacks',
+      'ledcAttachChannel', 'AsyncMqttClient']) {
+      assert.ok(text.includes(token), token);
+    }
+    assert.match($('btnAiGuide').textContent, /v16/);
+    assert.match($('btnDownloadAiGuide').textContent, /v16/);
+    assert.match(read('README.md'), /\(INO2UBI_AI_GUIDE_v16\.txt\)/);
+    assert.doesNotMatch(read('README.md'), /\(INO2UBI_AI_GUIDE_v(?:12|15)\.txt\)/);
     const guideText = $('aiGuideText');
     const copy = $('btnCopyAiGuide');
     const status = $('aiGuideStatus');
@@ -125,8 +139,44 @@ async function run() {
       'void loop() {', render(writer.loop, 'writer'), render(reader.loop, 'reader'), '}'
     ].join('\n');
     assert.deepEqual((await cppSyntax(translationUnit)).problems, []);
+
+    const samples = [
+      ['DigitalAnalog.ino', 'stage32.5', ['basic', 'professional']],
+      ['HardwareTimer.ino', 'stage32.5', ['basic', 'professional']],
+      ['PeripheralTypes.ino', 'stage32.5', ['basic', 'professional']],
+      ['Visible.ino', 'stage32.5', ['professional']],
+      ['HardwareTimer.basic.ino', 'stage32.6', ['basic']]
+    ];
+    for (const [name, directory, modes] of samples) {
+      const label = directory === 'stage32.6' ? name + ' (\u0440\u0435\u043a\u043e\u043d\u0441\u0442\u0440\u0443\u043a\u0446\u0438\u044f)' : name;
+      const source = example(text, label, '\u041a\u043e\u043d\u0435\u0446 \u0444\u0430\u0439\u043b\u0430');
+      assert.equal(source, read('examples/' + directory + '/' + name).trimEnd() + '\n', name);
+      for (const mode of modes) {
+        $('btnClear').click();
+        ui.code = source;
+        $('coreVersion').value = '3.0.0';
+        $('coreVersion').dispatchEvent(new win.Event('change'));
+        $('stm32Group').value = 'STM32F103xB';
+        $('stm32Group').dispatchEvent(new win.Event('change'));
+        ui.setBlockName('Guide_' + name.split('.')[0]);
+        ui.parse();
+        assert.equal(ui.status().error, false, ui.status().text);
+        $('exportMode').value = mode;
+        $('exportMode').dispatchEvent(new win.Event('change'));
+        const output = ui.generate();
+        assert.ok(output, name + ' ' + mode + ': ' + ui.status().text);
+        const model = win.ino2ubiReverseParser.parse(await ui.readBytes(output));
+        assert.equal(model.format, mode === 'basic' ? 'legacy' : 'professional');
+        assert.equal(model.blocks.length, 1);
+        assert.equal(model.diagnostics.length, 0);
+        const choice = win.ino2ubiReverseProject.choices(model)[0];
+        const detected = win.ino2ubiPlatformDetection.fromUbi(model, choice);
+        assert.equal(detected.profile?.id, 'stm32f103-arduino-3.0.0');
+        assert.equal(detected.controllerGroup, 'STM32F103xB');
+      }
+    }
   } finally { ui.close(); }
-  console.log('PASS local AI guide, copy fallbacks, UTF-8 TXT, single block and linked-package examples');
+  console.log('PASS local AI guide, copy fallbacks, UTF-8 TXT, single block, linked-package and STM32F103 examples');
 }
 
 run().catch(error => { console.error(error); process.exitCode = 1; });

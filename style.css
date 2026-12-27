@@ -188,7 +188,7 @@ body {
 .help-content details[open] > summary { margin-bottom: 0.75rem; }
 
 .core-label {align-self:center;font-size:.85rem;white-space:nowrap;}
-#coreVersion {border:1px solid var(--border, #667085);border-radius:6px;padding:8px;background:var(--surface2, #202a39);color:var(--text, #fff);}
+#coreVersion, #stm32Group {border:1px solid var(--border, #667085);border-radius:6px;padding:8px;background:var(--surface2, #202a39);color:var(--text, #fff);}
 
 /* FIX34: informational notes are visually separate from actionable warnings. */
 .diagnostic-info { opacity: .82; border-left: 3px solid #64748b; }
@@ -270,7 +270,7 @@ body {
 .editor-measure { position:absolute; visibility:hidden; white-space:pre; font:13px/19.5px var(--font); tab-size:4; }
 .editor-line.paired { color:#ffdd8b; box-shadow:inset -2px 0 #dca856; }
 #editorFolded { width:100%; }
-#editorFunction, #coreVersion { font-family:var(--font-ui); color:var(--text); background:var(--bg); border:1px solid #405775; border-radius:6px; padding:.45rem .5rem; }
+#editorFunction, #coreVersion, #stm32Group { font-family:var(--font-ui); color:var(--text); background:var(--bg); border:1px solid #405775; border-radius:6px; padding:.45rem .5rem; }
 .code-panel .panel-head .btn { padding:.5rem .65rem; font-size:.84rem; }
 .code-panel .panel-head .actions { gap:.45rem; align-items:center; }
 .code-panel .panel-head .btn::before { content:""; display:inline-block; width:15px; height:15px; background:currentColor; mask:var(--button-icon) center/contain no-repeat; vertical-align:-2px; margin-right:.4rem; }

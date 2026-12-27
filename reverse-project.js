@@ -136,6 +136,14 @@
 
   function select(result, option) {
     if (!option?.scopeNodes) {
+      // F103 exports carry a confirmed target in the native description. Keep
+      // the original graph for independent blocks, including unchanged export.
+      if (option && result.blocks.length === 1 && option.keys.length === 1 &&
+          root.ino2ubiPlatformDetection?.fromUbi(result,option).board === 'STM32F103') {
+        const scopedBasic = result.format === 'legacy', scopedProfessional = result.format === 'professional';
+        if (root.ino2ubiNativePackage.recognize(result,option.keys,scopedBasic,scopedProfessional))
+          return {result,option:{...option,scopedBasic,scopedProfessional}};
+      }
       // An isolated Professional UBI can contain native contact names which
       // cannot be represented as C++ identifiers. Keep the verified graph,
       // as for the same container selected from a UBL catalogue.
@@ -204,6 +212,7 @@
         (archive.nestedProjection !== undefined && typeof archive.nestedProjection !== 'boolean') ||
         (archive.standaloneCodeProjection !== undefined && typeof archive.standaloneCodeProjection !== 'boolean') ||
         (archive.structuralCodeProjection !== undefined && typeof archive.structuralCodeProjection !== 'boolean') ||
+        (archive.completeInoProjection !== undefined && typeof archive.completeInoProjection !== 'boolean') ||
         (archive.ordinaryProjectionFix !== undefined && typeof archive.ordinaryProjectionFix !== 'boolean') ||
         (archive.nativeUuidProjection !== undefined && typeof archive.nativeUuidProjection !== 'boolean') ||
         (archive.nativeOutputProjection !== undefined && typeof archive.nativeOutputProjection !== 'boolean') ||
@@ -610,8 +619,8 @@
   // all its ordinary instance fragments into the Arduino entry points, not only
   // the names emitted by our own generator. Keep the native layout in the archive.
   // Fail closed: runtime order/conditional/shared code and native substitution
-  // inside preprocessor directives cannot safely be flattened by this path.
-  function standaloneCode(parts, commonNames, context, symbols) {
+  // inside preprocessor directives is flattened only for proven macro bindings.
+  function standaloneCode(parts, commonNames, context, symbols, uuidProjection) {
     if (!parts.length || commonNames.size || context.conditions?.length ||
         [...(context.inputs || []), ...(context.outputs || []), ...flatten(context.parameters || []).map(entry => entry.item)]
           .some(item => !symbols.names.has(item.key) || (item.conditionType ?? 'none') !== 'none' || item.kind === 'physical-pin' || item.kind === 'special-array' ||
@@ -624,9 +633,13 @@
           !sections.includes(fragment.hostSection) ||
           !root.ino2ubiProfessional.codePartPositions('instance', fragment.hostSection).includes(fragment.hostPosition) ||
           fragment.tokens.some(token => token.isComment || token.isTextConstant ||
-            (token.kind !== 'text' && !['contact', 'parameter'].includes(token.tag?.kind)))) return true;
+            (token.kind !== 'text' && !['contact', 'parameter'].includes(token.tag?.kind) &&
+              !(uuidProjection && token.tag?.kind === 'instance-uuid' && token.tag.target?.key === context.key)))) return true;
       const marked = fragment.tokens.map(token => token.kind === 'text' ? token.text ?? '' : '__INO2UBI_NATIVE_TAG__').join('');
-      if (root.cppDirectives(marked).some(d => d.source.includes('__INO2UBI_NATIVE_TAG__'))) return true;
+      if (root.cppDirectives(marked).some(d => d.source.includes('__INO2UBI_NATIVE_TAG__')) &&
+          (!uuidProjection || fragment.tokens.some((token,index) =>
+            uuidProjection.layouts.get(fragment.key)?.positions.get(index)?.directive &&
+            !uuidProjection.directiveSafe(context,fragment,index)))) return true;
       return fragment.hostSection !== 'declare' && root.cppDirectives(source).some(d => d.kind === 'include');
     })) return null;
     const ordered = section => orderedParts(parts.filter(part => part.fragment.hostSection === section));
@@ -803,7 +816,7 @@
       const directives = root.cppDirectives(marked);
       for (const entry of positions.values()) {
         entry.lexeme = lexemes.find(token => token.pos <= entry.position && token.pos + token.text.length > entry.position);
-        entry.directive = directives.some(directive => directive.position <= entry.position && directive.end > entry.position);
+        entry.directive = directives.find(directive => directive.position <= entry.position && directive.end > entry.position);
       }
       layouts.set(fragment.key, {marked, positions});
     }
@@ -821,19 +834,48 @@
       uuidNames.set(key,name);
       return name;
     }
-    function binding(context, fragment, index) {
+    // A directive tag is only portable if it names a macro explicitly declared
+    // with the same native UUID owner, rather than an arbitrary preprocessor token.
+    const macros = new Set();
+    const macroKey = (owner, kind, base) => [owner,kind,base].join('/');
+    function identity(context, fragment, index) {
       const tag = fragment.tokens[index].tag;
       const layout = layouts.get(fragment.key), entry = layout?.positions.get(index);
       if (!entry) return {reason:'нет однозначной позиции UUID в исходном фрагменте'};
       const {marked} = layout, {position,marker,lexeme,directive} = entry;
       const base = lexeme?.text.slice(0,-marker.length);
       const owner = tag.kind === 'instance-uuid' ? tag.target?.key : parent?.key;
-      if (!lexeme || directive || lexeme.kind || !lexeme.text.endsWith(marker) || !/^[A-Za-z_]\w*$/.test(base ?? '') ||
+      if (!lexeme || lexeme.kind || !lexeme.text.endsWith(marker) || !/^[A-Za-z_]\w*$/.test(base ?? '') ||
           /(?:\.|->|::)\s*$/.test(marked.slice(0,position-(base?.length ?? 0))))
         return {reason:'UUID не завершает подтверждённое имя самостоятельного объекта C++'};
       if (owner === undefined || (tag.kind === 'instance-uuid' && (owner !== context.key || fragment.scope !== 'instance')))
         return {reason:'нет однозначного экземпляра или общей области UUID'};
-      return {base,owner,name:uniqueUuid(owner,tag.kind,base)};
+      return {base,owner,kind:tag.kind,directive,lexeme,marker,position,marked};
+    }
+    for (const context of contexts) for (const fragment of context.code.fragments)
+      for (const [index,token] of fragment.tokens.entries()) {
+        if (!['instance-uuid','multiblock-uuid'].includes(token.tag?.kind)) continue;
+        const candidate = identity(context,fragment,index);
+        if (candidate.reason || candidate.directive?.kind !== 'define') continue;
+        const macro = root.cppMacroDefinition(candidate.directive.raw);
+        if (macro?.name === candidate.lexeme.text)
+          macros.add(macroKey(candidate.owner,candidate.kind,candidate.base));
+      }
+    function binding(context, fragment, index) {
+      const candidate = identity(context,fragment,index);
+      if (candidate.reason) return candidate;
+      const {base,owner,kind,directive,lexeme,position,marked} = candidate;
+      if (directive) {
+        const declared = macros.has(macroKey(owner,kind,base));
+        const macro = directive.kind === 'define' ? root.cppMacroDefinition(directive.raw) : null;
+        const isDefinition = macro?.name === lexeme.text;
+        const inReplacement = macro && !macro.parameters?.has(lexeme.text) &&
+          !/#\s*$/.test(marked.slice(directive.position,lexeme.pos)) &&
+          !/^\s*##/.test(marked.slice(position+candidate.marker.length,directive.end));
+        if (!declared || !(isDefinition || inReplacement || ['if','ifdef','ifndef','elif','undef'].includes(directive.kind)))
+          return {reason:'UUID: неподтверждённое имя макроса в директиве #'+directive.kind};
+      }
+      return {base,owner,name:uniqueUuid(owner,kind,base)};
     }
     // Preallocate in native order, independent of UI selection and conditions.
     for (const context of contexts) for (const fragment of context.code.fragments)
@@ -860,12 +902,49 @@
         }
       for (const key of stringParameters.keys()) if (!usedStrings.has(key)) stringParameters.delete(key);
     }
-    return {layouts, used, stringParameters, resolve(context,fragment,index,source) {
+    return {layouts, used, stringParameters, directiveSafe(context,fragment,index) {
+      return ['instance-uuid','multiblock-uuid'].includes(fragment.tokens[index].tag?.kind) && !binding(context,fragment,index).reason;
+    }, resolve(context,fragment,index,source) {
       const resolved = binding(context,fragment,index);
       if (resolved.reason) return resolved;
       if (!source.endsWith(resolved.base)) return {reason:'неоднозначная позиция идентификатора UUID'};
       return {...resolved,source:source.slice(0,-resolved.base.length)+resolved.name};
     }};
+  }
+
+  // Materialized parameter snapshots can contain the generator's reserved
+  // local names. Release only identifiers proven to be local in a function.
+  function releaseGeneratedLocals(source) {
+    const tokens = root.cppTokens(source);
+    const reserved = new Set(tokens.filter(token=>/^__ino2ubi_(?:numeric|string)_\w+$/.test(token.text)).map(token=>token.text));
+    if (!reserved.size) return source;
+    const entries = {}, functions = root.parseFunctions(source,entries), safe = new Map();
+    for (const fn of [...Object.values(functions),...Object.values(entries)]) {
+      const body = source.slice(fn.bodyOpen+1,fn.end-1);
+      try {
+        const locals = root.cppLocalBindings(body,reserved,new Set(fn.parsed_params.map(item=>item.name)));
+        for (const token of root.cppTokens(body)) {
+          if (!reserved.has(token.text) || !locals.binding(token.text,token.pos)?.rename ||
+              locals.inLambda(token.pos) || locals.isCapture(token.pos)) continue;
+          const before = body.slice(0,token.pos).trimEnd();
+          if (/(?:\.|->|::)\s*$/.test(before) || root.cppDirectives(body).some(d=>d.position<=token.pos&&token.pos<d.end)) continue;
+          if (!safe.has(token.text)) safe.set(token.text,new Set());
+          safe.get(token.text).add(fn.bodyOpen+1+token.pos);
+        }
+      } catch (_) { /* Keep ambiguous identifiers for explicit review. */ }
+    }
+    const used = new Set(tokens.map(token=>token.text)), replacements = new Map();
+    for (const name of reserved) {
+      const occurrences = tokens.filter(token=>token.text===name);
+      if (!occurrences.every(token=>safe.get(name)?.has(token.pos))) continue;
+      let replacement='ubi_local_'+name.replace(/^__ino2ubi_/,'');
+      while (used.has(replacement)) replacement+='_';
+      used.add(replacement);
+      replacements.set(name,replacement);
+    }
+    for (const token of tokens.reverse()) if(replacements.has(token.text))
+      source=source.slice(0,token.pos)+replacements.get(token.text)+source.slice(token.pos+token.text.length);
+    return source;
   }
 
   function globalDeclarationNames(code) {
@@ -875,7 +954,17 @@
   function declarationNames(parsed) {
     const names = new Set([...Object.keys(parsed.variables), ...Object.values(parsed.functions).map(fn=>fn.name),
       ...(parsed.defines || []).map(item=>item.name)]);
+    const managed = root.cppManagedDeclarations(parsed);
+    for (const record of managed.records.values()) {
+      names.add(record.name);
+      if (record.object) names.add(record.object);
+      if (record.values && !record.scoped) for (const value of record.values) names.add(value);
+    }
+    for (const object of managed.objects.values()) names.add(object.name);
     for (const declaration of [...(parsed.extra_declarations || []), ...(parsed.static_declarations || [])]) {
+      if (managed.records.has(declaration) || managed.objects.has(declaration)) continue;
+      const alias = root.cppTypeAlias(declaration);
+      if (alias) { names.add(alias.name); continue; }
       const tokens = root.cppTokens(declaration);
       const stop = tokens.findIndex(token=>['=',';','[','('].includes(token.text));
       if (stop > 1 && !['.','->','::'].includes(tokens[stop-2].text)) names.add(tokens[stop-1].text);
@@ -1383,7 +1472,7 @@
         active:decision(fragment), section:fragment.hostSection};
       references.push(entry);
       function unavailable(reason) { entry.reason = reason; return undefined; }
-      if (!tag || !lexeme || directive) return unavailable('неподдерживаемая подстановка в директиве или объекте кода');
+      if (!tag || !lexeme || (directive && !['instance-uuid','multiblock-uuid'].includes(tag.kind))) return unavailable('неподдерживаемая подстановка в директиве или объекте кода');
       if (tag.kind === 'contact' || tag.kind === 'parameter') {
         const name = names.names.get(tag.target?.key);
         if (!name) return unavailable('нет соответствующего контакта или параметра в выбранной области');
@@ -1504,8 +1593,63 @@
         }
       }
     }
+    // Preserve a visible annotation only where the existing INO generator
+    // can split the corresponding top-level guarded statement. A native
+    // condition inserted into a nested control structure remains native.
+    const portableKeys = new Set(), nestedKeys = new Set();
+    const visiblePorts = [...block.inputs,...block.outputs,...flatten(block.parameters || []).map(entry=>entry.item)]
+      .filter(item=>item.conditionType==='true' && item.condition?.key!==undefined);
+    const visibleKeys = new Set(visiblePorts.map(item=>item.condition.key));
+    for (const {context,parts} of restored) {
+      if (!fullEdit || !visibleKeys.size || context!==block) continue;
+      for (const section of ['setup','loop']) {
+        const ordered=orderedParts(parts.filter(part=>part.fragment.scope==='instance' && part.fragment.hostSection===section));
+        if (!ordered.every(part=>part.complete && ((part.fragment.conditionType??'none')==='none' || runtimeEligible(part)))) continue;
+        const tokens=ordered.flatMap(part=>(part.fragment.conditionType??'none')==='none'?
+          root.cppTokens(part.source).map(token=>token.text):[';']);
+        let wrapperDepth=0, wrapper=tokens[0]==='{' && tokens.at(-1)==='}';
+        if(wrapper) for(const [index,token] of tokens.entries()){
+          if(token==='{')wrapperDepth++;
+          else if(token==='}'&&--wrapperDepth===0&&index!==tokens.length-1){wrapper=false;break;}
+        }
+        let depth=0;
+        for(const part of ordered){
+          if((part.fragment.conditionType??'none')!=='none'){
+            const key=part.fragment.condition?.key;
+            if(visibleKeys.has(key)){
+              if(depth===(wrapper?1:0))portableKeys.add(key);else nestedKeys.add(key);
+            }
+          }else for(const token of root.cppTokens(part.source)){
+            if(token.text==='{')depth++;
+            else if(token.text==='}')depth--;
+          }
+        }
+      }
+    }
+    for(const key of nestedKeys)portableKeys.delete(key);
+    for(const item of visiblePorts){
+      const name=symbols.names.get(item.key);
+      if(!name || restored.some(({parts})=>parts.some(part=>part.fragment.condition?.key!==item.condition.key &&
+          root.cppTokens(part.source).some(token=>token.text===name))))portableKeys.delete(item.condition.key);
+    }
+    function portableVisible(item) {
+      if (!fullEdit || item.conditionType !== 'true' || item.conditionIsAvalible === false || !portableKeys.has(item.condition?.key)) return undefined;
+      const condition = conditionByKey.get(item.condition?.key);
+      const parts = condition?.parts.filter(part=>part.kind !== 'link' || part.operator !== undefined) || [];
+      if (parts.length !== 1) return undefined;
+      const part = parts[0], key = part.operand?.target?.key;
+      if (part.kind !== 'comparison' || part.operand?.kind !== 'parameter' || part.isNot ||
+          frozen.has(key) || !['==','!=','>=','<=','>'].includes(part.comparison)) return undefined;
+      const controller = [...(inherited.vars || []),...symbols.vars].find(([,entry])=>entry.item.key===key)?.[1];
+      if (!controller || (controller.item.conditionType ?? 'none') !== 'none' ||
+          !root.ino2ubiProfessional.conditionOperandOptions(controller.info.type)?.operators.includes(part.comparison)) return undefined;
+      const expression = conditionExpression(parts,true);
+      return typeof expression === 'string' ? expression.slice(1,-1) : undefined;
+    }
     function runtimeGuard(item) {
       if (!fullEdit || item.conditionIsAvalible === false || !['true','false'].includes(item.conditionType)) return undefined;
+      const portable = portableVisible(item);
+      if (portable) return portable;
       const parts = conditionByKey.get(item.condition?.key)?.parts || [];
       const expression = conditionExpression(parts,true);
       return typeof expression === 'string' && (item.conditionType === 'false' ? '!(' + expression + ')' : expression);
@@ -1606,7 +1750,7 @@
         if (settings.choices && settings.choices.length > 10 && settings.species==='radio' && options.forms.select) settings.species='select';
         parameterSettings[name]=settings;
       }
-      declarations.push((!fullEdit && (arrayPlan?.extents?.includes(name) || arrayPlan?.templateParameters?.includes(name)) ? 'const ' : '') + info.type + ' ' + name + (value === undefined ? '' : ' = ' + value) + ';' + marker(annotation));
+      declarations.push((!fullEdit && (arrayPlan?.extents?.includes(name) || arrayPlan?.templateParameters?.includes(name)) ? 'const ' : '') + info.type + ' ' + name + (value === undefined ? '' : ' = ' + value) + ';' + marker(annotation) + (portableVisible(item) ? ' | visible: '+portableVisible(item) : ''));
     }
     const body = part => part.source;
     // Recognize native UUID definitions in the same projected global region.
@@ -1688,10 +1832,25 @@
         if (binding.status !== 'inactive') review.push('Выход ' + binding.name + ': ' + (binding.reason || 'нужно восстановить выражение'));
       }
     }
+    function visibleBody(section) {
+      const text = sections[section].map(body).join('\n');
+      if (!fullEdit || !visibility.some(item => {
+        const port = [...block.inputs,...block.outputs,...flatten(block.parameters || []).map(entry=>entry.item)].find(entry=>entry.key===item.key);
+        return port && portableVisible(port);
+      })) return text;
+      const tokens = root.cppTokens(text);
+      if (tokens[0]?.text !== '{' || tokens.at(-1)?.text !== '}') return text;
+      let depth = 0;
+      for (const [index, token] of tokens.entries()) {
+        if (token.text === '{') depth++;
+        else if (token.text === '}' && --depth === 0 && index !== tokens.length-1) return text;
+      }
+      return text.slice(0,tokens[0].pos)+text.slice(tokens[0].pos+1,tokens.at(-1).pos)+text.slice(tokens.at(-1).pos+1);
+    }
     let source = normalizeCode(['// Реконструкция INO по выбранным нативным условиям FLProg', prefix, ...declarations, declare,
       ...sections.function.map(body), ...(fullEdit ? outputLines : output.bindings.map(binding=>binding.line)),
-      'void setup() {\n' + sections.setup.map(body).join('\n') + '\n}',
-      'void loop() {\n' + sections.loop.map(body).join('\n') + (outputAssignments.length ? '\n' + outputAssignments.join('\n') : '') + '\n}', ''].filter(Boolean).join('\n'),ignore);
+      'void setup() {\n' + visibleBody('setup') + '\n}',
+      'void loop() {\n' + visibleBody('loop') + (outputAssignments.length ? '\n' + outputAssignments.join('\n') : '') + '\n}', ''].filter(Boolean).join('\n'),ignore);
     const stack = [], closing = {')':'(',']':'[','}':'{'};
     for (const token of root.cppLexemes(source)) {
       if (token.kind) continue;
@@ -1737,12 +1896,16 @@
           .slice(0,6).map(part=>part.fragment.hostSection + ' SIXX ' + (part.fragment.sixxId ?? part.fragment.key) + ': ' + textLine(part.source).slice(0,110));
         if (defaultValue !== undefined) source += '\n// INO2UBI_FIXED ' + JSON.stringify({name:parameter.symbol,type:parameterInfos.get(parameter.key)?.type,default:defaultValue,locations}) + '\n';
       }
-      if (visibility.length) source += '\n// Условные контакты в копии доступны постоянно. Их исходные условия видимости:\n' +
-        visibility.map(item => {
+      const remainingVisibility = visibility.filter(item => {
+        const port = [...block.inputs,...block.outputs,...flatten(block.parameters || []).map(entry=>entry.item)].find(entry=>entry.key===item.key);
+        return !port || !portableVisible(port);
+      });
+      if (remainingVisibility.length) source += '\n// Условные контакты в копии доступны постоянно. Их исходные условия видимости:\n' +
+        remainingVisibility.map(item => {
           const port = [...block.inputs,...block.outputs,...flatten(block.parameters || []).map(entry=>entry.item)].find(entry=>entry.key===item.key);
           return '// ' + textLine(item.name) + ' · ' + (port && runtimeGuard(port) || (item.active === true ? 'выбран' : item.active === false ? 'скрыт в выбранной конфигурации' : 'условие требует проверки'));
         }).join('\n') + '\n';
-      source = '// INO2UBI_FULL_COPY\n' + source;
+      source = '// INO2UBI_FULL_COPY\n' + releaseGeneratedLocals(source);
       for (const warning of [...new Set([...review, ...diagnostics])]) source += '\n// INO2UBI_REVIEW: ' + textLine(warning) + '\n';
       for (const warning of [...new Set(confirmations)]) source += '\n// INO2UBI_CONFIRM: ' + textLine(warning) + '\n';
     }
@@ -1936,7 +2099,7 @@
       active, inactive, unresolved, diagnostics, visibility, outputBindings:projectedOutputs};
   }
 
-  function structuralInstanceParts(parts, symbols, problem, source, codeParts, mainFragments) {
+  function structuralInstanceParts(parts, symbols, problem, source, codeParts, mainFragments, context, uuidProjection) {
     const sections = ['declare', 'function', 'setup', 'loop'];
     const eligible = ({ fragment, complete, source: text }) =>
       complete && !fragment.additionalPlacements?.length && !fragment.isCommon && !fragment.isMain &&
@@ -1947,8 +2110,11 @@
       root.ino2ubiProfessional.codePartPositions('instance', fragment.hostSection).includes(fragment.hostPosition) &&
       (!root.cppDirectives(text).some(d => d.kind === 'include') ||
         (fragment.hostSection === 'declare' && includesOnly(text))) &&
-      !root.cppDirectives(fragment.tokens.map(token => token.kind === 'text' ? token.text ?? '' : '__INO2UBI_NATIVE_TAG__').join(''))
-        .some(d => d.source.includes('__INO2UBI_NATIVE_TAG__'));
+      (!root.cppDirectives(fragment.tokens.map(token => token.kind === 'text' ? token.text ?? '' : '__INO2UBI_NATIVE_TAG__').join(''))
+        .some(d => d.source.includes('__INO2UBI_NATIVE_TAG__')) ||
+        uuidProjection && !fragment.tokens.some((token,index) =>
+          uuidProjection.layouts.get(fragment.key)?.positions.get(index)?.directive &&
+          !uuidProjection.directiveSafe(context,fragment,index)));
     function balanced(text) {
       const stack = [];
       const close = { ')':'(', ']':'[', '}':'{' };
@@ -1996,7 +2162,7 @@
     }
   }
 
-  function professionalCode(context, symbols, problem, nested = false, standalone = false, structural = false, uuidProjection) {
+  function professionalCode(context, symbols, problem, nested = false, standalone = false, structural = false, uuidProjection, completeInoProjection = false) {
     const { parts, commonNames } = restoreFragments(context, symbols, problem, undefined, uuidProjection);
     const source = { prefix: [], declare: [], setup: [], loop: [] };
     const common = {};
@@ -2052,7 +2218,12 @@
       }
     }
     if (standalone && codeParts.length) {
-      const full = standaloneCode(parts, commonNames, context, symbols);
+      // Literal common includes are already represented in the prefix.
+      const commonIncludes = new Set(ordinaryCommonIncludes(undefined, context).map(normal));
+      const portable = completeInoProjection ? parts.filter(({ fragment, complete, source: text }) =>
+        !(complete && fragment.scope === 'block-common' && fragment.hostSection === 'declare' &&
+          fragment.hostPosition === 'start' && !fragment.isMain && commonIncludes.has(text))) : parts;
+      const full = standaloneCode(portable, commonNames, context, symbols, completeInoProjection && uuidProjection);
       if (full) return full;
       problem('Полная реконструкция INO недоступна: нативные условия, теги или расположение фрагментов требуют отдельного представления.');
     }
@@ -2064,7 +2235,7 @@
       const commonParts = codeParts.filter(part => part.scope !== 'instance');
       codeParts.splice(0, codeParts.length, ...commonParts);
       mainFragments.length = 0;
-      structuralInstanceParts(parts, symbols, problem, source, codeParts, mainFragments);
+      structuralInstanceParts(parts, symbols, problem, source, codeParts, mainFragments, context, uuidProjection);
     }
     const declared = new Set(root.cppTokens([common.declare, common.function].filter(Boolean).join('\n')).map(token => token.text));
     const localNames = [...commonNames].filter(name => declared.has(name));
@@ -2307,6 +2478,10 @@
     const standaloneCandidate = nativeExport === 'professional' &&
       result.blocks.length === 1 && blocks.length === 1 && !nestedProjection && !result.diagnostics.length &&
       !result.dependencies.length;
+    const completeInoProjection = option.completeInoProjection !== false && blocks.some(block => block.format === 'professional');
+    const ordinaryStandalone = completeInoProjection && nativeExport === false &&
+      blocks.length === 1 && blocks[0].format === 'professional' &&
+      !result.diagnostics.length && !result.dependencies.length && !nestedProjection;
     const standaloneProjection = standaloneCandidate && option.standaloneCodeProjection !== false;
     const structuralProjection = nativeExport === 'professional' &&
       (option.structuralCodeProjection ?? (option.nestedProjection !== false &&
@@ -2391,13 +2566,17 @@
       const symbols = prepareSymbols(block, parentSymbols, report, physicalPinProjection, nativeOutputProjection);
       const legacy = block.format === 'legacy';
       const nested = nestedProjection && block.instanceFolders?.length > 0;
-      const flattenStandalone = standaloneProjection && !nested &&
-        !(context?.code.fragments.length || context?.parameters.length || context?.conditions.length);
       const parent = context ?? option.shared;
+      const flattenStandalone = (standaloneProjection || ordinaryStandalone) && !nested &&
+        !(parent?.code.fragments.length || parent?.parameters.length || parent?.conditions.length);
       const uuidProjection = uuidFor(parent,block);
+      const projectionProblems = [];
       const rendered = legacy ? legacyCode(block, symbols, report) :
-        professionalCode(block, symbols, report, nested, flattenStandalone, structuralProjection, uuidProjection);
-      if (rendered.standalone) standaloneCodeProjection = true;
+        professionalCode(block, symbols, (message, hold) => {
+          if (hold) projectionProblems.push(message);
+          report(message, hold);
+        }, nested, flattenStandalone, structuralProjection, uuidProjection, completeInoProjection);
+      if (rendered.standalone && standaloneCandidate) standaloneCodeProjection = true;
       if ([...rendered.commonNames].some(name => !rendered.localNames.includes(name) && !sharedNames.includes(name))) {
         report('Общий UUID без переносимого объявления.', true);
       }
@@ -2450,6 +2629,33 @@
         for (const message of output.diagnostics) report(message,true);
         if (!nativeExport) report('Выходы по выражению требуют нативного экспорта Professional.',true);
       }
+      if (completeInoProjection && !legacy) {
+        const reasons = [...projectionProblems];
+        const commonIncludes = ordinaryCommonIncludes(parent, block).map(normal);
+        for (const part of rendered.codeParts)
+          if (!(part.section === 'declare' && part.position === 'start' && part.scope === 'common' &&
+                commonIncludes.includes(part.source)))
+            reasons.push('Фрагмент «' + textLine(part.name) + '» (' + part.section + '/' + part.position +
+              (part.conditionType !== 'none' ? ', условие генерации' : '') + ') сохранён отдельно.');
+        if (Object.entries(rendered.common).some(([key, value]) => key !== 'symbols' && value?.trim()))
+          reasons.push('Общий код блока сохранён отдельно, его размещение зависит от экземпляров FLProg.');
+        if (parent?.code.fragments.some(fragment => {
+          const text = fragment.tokens.map(token => token.text ?? '').join('');
+          return !commonIncludes.includes(normal(text)) &&
+            (text.trim() || fragment.tokens.some(token => token.kind !== 'text'));
+        })) reasons.push('Общий код контейнера сохранён отдельно.');
+        if (parent?.parameters.length || parent?.conditions.length)
+          reasons.push('Параметры или условия общего контейнера требуют нативного контекста.');
+        if (symbols.conditions.length || [...symbols.vars.values()].some(({item}) => (item.conditionType ?? 'none') !== 'none'))
+          reasons.push('Условия генерации или видимости контактов и параметров требуют нативного контекста.');
+        if (rendered.incomplete && !projectionProblems.length) reasons.push('Один или несколько нативных тегов не удалось безопасно разрешить.');
+        if (result.dependencies.some(link => link.from === block.key))
+          reasons.push('Блок зависит от других блоков библиотеки.');
+        for (const reason of new Set(reasons)) {
+          hint.push('// INO2UBI_RECONSTRUCTION_INCOMPLETE: ' + textLine(reason));
+          report('Реконструкция INO неполная: ' + reason);
+        }
+      }
       let source = normalizeCode(['// Реконструкция из UBI/UBL', ...hint, ...prefix, ...declarations, ...rendered.declare,
         ...output.bindings.map(binding=>binding.line),
         'void setup() {\n' + rendered.setup.join('\n') + '\n}',
@@ -2469,7 +2675,7 @@
       }
       Object.assign(state, { conditions: symbols.conditions, codeParts: rendered.codeParts,
         commonCode: rendered.common, autoCommonCode: false, importLabel: block.label, importEnableContact: unwrapGate });
-      if (nested || rendered.standalone || structuralProjection) state.nativeMainFragments = rendered.mainFragments;
+      if (nested || (rendered.standalone && standaloneCandidate) || structuralProjection) state.nativeMainFragments = rendered.mainFragments;
       return [block.key, { source, parsedSource: source, state, name: block.name || title(block),
         description: block.description?.text ?? '', en, multiple: block.settings.allowMultipleInstances === true, core }];
     }));
@@ -2480,6 +2686,7 @@
       ...(standaloneCodeProjection && { standaloneCodeProjection: true }),
       ...(structuralProjection && { structuralCodeProjection: true }),
       ...(ordinaryProjectionFix && { ordinaryProjectionFix: true }),
+      ...(completeInoProjection && { completeInoProjection: true }),
       ...(nativeUuidProjection && { nativeUuidProjection: true }),
       ...(nativeOutputProjection && { nativeOutputProjection: true }),
       ...(nativeOutputRoundtrip && { nativeOutputRoundtrip: true }),
@@ -2545,5 +2752,8 @@
     return [...new Map([...own, ...shared].map(array => [array.key, array])).values()];
   }
 
-  root.ino2ubiReverseProject = { originalNames, nativeTypes: () => new Map(types), generationPreviewAvailable, generationPreview, generationPreviewValueValid, evaluateGeneration, physicalPins, specialArrays, choices, select, project, nativeLayout, validateArchive, decode, legacyExportLimits, archiveLibraries, restoreStandaloneLibraryArchive, restoreOutputBindingState, restorePortableOutputs, portableOutputErrors, maskPortableOutputMacros, nativeArrayExtent, nativeConstantParameter };
+  function reconstructionIssues(source) {
+    return [...String(source || '').matchAll(/^\s*\/\/ INO2UBI_RECONSTRUCTION_INCOMPLETE: ([^\r\n]+)/gm)].map(match => match[1]);
+  }
+  root.ino2ubiReverseProject = { releaseGeneratedLocals, reconstructionIssues, originalNames, nativeTypes: () => new Map(types), generationPreviewAvailable, generationPreview, generationPreviewValueValid, evaluateGeneration, physicalPins, specialArrays, choices, select, project, nativeLayout, validateArchive, decode, legacyExportLimits, archiveLibraries, restoreStandaloneLibraryArchive, restoreOutputBindingState, restorePortableOutputs, portableOutputErrors, maskPortableOutputMacros, nativeArrayExtent, nativeConstantParameter };
 })(window);

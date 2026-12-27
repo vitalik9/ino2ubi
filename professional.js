@@ -1735,6 +1735,8 @@
       const managedObject=managed.objects.get(declaration);
       if (managedObject) return [managedObject.name];
       const line=String(declaration||'').trim();
+      const peripheral = options.targetProfile === 'stm32f103-arduino-3.0.0' && options.allowMultipleInstances !== true && window.ino2ubiStm32Resources?.peripheralPointer(line);
+      if (peripheral) return [peripheral.name];
       const match=line.match(/^([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)\s+([\s\S]+);$/);
       if (!match) return [];
       const type=match[1];
@@ -1765,6 +1767,8 @@
     const structTypes=new Set(aliases.keys());
     const managed=cppManagedDeclarations(state);
     const declaredRecords=managed.records;
+    if (options.allowMultipleInstances===true&&[...declaredRecords.values()].some(record=>record.bleBase))
+      throw new Error('Code Professional [BLE-SINGLE-INSTANCE]: стек BLE и callbacks требуют режима «один экземпляр».');
     const classTypes=new Set();
     function registerNestedPaths(name,record) {
       for (const [child,type] of record.nested||[]) {
@@ -1941,9 +1945,15 @@
           let cursor=0;
           for (const method of record.methods) {
             const methodNames=new Set([...protectedNames,...method.names]);
+            const signatureNames=record.bleBase?new Set([...methodNames,'override']):methodNames;
+            let body=declaration.text.slice(method.body,method.end);
+            if (record.bleBase) {
+              const locals=b.analyzeLocals(body,methodNames,'body');
+              body=transformBody(body,locals);
+            }
             chunks.push({text:declaration.text.slice(cursor,method.params),protectedNames,region:'expressions'},
-              {text:declaration.text.slice(method.params,method.body),protectedNames:methodNames,region:'expressions'},
-              {text:declaration.text.slice(method.body,method.end),protectedNames:methodNames,region:'body'});
+              {text:declaration.text.slice(method.params,method.body),protectedNames:signatureNames,region:'expressions'},
+              {text:body,protectedNames:methodNames,region:'body'});
             cursor=method.end;
           }
           chunks.push({text:declaration.text.slice(cursor),protectedNames,region:'expressions'});

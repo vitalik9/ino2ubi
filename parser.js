@@ -736,17 +736,50 @@ function cppSimpleEnum(declaration) {
   }
   return values.size?{name,scoped:Boolean(scope),values,fields:scope?values:new Set()}:null;
 }
+// Verified virtual-method signatures of the Arduino-ESP32 2.0.17 BLE library.
+// Limit inheritance to these library callbacks; arbitrary base classes still need
+// their own name resolution. Parameter types below exclude the argument name.
+const CPP_BLE_CALLBACKS = {
+  BLEAdvertisedDeviceCallbacks: {
+    headers:['BLEDevice.h','BLEAdvertisedDevice.h','BLEScan.h'],
+    methods:{onResult:['BLEAdvertisedDevice']}
+  },
+  BLEServerCallbacks: {
+    headers:['BLEDevice.h','BLEServer.h'],
+    methods:{onConnect:['BLEServer *','BLEServer *,esp_ble_gatts_cb_param_t *'],
+      onDisconnect:['BLEServer *','BLEServer *,esp_ble_gatts_cb_param_t *'],
+      onMtuChanged:['BLEServer *,esp_ble_gatts_cb_param_t *']}
+  },
+  BLECharacteristicCallbacks: {
+    headers:['BLEDevice.h','BLEServer.h','BLECharacteristic.h'],
+    methods:{onRead:['BLECharacteristic *','BLECharacteristic *,esp_ble_gatts_cb_param_t *'],
+      onWrite:['BLECharacteristic *','BLECharacteristic *,esp_ble_gatts_cb_param_t *'],
+      onNotify:['BLECharacteristic *']},
+    inherited:['onStatus','Status','SUCCESS_INDICATE','SUCCESS_NOTIFY','ERROR_INDICATE_DISABLED',
+      'ERROR_NOTIFY_DISABLED','ERROR_GATT','ERROR_NO_CLIENT','ERROR_INDICATE_TIMEOUT','ERROR_INDICATE_FAILURE']
+  }
+};
+
 // Named, self-contained classes. Keep offsets for the existing UUID emitter
 // so method parameters are protected only in their own method.
-function cppSimpleClass(declaration) {
+function cppSimpleClass(declaration, headers=new Set(), macroNames=new Set()) {
   if (!/^\s*class\b/.test(declaration) || cppDirectives(declaration).length) return null;
   const tokens=cppTokens(declaration), text=i=>tokens[i]?.text || '';
   const identifier=/^[A-Za-z_]\w*$/;
   const name=text(1);
-  if (!identifier.test(name) || text(2)!=='{') return null;
+  if (!identifier.test(name)) return null;
+  let opening=2, bleBase, callback;
+  if (text(2)===':') {
+    bleBase=text(4);
+    callback=Object.hasOwn(CPP_BLE_CALLBACKS,bleBase)?CPP_BLE_CALLBACKS[bleBase]:undefined;
+    if (text(3)!=='public'||!callback||!callback.headers.some(header=>headers.has(header))||
+        macroNames.has(bleBase)||text(5)!=='{') return null;
+    opening=5;
+  }
+  if (text(opening)!=='{') return null;
   const pairs=new Map(), stack=[];
   const ends=new Map([['(',')'],['{','}'],['[',']']]);
-  for (let i=2;i<tokens.length;i++) {
+  for (let i=opening;i<tokens.length;i++) {
     if (ends.has(text(i))) stack.push(i);
     else if ([')','}',']'].includes(text(i))) {
       const open=stack.pop();
@@ -754,7 +787,7 @@ function cppSimpleClass(declaration) {
       pairs.set(open,i);
     }
   }
-  const end=pairs.get(2);
+  const end=pairs.get(opening);
   if (end===undefined || stack.length) return null;
   const trailer=tokens.slice(end+1).map(token=>token.text);
   const object=trailer.length===2 && identifier.test(trailer[0]) ? trailer[0] : undefined;
@@ -765,13 +798,15 @@ function cppSimpleClass(declaration) {
   const fieldHead=new RegExp('^'+qualifiers+scalar+' ([A-Za-z_]\\w*)$');
   const methodHead=new RegExp('^(?:void|'+memberType+'(?: [&*])?) ([A-Za-z_]\\w*)$');
   const parameter=new RegExp('^'+memberType+'(?: [&*])? ([A-Za-z_]\\w*)$');
-  const fields=new Set(), methods=[], dataFields=new Set(), methodNames=new Set(), initializers=[];
+  const inherited=callback?[...Object.keys(callback.methods),...(callback.inherited||[])]:[];
+  const fields=new Set(inherited), methods=[], dataFields=new Set(), methodNames=new Set(inherited), initializers=[];
+  const implemented=new Set();
   // Constructs needing another name resolver or bindings not proved by
   // cppLocalBindings are out of scope here.
   const unsupported=/^(?:class|struct|union|enum|using|typedef|template|friend|static|thread_local|extern|asm|decltype|auto|goto|\[)$/;
   const simpleRange=(start,stop)=>!tokens.slice(start,stop).some(token=>unsupported.test(token.text));
   const words=(start,stop)=>tokens.slice(start,stop).map(token=>token.text).join(' ');
-  for (let i=3;i<end;) {
+  for (let i=opening+1;i<end;) {
     if (text(i)===';') { i++; continue; }
     if (/^(?:public|private|protected)$/.test(text(i)) && text(i+1)===':') { i+=2; continue; }
     let head=i;
@@ -792,25 +827,33 @@ function cppSimpleClass(declaration) {
       continue;
     }
     const constructor=prefix===name || prefix==='explicit '+name;
-    const method=constructor ? name : methodHead.exec(prefix)?.[1];
+    const method=constructor ? name : callback?/^(?:virtual )?void ([A-Za-z_]\w*)$/.exec(prefix)?.[1]:methodHead.exec(prefix)?.[1];
     if (!method || (!constructor && (method===name || dataFields.has(method)))) return null;
+    if (callback&&(constructor||!Object.hasOwn(callback.methods,method))) return null;
     if (!constructor) { fields.add(method); methodNames.add(method); }
     const close=pairs.get(head);
     if (close===undefined) return null;
-    const names=new Set();
+    const names=new Set(), signature=[];
     if (close!==head+1 && words(head+1,close)!=='void') {
       let start=head+1;
       for (let j=start;j<=close;j++) {
         if (text(j)!==',' && j!==close) continue;
-        const arg=parameter.exec(words(start,j))?.[1];
+        const arg=callback?(identifier.test(text(j-1))?text(j-1):undefined):parameter.exec(words(start,j))?.[1];
+        if (callback) signature.push(words(start,j-1));
         if (!arg || arg===name || names.has(arg)) return null;
         names.add(arg);
         start=j+1;
       }
     }
+    if (callback) {
+      if (!callback.methods[method].includes(signature.join(','))) return null;
+      if (signature.some(type=>type.split(' ').some(token=>macroNames.has(token)))) return null;
+      implemented.add(method);
+    }
     let body=close+1;
-    if (!constructor && text(body)==='const') body++;
+    if (!constructor && !callback && text(body)==='const') body++;
     if (text(body)==='noexcept') body++;
+    if (callback&&text(body)==='override') body++;
     if (constructor && text(body)===':') {
       const members=new Set();
       do {
@@ -829,7 +872,8 @@ function cppSimpleClass(declaration) {
     i=finish+1;
   }
   if (!initializers.every(field=>dataFields.has(field))) return null;
-  return {name,object,fields,methods};
+  if (bleBase==='BLEAdvertisedDeviceCallbacks'&&!implemented.has('onResult')) return null;
+  return {name,object,fields,methods,...(bleBase&&{bleBase})};
 }
 
 // Parenthesized global construction is accepted only with unmistakable
@@ -845,9 +889,11 @@ function cppClassObject(declaration,name) {
 
 function cppManagedDeclarations(parsed) {
   const records=new Map(), names=new Map(), objects=new Map(), aliases=new Set();
+  const headers=new Set((parsed.global_includes||[]).map(line=>/^#\s*include\s*<([^>]+)>/.exec(line)?.[1]));
+  const macroNames=new Set((parsed.defines||[]).map(def=>def.name));
   for (const entry of parsed.extra_declarations||[]) {
     const raw=typeof entry==='string'?entry:(entry.code||entry.text||'');
-    const record=cppSimpleStruct(raw,names)||cppSimpleEnum(raw)||cppSimpleClass(raw);
+    const record=cppSimpleStruct(raw,names)||cppSimpleEnum(raw)||cppSimpleClass(raw,headers,macroNames);
     if (record) {
       records.set(raw,record);
       names.set(record.name,record);

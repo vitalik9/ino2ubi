@@ -254,12 +254,303 @@
     return { failures, edits };
   }
 
-  function plan(source, origin, target) {
+  function coreTransition(origin, target) {
+    const from = ARDUINO_PROFILES.find(profile => profile.id === origin?.id && profile.board === 'ESP32');
+    const to = ARDUINO_PROFILES.find(profile => profile.id === target?.id && profile.board === 'ESP32');
+    return Boolean(from && to && origin.board === 'ESP32' && from.id !== to.id);
+  }
+
+  function corePlan(source, origin, target, { allowEdits = true } = {}) {
+    const from = ARDUINO_PROFILES.find(profile => profile.id === origin.id);
+    const diagnostics = [], edits = [];
+    const line = offset => source.slice(0, offset).split('\n').length;
+    const note = (offset, message, kind = 'manual') => {
+      offset = Number.isInteger(offset) ? offset : 0;
+      if (!diagnostics.some(issue => issue.offset === offset && issue.message === message))
+        diagnostics.push({ offset, line: line(offset), message, kind });
+    };
+    const result = () => ({ source, output: source, edits: [], diagnostics });
+    const targetView = root.ino2ubiPlatformCompatibility.inspect(source, target);
+    const targetIssues = root.ino2ubiPlatformCompatibility.analyze(source, null, target, {}, targetView).issues;
+    function reportManual(issues = targetIssues) {
+      for (const issue of issues) {
+        if (!['PLATFORM-API', 'PLATFORM-LIBRARY-3311', 'PLATFORM-CONDITION'].includes(issue.code)) continue;
+        note(issue.offset, issue.message + (issue.advice ? ' ' + issue.advice : ''));
+      }
+    }
+    if (!coreTransition(origin, target)) {
+      note(0, 'Точная исходная версия ESP32 Core не подтверждена. Для автоматической адаптации выберите исходный профиль.');
+      reportManual();
+      return result();
+    }
+    const from2 = from.core === '2.0.17';
+    const variants = [from, target].map(profile => root.ino2ubiPlatformDetection.branchRanges(source, profile));
+    if (variants.some(variant => !variant.valid)) {
+      note(0, 'Повреждены условные директивы. Сначала проверьте #if/#endif.');
+      return result();
+    }
+    const both = offset => variants.every(variant => at(variant.ranges, offset) === true);
+    const targetActive = offset => at(variants[1].ranges, offset) === true;
+    const possible = offset => variants.some(variant => at(variant.ranges, offset) !== false);
+    const directives = cppDirectives(source);
+    const includes = directives.filter(d => d.kind === 'include').map(readInclude);
+    const tokens = cppTokens(maskCppDirectives(source, directives));
+    const macroTokens = directives.filter(d => d.kind === 'define' && possible(d.position))
+      .flatMap(d => cppTokens(maskNonCode(d.source)).map(t => t.text));
+    const macro = name => macroTokens.includes(name);
+    const safeRange = (start, end) => both(start) && both(Math.max(start, end - 1)) &&
+      !directives.some(d => d.position < end && d.end > start) &&
+      !Array.from(cppLexemes(source.slice(start, end))).some(token => token.kind);
+    const sourceView = root.ino2ubiPlatformCompatibility.inspect(source, from);
+    const nativeInclude = name => includes.filter(item => item.header === name && possible(item.start)).length === 1 &&
+      includes.some(item => item.header === name && !item.quoted && both(item.start));
+    const reverseManual = {
+      timerBegin: 'Выберите свободный индекс таймера, делитель, направление счёта и проверьте фактическую частоту.',
+      timerAlarm: 'Разделите настройку и включение alarm; проверьте период, autoreload и число повторов.',
+      timerAttachInterrupt: 'Восстановите параметр edge с учётом ISR.',
+      timerAttachInterruptArg: 'Проверьте поддержку аргумента ISR в выбранной реализации.',
+      timerGetFrequency: 'Проверьте источник тактирования и делитель; не подставляйте постоянную частоту.',
+      analogWriteFrequency: 'В Core 2.0.17 настройка частоты общая; сопоставьте все GPIO и владельцев PWM.',
+      analogWriteResolution: 'В Core 2.0.17 настройка разрешения общая; проверьте масштаб duty всех GPIO.',
+      ...Object.fromEntries(['analogContinuous', 'analogContinuousRead', 'analogContinuousStart', 'analogContinuousStop',
+        'analogContinuousDeinit'].map(name => [name, 'Восстановите режим ADC, частоту, калибровку и владение буфером вручную.'])),
+      ...Object.fromEntries(['rmtInit', 'rmtWrite', 'rmtRead', 'rmtWriteAsync', 'rmtWriteLooping', 'rmtReadAsync', 'rmtDeinit',
+        'rmtSetRxMaxThreshold', 'rmtSetRxMinThreshold', 'rmtSetCarrier'].map(name => [name,
+        'Сопоставьте GPIO с handle rmt_obj_t*, частоту с длительностью tick, направление, блокировки, таймаут и владение буфером.']))
+    };
+    const functions = [...Object.keys(reverseManual), 'ledcSetup', 'ledcAttachPin', 'ledcAttach', 'ledcAttachChannel', 'ledcWrite', 'ledcWriteChannel',
+      'esp_now_register_recv_cb', 'esp_now_register_send_cb'];
+    const methods = {};
+    if (['BLEDevice.h', 'BLEAddress.h', 'BLEAdvertisedDevice.h', 'BLEScan.h'].some(nativeInclude)) {
+      methods.BLEAddress = ['toString'];
+      methods.BLEAdvertisedDevice = ['getAddress'];
+      methods.BLEScan = ['start', 'getResults'];
+    }
+    if (['WiFi.h', 'WiFiUdp.h'].some(nativeInclude)) methods.WiFiUDP = ['flush', 'clear'];
+    if (['WiFi.h', 'WiFiClient.h'].some(nativeInclude)) methods.WiFiClient = ['flush', 'clear'];
+    if (['WiFi.h', 'WiFiServer.h'].some(nativeInclude)) methods.WiFiServer = ['available', 'accept'];
+    const usageOptions = {
+      board: 'ESP32', allOccurrences: true, includeResultType: true, reportUnavailable: true,
+      apiCatalog: { 'Arduino.h': { functions, methods, callbacks: { esp_now_register_recv_cb: 0, esp_now_register_send_cb: 0 } } }
+    };
+    const uses = root.ino2ubiLibraryApiUsage.inspect(sourceView.definite, [], usageOptions);
+    const targetUses = root.ino2ubiLibraryApiUsage.inspect(targetView.definite, [], usageOptions);
+    if (!allowEdits || !uses || !targetUses) {
+      if (!allowEdits) note(0, 'Автоматическое изменение недоступно: нативный блок, пакет или отдельные секции кода требуют ручной адаптации.');
+      else note(0, 'Не удалось доказать области имён и сигнатуры. Автоматические изменения не предложены.');
+      reportManual();
+      return result();
+    }
+    const sameUse = use => targetUses.some(other => other.offset === use.offset && other.confirmed === use.confirmed &&
+      other.owner === use.owner && other.symbol === use.symbol && other.arity === use.arity &&
+      other.resultType === use.resultType && other.resultDeclarator === use.resultDeclarator);
+    const calls = uses.filter(use => use.confirmed && Number.isInteger(use.arity) && sameUse(use));
+    const args = use => use.arguments?.map(arg => source.slice(arg.start, arg.end).trim()) ?? [];
+    const reason = text => text + ' Экспериментальное преобразование. Проверьте результат на целевой плате.';
+    function group(rule, description, changes) {
+      if (!changes.length || changes.some(edit => !safeRange(edit.start, edit.end))) return false;
+      edits.push(...changes.map(edit => ({ ...edit, before: source.slice(edit.start, edit.end),
+        line: line(edit.start), rule, reason: reason(description) })));
+      return true;
+    }
+    const rename = (use, after) => ({ start: use.offset, end: use.endOffset, after, anchor: use.offset });
+    function statement(use) {
+      const first = tokens.findIndex(token => token.pos === use.offset);
+      if (first < 0 || ![';', '{', '}'].includes(tokens[first - 1]?.text)) return;
+      const call = argsAt(source, tokens, first + 1);
+      if (call && tokens[call.end + 1]?.text === ';')
+        return { start: use.offset, end: tokens[call.end + 1].pos + 1, callEnd: tokens[call.end].pos + 1 };
+    }
+
+    // LEDC: one explicit channel, one GPIO, literal setup and standalone writes.
+    // The grouping is atomic; dynamic allocation or another LEDC owner is manual.
+    const pwmTokens = tokens.filter(t => /^ledc[A-Z]/.test(t.text) && possible(t.pos));
+    const pwmCalls = calls.filter(use => /^ledc[A-Z]/.test(use.symbol));
+    if (pwmTokens.some(token => both(token.pos))) {
+      const permitted = from2 ? ['ledcSetup', 'ledcAttachPin', 'ledcWrite'] :
+        ['ledcAttachChannel', 'ledcWriteChannel', 'ledcWrite'];
+      const otherOwner = name => /^(?:ledc_|analogWrite(?:Frequency|Resolution)?$|tone$|noTone$)/.test(name);
+      const sharedResource = tokens.some(token => possible(token.pos) && otherOwner(token.text)) || macroTokens.some(otherOwner);
+      const unknown = sharedResource || pwmTokens.some(t => !permitted.includes(t.text) ||
+        !pwmCalls.some(use => use.offset === t.pos && both(use.offset))) || macroTokens.some(name => /^ledc[A-Z]/.test(name));
+      const initial = pwmCalls.filter(use => use.symbol === (from2 ? 'ledcSetup' : 'ledcAttachChannel'));
+      const attach = pwmCalls.filter(use => use.symbol === 'ledcAttachPin');
+      const writes = pwmCalls.filter(use => ['ledcWrite', 'ledcWriteChannel'].includes(use.symbol));
+      if (!unknown && initial.length === 1 && attach.length === (from2 ? 1 : 0) && nativeInclude('Arduino.h') && includes.every(item => !possible(item.start) || ['Arduino.h', 'stdint.h', 'stdbool.h', 'esp_arduino_version.h'].includes(item.header))) {
+        const init = initial[0], initialArgs = args(init), attachArgs = from2 ? args(attach[0]) : [];
+        const [pin, frequency, resolution, channel] = from2 ?
+          [attachArgs[0], initialArgs[1], initialArgs[2], initialArgs[0]] : initialArgs;
+        const literal = value => /^(?:0|[1-9]\d*)$/.test(value || '') && Number.isSafeInteger(Number(value));
+        const valid = [pin, frequency, resolution, channel].every(literal) && Number(pin) <= 33 &&
+          Number(channel) <= 5 && Number(frequency) > 0 && Number(frequency) <= 0xffffffff && Number(resolution) >= 1 && Number(resolution) <= 14 &&
+          initialArgs.length === (from2 ? 3 : 4) && (!from2 || (attachArgs.length === 2 && attachArgs[1] === channel));
+        const initStatement = statement(init), attachStatement = from2 ? statement(attach[0]) : undefined;
+        const entries = {};
+        parseFunctions(source, entries);
+        const setup = entries.setup;
+        const structural = maskCppDirectives(maskNonCode(source), directives);
+        const before = setup ? structural.slice(setup.bodyOpen + 1, init.offset) : '';
+        const inSetup = setup && init.offset > setup.bodyOpen && initStatement?.end < setup.end &&
+          (before.match(/\{/g) || []).length === (before.match(/\}/g) || []).length;
+        const adjacent = !from2 || (attachStatement && initStatement &&
+          attachStatement.start >= initStatement.end && !source.slice(initStatement.end, attachStatement.start).trim());
+        const consistent = writes.every(use => args(use).length === 2 && statement(use) &&
+          args(use)[0] === (from2 || use.symbol === 'ledcWriteChannel' ? channel : pin));
+        if (valid && inSetup && adjacent && consistent) {
+          const changes = [{ start: initStatement.start, end: initStatement.callEnd, anchor: init.offset,
+            after: from2 ? 'ledcAttachChannel(' + [pin, frequency, resolution, channel].join(', ') + ')' :
+              'ledcSetup(' + [channel, frequency, resolution].join(', ') + '); ledcAttachPin(' + [pin, channel].join(', ') + ')' }];
+          if (from2) changes.push({ start: attachStatement.start, end: attachStatement.end, after: '', anchor: attach[0].offset });
+          for (const use of writes) {
+            if (from2) changes.push(rename(use, 'ledcWriteChannel'));
+            else if (use.symbol === 'ledcWriteChannel') changes.push(rename(use, 'ledcWrite'));
+            else changes.push({ start: use.arguments[0].start, end: use.arguments[0].end, after: channel, anchor: use.offset });
+          }
+          if (!group('esp32-pwm', 'Сохранены явный канал, GPIO, частота, разрешение и отдельные вызовы изменения duty.', changes))
+            note(init.offset, 'LEDC: комментарий, условная ветвь или неподтверждённая область запрещают автоматическую правку.');
+        }
+      }
+      if (!edits.some(edit => edit.rule === 'esp32-pwm') && pwmTokens.some(token => both(token.pos)))
+        note(pwmTokens.find(token => both(token.pos)).pos, 'LEDC: сопоставьте каждый канал с GPIO, частоту, разрешение, владельцев и все использования. Автоматически допустима только однозначная одиночная пара настройки и отдельные записи duty.');
+    }
+
+    const textTypes = maskCppDirectives(maskNonCode(source), directives);
+    const ambiguousString = macro('String') || macro('std') || macro('string') ||
+      /\b(?:class|struct|enum|using)\s+String\b|\btypedef[^;]*\bString\s*;|\bnamespace\s+std\s*=/.test(textTypes);
+    // BLE address strings are textual MAC addresses. c_str() is consumed
+    // immediately by a value initializer, with no lifetime or binary-data change.
+    for (const use of calls.filter(use => use.owner === 'BLEAddress' && use.symbol === 'toString')) {
+      const type = use.resultType?.replace(/\s+/g, '');
+      const directValue = both(use.offset) && !ambiguousString && use.resultDeclarator && /^[A-Za-z_]\w*$/.test(use.resultDeclarator);
+      if (directValue && ((from2 && type === 'String') || (!from2 && type === 'std::string'))) {
+        // This is a target-compatible conversion only in the opposite direction:
+        // 2 -> 3 keeps old std::string declarations, 3 -> 2 keeps String declarations.
+        continue;
+      }
+      if (directValue && (from2 ? type === 'std::string' : type === 'String') && !macro('toString') && !macro('c_str')) {
+        const end = use.argumentSpan.end + 1;
+        group('esp32-ble-address-' + use.offset, 'Копируется текст MAC-адреса в прежний строковый тип в пределах одного выражения.',
+          [{ start: end, end, after: '.c_str()', anchor: use.offset }]);
+      }
+    }
+    // The same verified return type also applies to device.getAddress().toString().
+    for (const use of uses.filter(use => !use.confirmed && use.symbol === 'toString' && use.argumentSpan && sameUse(use))) {
+      const inner = calls.find(item => item.owner === 'BLEAdvertisedDevice' && item.symbol === 'getAddress' &&
+        item.argumentSpan.end < use.offset && /^\s*\.\s*$/.test(source.slice(item.argumentSpan.end + 1, use.offset)));
+      const type = use.resultType?.replace(/\s+/g, '');
+      if (inner && both(use.offset) && !ambiguousString && use.resultDeclarator && /^[A-Za-z_]\w*$/.test(use.resultDeclarator) &&
+          (from2 ? type === 'std::string' : type === 'String') && both(inner.offset) && !macro('toString') && !macro('c_str')) {
+        const end = use.argumentSpan.end + 1;
+        group('esp32-ble-address-' + use.offset, 'Копируется текст MAC-адреса в прежний строковый тип.',
+          [{ start: end, end, after: '.c_str()', anchor: use.offset }]);
+      }
+    }
+
+    // For UDP only: in 2.0.17 flush discards RX; in 3.3.11 flush still calls clear.
+    for (const use of calls.filter(use => use.owner === 'WiFiUDP' && use.symbol === (from2 ? 'flush' : 'clear') &&
+        use.arity === 0 && !macro('flush') && !macro('clear'))) {
+      group('esp32-udp-' + use.offset, 'Сохраняется очистка приёмного буфера WiFiUDP.',
+        [rename(use, from2 ? 'clear' : 'flush')]);
+    }
+    for (const use of calls.filter(use => use.owner === 'WiFiClient' && both(use.offset) &&
+        use.symbol === (from2 ? 'flush' : 'clear')))
+      note(use.offset, 'WiFiClient: проверьте назначение очистки RX/TX, состояние соединения и обработку буфера; автоматическая замена не подтверждена.');
+    if (from2) for (const use of calls.filter(use => use.owner === 'WiFiServer' && use.symbol === 'available' &&
+        use.arity === 0 && !macro('available') && !macro('accept'))) {
+      group('esp32-server-' + use.offset, 'Обе версии принимают новое соединение через accept(); в 3.3.11 available устарел.',
+        [rename(use, 'accept')]);
+    }
+
+    // Only a named, uniquely registered ESP-NOW handler with an unused first
+    // formal can change that formal without changing the program's data flow.
+    const declarations = Object.values(parseFunctions(source));
+    for (const use of calls.filter(use => ['esp_now_register_recv_cb', 'esp_now_register_send_cb'].includes(use.symbol))) {
+      const recv = use.symbol === 'esp_now_register_recv_cb';
+      const name = /^(?:&\s*)?([A-Za-z_]\w*)$/.exec(args(use)[0] || '')?.[1];
+      const handlers = declarations.filter(fn => fn.name === name);
+      const fn = handlers[0], params = fn?.parsed_params || [];
+      const canonical = value => String(value || '').replace(/\s+/g, '');
+      const oldType = 'constuint8_t*', newType = recv ? 'constesp_now_recv_info_t*' : 'constesp_now_send_info_t*';
+      const type = canonical(params[0]?.type);
+      if (type === (from2 ? newType : oldType)) continue;
+      const expected = from2 ? oldType : newType;
+      const rest = recv ? ['constuint8_t*', 'int'] : ['esp_now_send_status_t'];
+      const signature = params.slice(1).map(p => canonical(p.type)).join(',') === rest.join(',');
+      const formal = params[0]?.name;
+      const used = formal && cppTokens(fn.body).some(t => t.text === formal);
+      const count = tokens.filter(t => t.text === name && possible(t.pos)).length;
+      if (nativeInclude('esp_now.h') && handlers.length === 1 && fn.return_type === 'void' && signature &&
+          (type === expected || (!from2 && !recv && type === 'constwifi_tx_info_t*')) &&
+          /^[A-Za-z_]\w*$/.test(formal || '') && !used && count === 2 && !macro(formal) && !macro(name) &&
+          !macro(use.symbol) && both(use.offset) && both(fn.start) && both(fn.end - 1)) {
+        const tail = source.slice(fn.paramsOpen + 1, fn.bodyOpen);
+        const first = /^\s*(const\s+\w+\s*\*\s*)([A-Za-z_]\w*)\s*,/.exec(tail);
+        if (first && first[2] === formal) {
+          const start = fn.paramsOpen + 1 + first[0].indexOf(first[1]);
+          if (group('esp32-espnow-' + use.offset, 'Изменяется только неиспользуемый первый формальный аргумент единственного зарегистрированного callback.',
+              [{ start, end: start + first[1].length, after: 'const ' + (from2 ? (recv ? 'esp_now_recv_info_t' : 'esp_now_send_info_t') : 'uint8_t') + '* ',
+                anchor: use.offset }])) continue;
+        }
+      }
+      if (targetActive(use.offset)) note(use.offset, 'ESP-NOW: сопоставьте сигнатуру callback и использование MAC/информации пакета, время жизни указателя и другие вызовы обработчика. Автоматическая правка допустима только для неиспользуемого первого аргумента единственной регистрации.');
+    }
+
+    // The combined proposal must preserve comments/literals and parse as C++.
+    // The selected profile checker is rerun before offering the proposal.
+    edits.sort((a, b) => a.start - b.start);
+    const output = root.ino2ubiQuickFix.applyEdits(source, edits);
+    if (output == null || (edits.length && root.ino2ubiSyntax.check(output, { flow: true }))) {
+      note(0, 'Автоматические изменения не прошли синтаксическую проверку или проверку сохранности исходных литералов.');
+      reportManual();
+      return result();
+    }
+    if (edits.length) {
+      const after = root.ino2ubiPlatformCompatibility.analyze(output, null, target).issues;
+      const fingerprint = issue => issue.code + ':' + issue.message.replace(/ \(строка \d+\)/g, '');
+      const prior = new Set(targetIssues.filter(i => i.severity === 'error').map(fingerprint));
+      if (after.some(i => i.severity === 'error' && !prior.has(fingerprint(i)))) {
+        note(0, 'После предварительных замен появилась новая ошибка целевого профиля. Предложение отменено.');
+        reportManual();
+        return result();
+      }
+      for (const issue of after) {
+        if (!['PLATFORM-API', 'PLATFORM-LIBRARY-3311', 'PLATFORM-CONDITION'].includes(issue.code)) continue;
+        let offset = issue.offset, delta = 0;
+        for (const edit of edits) {
+          if (offset < edit.start + delta) break;
+          if (offset < edit.start + delta + edit.after.length) { offset = edit.start + delta; break; }
+          delta += edit.after.length - (edit.end - edit.start);
+        }
+        note(offset - delta, issue.message + (issue.advice ? ' ' + issue.advice : ''));
+      }
+      note(0, 'Предложения проверены статически.', 'note');
+    } else reportManual();
+    // Additional manual cases for the reverse direction, where the old checker
+    // does not yet report every changed API. Do not label common unchanged BLE/WiFi code as incompatible.
+    if (!from2) {
+      for (const use of calls.filter(use => use.owner === 'BLEScan' && both(use.offset) && (use.symbol === 'getResults' ||
+        (use.symbol === 'start' && (use.arity === 1 || use.arity === 2 && (['true', 'false'].includes(args(use)[1]) ||
+          use.argumentTypes?.[1] === 'bool'))))))
+        note(use.offset, 'BLE: при синхронном сканировании Core 2.0.17 возвращает объект BLEScanResults, Core 3.3.11 — указатель. Сверьте перегрузку и время жизни; асинхронный callback по значению сохраняется.', 'manual');
+      for (const include of includes.filter(item => both(item.start) && /^(?:ESP_I2S\.h|driver\/(?:rmt|i2s)[^/]*\.h|Network\w*\.h|AsyncTCP\.h|AsyncMqttClient\.h|ESPAsyncWebServer\.h)$/.test(item.header || '')))
+        note(include.start, include.header + ': проверьте точный API, версию и зависимости для Core 2.0.17; автоматическая замена не подтверждена.');
+    }
+    // Reverse-only APIs not covered by the original Core 2 checker.
+    for (const use of calls.filter(use => !from2 && both(use.offset) && Object.hasOwn(reverseManual, use.symbol))) {
+      if (!diagnostics.some(issue => issue.line === line(use.offset) && issue.kind === 'manual'))
+        note(use.offset, use.symbol + ' → Core 2.0.17: ' + reverseManual[use.symbol]);
+    }
+    diagnostics.sort((a, b) => a.offset - b.offset);
+    return { source, output, edits, diagnostics };
+  }
+
+  function plan(source, origin, target, options) {
     target = ARDUINO_PROFILES.find(profile => profile.id === target?.id);
     const from = origin?.board;
     const to = target?.board;
     const sourceProfiles = ARDUINO_PROFILES.filter(profile => profile.board === from && (!origin.id || profile.id === origin.id));
-    if (!sourceProfiles.length || !target || from === to) {
+    if (target && from === 'ESP32' && to === 'ESP32') return corePlan(source, origin, target, options);
+    if (!sourceProfiles.length || !target || from === to || !['ESP32', 'ESP8266'].includes(from) || !['ESP32', 'ESP8266'].includes(to)) {
       throw new Error('Выберите исходную и целевую платформы ESP8266 и ESP32.');
     }
     const diagnostics = [], edits = [];
@@ -386,5 +677,5 @@
     return { source, output: output + source.slice(cursor), edits, diagnostics };
   }
 
-  root.ino2ubiPlatformAdaptation = Object.freeze({ plan });
+  root.ino2ubiPlatformAdaptation = Object.freeze({ plan, coreTransition });
 })(window);

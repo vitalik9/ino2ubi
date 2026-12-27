@@ -45,14 +45,15 @@ expect(replace('void loop() { outReady=inGo; }','void loop() { pulseIn(2,HIGH); 
 expect(replace('void setup() {}','void setup() { while (WiFi.status() != WL_CONNECTED) { delay(50); } }'),'BUSY-WAIT');
 expect(replace('void loop() { outReady=inGo; }','void loop() { mqtt.connect("broker"); outReady=inGo; }'),'BLOCKING-IO');
 expect(replace('void setup() {}','void onRecv(const uint8_t* mac, const uint8_t* msg, int len) { delay(20); }\nvoid setup() { esp_now_register_recv_cb(onRecv); }'),'CALLBACK-BLOCK');
-// The BLE reference sketch declares a class, which Code Professional refuses (explicit diagnostics, not a silent loss);
-// the runtime analyser itself must still not raise false BLE alarms on it.
+// A verified ESP32 BLE callback is available in single-instance Professional;
+// the global scanner is not a reusable multi-instance resource.
 const ble=fs.readFileSync(path.join(__dirname,'ble_presence_reference.ino'),'utf8');
 const bleParsed=api.parseArduinoCode(ble);
+const single=api.ino2ubiCompat.validateConverterInput(ble,bleParsed,false,false);
+assert.strictEqual(single.errors.length,0,single.errors.join(String.fromCharCode(10)));
 const bleValidation=api.ino2ubiCompat.validateConverterInput(ble,bleParsed,false,true);
-// The newer scope analyser adds a specific refusal for the same unsupported class.
-assert(bleValidation.errors.some(e=>/\[CPP-TYPE-SCOPE\]/.test(e)),bleValidation.errors.join(String.fromCharCode(10)));
-assert(bleValidation.errors.every(e=>/enum\/struct\/class\/union|Объект без аргументов конструктора|\[CPP-TYPE-SCOPE\]/.test(e)),bleValidation.errors.join(String.fromCharCode(10)));
+assert(bleValidation.errors.some(e=>/\[BLE-SINGLE-INSTANCE\]/.test(e)),bleValidation.errors.join(String.fromCharCode(10)));
+assert(bleValidation.errors.every(e=>/\[BLE-SINGLE-INSTANCE\]/.test(e)),bleValidation.errors.join(String.fromCharCode(10)));
 const bleWarnings=check(ble);
 assert(!bleWarnings.some(w=>/\[RESOURCE-REINIT\]|\[CALLBACK-BLOCK\]/.test(w)),`BLE wrongly flagged: ${bleWarnings}`);
 tests++;

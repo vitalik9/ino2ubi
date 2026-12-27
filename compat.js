@@ -6,15 +6,25 @@
   'use strict';
   const sourceExtensions = /\.(ino|txt|cpp|c|hpp|h)$/i;
   const record = value => value && typeof value === 'object' && !Array.isArray(value);
-  const profileForCore = core => ARDUINO_PROFILES.find(profile => profile.core === core);
-  const profileForId = id => ARDUINO_PROFILES.find(profile => profile.id === id);
+  const stm32 = ARDUINO_PROFILES.find(profile => profile.board === 'STM32F103');
+  const stm32Profiles = new Map(STM32F103_GROUPS.map(controllerGroup =>
+    [controllerGroup, Object.freeze({ ...stm32, controllerGroup })]));
+  const withGroup = (profile, group = DEFAULT_STM32F103_GROUP) => profile === stm32 ? stm32Profiles.get(group) : profile;
+  const profileForCore = (core, group) => withGroup(ARDUINO_PROFILES.find(profile => profile.core === core), group);
+  const profileForId = (id, group) => withGroup(ARDUINO_PROFILES.find(profile => profile.id === id), group);
+  const profileForWorkspace = settings => profileForCore(settings?.core, settings?.controllerGroup);
+  function targetGroupSettings(profile) {
+    return profile?.board === 'STM32F103' ? { controllerGroup: profile.controllerGroup } : {};
+  }
   const defaultProfile = () => profileForCore(DEFAULT_ARDUINO_CORE);
 
   function sourcePlatformSettings(settings) {
     const profile = profileForId(settings?.sourceProfile);
     const board = settings?.sourcePlatform ?? profile?.board;
     if (!ARDUINO_PROFILES.some(candidate => candidate.board === board)) return {};
-    return { sourcePlatform: board, ...(profile?.board === board && { sourceProfile: profile.id }) };
+    return { sourcePlatform: board, ...(profile?.board === board && { sourceProfile: profile.id }),
+      ...(board === 'STM32F103' && STM32F103_GROUPS.includes(settings?.sourceControllerGroup) &&
+        { sourceControllerGroup: settings.sourceControllerGroup }) };
   }
 
   function validateProjectState(parsed) {
@@ -73,19 +83,34 @@
 
   // Single place that interprets saved settings (used by the UI when a project is opened).
   // A project saved before the multi-instance option existed has no field: it means "unchecked" (single instance).
+  // The native Basic/Professional formats have no confirmed F103 CPU class.
+  // Store the selected target as human-readable provenance in the native description.
+  function targetDescription(description, profile) {
+    if (profile?.board !== 'STM32F103') return description;
+    const text=String(description||'').replace(/^INO2UBI target: STM32F103 Core 3\.0\.0 \/ STM32F103x[6BEG]\s*$/gm,'').trimEnd();
+    return (text ? text+'\n' : '')+'INO2UBI target: STM32F103 Core 3.0.0 / '+profile.controllerGroup;
+  }
+
   function restoreSettings(settings) {
     const s = settings || {};
+    const base = profileForId(s.targetProfile) || defaultProfile();
+    const profile = profileForId(base.id, s.controllerGroup);
+    if (!profile) throw new Error('Недопустимая группа контроллера STM32F103.');
     return {
       blockName: String(s.blockName || ''),
       blockDescription: String(s.blockDescription || ''),
       enableInput: s.enableInput === true,
       allowMultipleInstances: s.allowMultipleInstances === true,
+      exportMode: profile.board === "STM32F103" && s.exportMode === "basic" ? "basic" : "professional",
       ...sourcePlatformSettings(s),
-      targetProfile: (profileForId(s.targetProfile) || defaultProfile()).id
+      targetProfile: profile.id, ...targetGroupSettings(profile)
     };
   }
 
   function makeProject(code, parsed, settings) {
+    const base = profileForId(settings.targetProfile) || defaultProfile();
+    const profile = profileForId(base.id, settings.controllerGroup);
+    if (!profile) throw new Error('Недопустимая группа контроллера STM32F103.');
     return {
       format: 'ino2ubi-project-v1',
       version: 1,
@@ -98,7 +123,7 @@
         ...(typeof settings.remoteXYBidirectional === 'boolean' ? { remoteXYBidirectional: settings.remoteXYBidirectional } : {}),
         ...(Number.isInteger(settings.activeBlockId) ? { activeBlockId: settings.activeBlockId } : {}),
         ...sourcePlatformSettings(settings),
-        exportMode: settings.exportMode || 'professional', professionalHeader: settings.professionalHeader || '', professionalHeaderFilename: settings.professionalHeaderFilename || '', targetProfile: (profileForId(settings.targetProfile) || defaultProfile()).id }
+        exportMode: settings.exportMode || 'professional', professionalHeader: settings.professionalHeader || '', professionalHeaderFilename: settings.professionalHeaderFilename || '', targetProfile: profile.id, ...targetGroupSettings(profile) }
     };
   }
 
@@ -293,13 +318,15 @@
 
   function validateConverterInput(code, parsed, enableInput, allowMultipleInstances = false,
                                   { checkFlow = true, allowExistingEnableContact = false, nativeContacts,
-                                    board = 'esp32', runtimeSource = code, nativeOutputArchive = false } = {}) {
+                                    board = 'esp32', runtimeSource = code, nativeOutputArchive = false, reconstructionArchive = false } = {}) {
     const definitions = effectiveArrayDefines(String(code || ''), parsed);
     const safety = checkArrayAndDefineSafety(code, parsed, definitions);
     const flow = checkFlow ? checkSharedExecutionSafety(root.ino2ubiSyntax?.maskInactive(code) ?? code) : { errors: [], warnings: [] };
     const loops = checkWhileSafety(code);
     const errors = [...safety.errors, ...flow.errors, ...loops.errors];
     const warnings = [...safety.warnings, ...flow.warnings, ...loops.warnings];
+    for (const reason of root.ino2ubiReverseProject?.reconstructionIssues(code) || [])
+      (reconstructionArchive ? warnings : errors).push('Реконструкция INO неполная: ' + reason + ' [INO-RECONSTRUCTION-INCOMPLETE]');
     // Always check the source rather than trusting saved .i2u.json metadata.
     const fresh = typeof parseArduinoCode === 'function' ? parseArduinoCode(code) : parsed;
     if (!nativeOutputArchive && root.ino2ubiReverseProject && (parsed.nativeOutputBindings?.length ||
@@ -311,6 +338,8 @@
     const typeAliases=new Map((fresh.extra_declarations||[]).map(line=>cppTypeAlias(String(line)))
       .filter(Boolean).map(({name,type})=>[name,type]));
     const managed=cppManagedDeclarations(fresh);
+    if (allowMultipleInstances&&[...managed.records.values()].some(record=>record.bleBase))
+      errors.push('BLE [BLE-SINGLE-INSTANCE]: стек BLE и callbacks требуют режима «один экземпляр».');
     function knownScalar(name) {
       for (let i=0;i<typeAliases.size && typeAliases.has(name);i++) name=typeAliases.get(name);
       return known.has(name)||!!cppResolveManagedType(managed.names,name);
@@ -327,6 +356,14 @@
         if (!retainedStringArrays.has(statement.trim()+';')) continue;
         const offset = rawGlobals.indexOf(statement,start);
         outsideRecords = outsideRecords.slice(0,offset) + outsideRecords.slice(offset,offset+statement.length).replace(/[^\r\n]/g,' ') + outsideRecords.slice(offset+statement.length);
+      }
+    }
+    if (board === 'stm32f103' && !allowMultipleInstances && root.ino2ubiStm32Resources) {
+      for (const declaration of fresh.extra_declarations || []) {
+        if (!root.ino2ubiStm32Resources.peripheralPointer(declaration)) continue;
+        const at = outsideRecords.indexOf(declaration);
+        if (at >= 0) outsideRecords = outsideRecords.slice(0, at) +
+          declaration.replace(/[^\r\n]/g, ' ') + outsideRecords.slice(at + declaration.length);
       }
     }
     // 64-bit and uncommon primitive types must never be silently mapped to 32-bit.
@@ -557,6 +594,6 @@
     return result + code.slice(cursor);
   }
 
-  root.ino2ubiCompat = { readText, openSourceFile, makeProject, restoreSettings, validateProjectState, profileForCore, profileForId, sourcePlatformSettings,
+  root.ino2ubiCompat = { readText, openSourceFile, makeProject, restoreSettings, targetDescription, validateProjectState, profileForCore, profileForId, profileForWorkspace, targetGroupSettings, sourcePlatformSettings,
     inspectGeneratedXml, validateConverterInput, checkArrayAndDefineSafety, checkSharedExecutionSafety, checkWhileSafety, replaceCodeIdentifiers, isolatedStaticName };
 })(typeof window !== 'undefined' ? window : globalThis);

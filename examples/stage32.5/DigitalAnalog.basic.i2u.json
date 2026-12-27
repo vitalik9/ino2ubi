@@ -1,0 +1,82 @@
+{
+  "format": "ino2ubi-project-v1",
+  "version": 1,
+  "code": "#include <Arduino.h>\nbool Demand; // in\nbool Level; // out\nint Analog; // out\nvoid setup(){pinMode(PA0,INPUT); pinMode(PB0,OUTPUT);}\nvoid loop(){Level=digitalRead(PA0); Analog=analogRead(PA1); digitalWrite(PB0,Demand);}",
+  "parsed": {
+    "variables": {
+      "Demand": {
+        "type": "bool",
+        "default": null,
+        "role": "input",
+        "qualifiers": "",
+        "alias": "Demand",
+        "choices": null,
+        "description": "",
+        "position": 21
+      },
+      "Level": {
+        "type": "bool",
+        "default": null,
+        "role": "output",
+        "qualifiers": "",
+        "alias": "Level",
+        "choices": null,
+        "description": "",
+        "position": 40
+      },
+      "Analog": {
+        "type": "int",
+        "default": null,
+        "role": "output",
+        "qualifiers": "",
+        "alias": "Analog",
+        "choices": null,
+        "description": "",
+        "position": 59
+      }
+    },
+    "functions": {},
+    "entry_points": [
+      "setup",
+      "loop"
+    ],
+    "global_section_raw": "#include <Arduino.h>\nbool Demand; // in\nbool Level; // out\nint Analog; // out",
+    "global_declarations_raw": "#include <Arduino.h>\nbool Demand; // in\nbool Level; // out\nint Analog; // out\n                                                      \n                                                                                      ",
+    "global_includes": [
+      "#include <Arduino.h>"
+    ],
+    "defines": [],
+    "extra_declarations": [],
+    "static_declarations": [],
+    "declaration_order": [
+      {
+        "kind": "variable",
+        "name": "Demand",
+        "position": 21
+      },
+      {
+        "kind": "variable",
+        "name": "Level",
+        "position": 40
+      },
+      {
+        "kind": "variable",
+        "name": "Analog",
+        "position": 59
+      }
+    ]
+  },
+  "settings": {
+    "blockName": "DigitalAnalog",
+    "blockDescription": "STM32F103 DigitalAnalog",
+    "enableInput": false,
+    "allowMultipleInstances": false,
+    "remoteXYEepromOffset": "0",
+    "remoteXYBidirectional": true,
+    "exportMode": "basic",
+    "professionalHeader": "",
+    "professionalHeaderFilename": "",
+    "targetProfile": "stm32f103-arduino-3.0.0",
+    "controllerGroup": "STM32F103xB"
+  }
+}

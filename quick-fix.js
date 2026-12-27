@@ -106,12 +106,15 @@
     }
   ];
 
-  const eligibleWarning = code => code === root.ino2ubiCStringCheck.code || root.ino2ubiCppWarnings.fixable(code);
+  const eligibleWarning = code => code === 'PLATFORM-API' || code === root.ino2ubiCStringCheck.code || root.ino2ubiCppWarnings.fixable(code);
 
   function plan(source, issues, profile, { syntaxOptions = { flow: true }, dependencyScopeComplete = false,
-    native = false, legacyStringParameters, warningOptions = {} } = {}) {
+    native = false, legacyStringParameters, warningOptions = {}, coreOrigin, allowCoreMigration = false } = {}) {
     const singles = new Map();
-    if (!root.ino2ubiPlatformCompatibility.supported(profile)) return { singles, batch: null };
+    const migration = !native && allowCoreMigration && issues.some(issue => issue.code === 'PLATFORM-API') &&
+      root.ino2ubiPlatformAdaptation.coreTransition(coreOrigin, profile) ?
+      root.ino2ubiPlatformAdaptation.plan(source, coreOrigin, profile) : null;
+    if ((profile?.experimental && !migration) || !root.ino2ubiPlatformCompatibility.supported(profile)) return { singles, batch: null };
     const cStringCode = root.ino2ubiCStringCheck.code;
     const eligible = issues.filter(issue => (issue.severity === 'error' || eligibleWarning(issue.code)) && Number.isInteger(issue.offset) &&
       issue.offset >= 0 && issue.source === source);
@@ -136,6 +139,14 @@
       return !syntax(checked, options) ? { source, output, edits } : null;
     }
     for (const issue of eligible) {
+      const matched = issue.code === 'PLATFORM-API' && migration?.edits.find(edit => edit.anchor === issue.offset ||
+        (edit.start <= issue.offset && issue.offset < edit.end));
+      if (matched) {
+        const prepared = prepare(migration.edits.filter(edit => edit.rule === matched.rule));
+        if (prepared) singles.set(issue, { ...prepared, reasons: [matched.reason], coreMigration: true });
+        continue;
+      }
+      if (profile.experimental) continue;
       if (native && !['CPP-MISSING-SEMICOLON', cStringCode].includes(issue.code) && !root.ino2ubiCppWarnings.fixable(issue.code)) continue;
       const rule = rules.find(item => typeof item.code === 'string' ? item.code === issue.code : item.code.test(issue.code));
       const suggestion = rule?.propose({ source, issue, syntaxOptions, directives, adaptation, missing, comparisons, warnings });
@@ -146,7 +157,7 @@
     const independent = distinct.filter(item => !distinct.some(other => other !== item &&
       item.edits.some(a => other.edits.some(b => overlaps(a, b)))));
     const combined = independent.length > 1 && prepare(independent.flatMap(item => item.edits));
-    return { singles, batch: combined ? { ...combined, reasons: independent.flatMap(item => item.reasons) } : null };
+    return { singles, batch: combined ? { ...combined, reasons: independent.flatMap(item => item.reasons), coreMigration: independent.some(item => item.coreMigration) } : null };
   }
 
   root.ino2ubiQuickFix = Object.freeze({ plan, eligibleWarning, applyEdits: apply });

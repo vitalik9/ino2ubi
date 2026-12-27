@@ -1,0 +1,234 @@
+{
+  "format": "ino2ubi-project-v1",
+  "version": 1,
+  "code": "#include <Arduino.h>\n// Реконструкция из UBI/UBL\n\n\nunsigned long pulsePA0; // in: pulsePA0\nunsigned long pulsePA1; // in: pulsePA1\nunsigned long pulsePA2; // in: pulsePA2\nunsigned long pulsePA3; // in: pulsePA3\nbool EnPA0; // in: EnPA0\nbool EnPA1; // in: EnPA1\nbool EnPA2; // in: EnPA2\nbool EnPA3; // in: EnPA3\nunsigned long FREQ = 50; // par: FREQ\nunsigned long period_us;\nunsigned long arr_value;\nunsigned long psc_value;\n\nconst unsigned long TIMER_CLK = 72000000UL;\nvoid setup() {\nRCC->APB2ENR |= RCC_APB2ENR_IOPAEN;\n\n    // PA0, PA1, PA2, PA3 = AF push‑pull (1011)\n    GPIOA->CRL &= ~(0xFFFF);\n    GPIOA->CRL |=  (0xBBBB);\n\n    period_us = 1000000UL / FREQ;\n    psc_value = (TIMER_CLK / 1000000UL) - 1;\n    arr_value = period_us - 1;\n\n    RCC->APB1ENR |= RCC_APB1ENR_TIM2EN;\n\n    TIM2->PSC = psc_value;\n    TIM2->ARR = arr_value;\n\n    // CH1 PA0\n    TIM2->CCMR1 &= ~(7 << 4);\n    TIM2->CCMR1 |=  (6 << 4);\n    TIM2->CCMR1 |= TIM_CCMR1_OC1PE;\n\n    // CH2 PA1\n    TIM2->CCMR1 &= ~(7 << 12);\n    TIM2->CCMR1 |=  (6 << 12);\n    TIM2->CCMR1 |= TIM_CCMR1_OC2PE;\n\n    // CH3 PA2\n    TIM2->CCMR2 &= ~(7 << 4);\n    TIM2->CCMR2 |=  (6 << 4);\n    TIM2->CCMR2 |= TIM_CCMR2_OC3PE;\n\n    // CH4 PA3\n    TIM2->CCMR2 &= ~(7 << 12);\n    TIM2->CCMR2 |=  (6 << 12);\n    TIM2->CCMR2 |= TIM_CCMR2_OC4PE;\n\n    // Enable channels\n    TIM2->CCER |= TIM_CCER_CC1E;\n    TIM2->CCER |= TIM_CCER_CC2E;\n    TIM2->CCER |= TIM_CCER_CC3E;\n    TIM2->CCER |= TIM_CCER_CC4E;\n\n    TIM2->CR1 |= TIM_CR1_ARPE;\n    TIM2->EGR |= TIM_EGR_UG;\n    TIM2->CR1 |= TIM_CR1_CEN;\n}\nvoid loop() {\nif (pulsePA0 > period_us) pulsePA0 = period_us;\n    if (pulsePA1 > period_us) pulsePA1 = period_us;\n    if (pulsePA2 > period_us) pulsePA2 = period_us;\n    if (pulsePA3 > period_us) pulsePA3 = period_us;\n\n    TIM2->CCR1 = pulsePA0;\n    TIM2->CCR2 = pulsePA1;\n    TIM2->CCR3 = pulsePA2;\n    TIM2->CCR4 = pulsePA3;\n\n    if (EnPA0) TIM2->CCER |=  TIM_CCER_CC1E;\n    else       TIM2->CCER &= ~TIM_CCER_CC1E;\n\n    if (EnPA1) TIM2->CCER |=  TIM_CCER_CC2E;\n    else       TIM2->CCER &= ~TIM_CCER_CC2E;\n\n    if (EnPA2) TIM2->CCER |=  TIM_CCER_CC3E;\n    else       TIM2->CCER &= ~TIM_CCER_CC3E;\n\n    if (EnPA3) TIM2->CCER |=  TIM_CCER_CC4E;\n    else       TIM2->CCER &= ~TIM_CCER_CC4E;\n}\n",
+  "parsed": {
+    "variables": {
+      "pulsePA0": {
+        "type": "unsigned long",
+        "default": null,
+        "role": "input",
+        "qualifiers": "",
+        "alias": "pulsePA0",
+        "choices": null,
+        "description": "",
+        "position": 51
+      },
+      "pulsePA1": {
+        "type": "unsigned long",
+        "default": null,
+        "role": "input",
+        "qualifiers": "",
+        "alias": "pulsePA1",
+        "choices": null,
+        "description": "",
+        "position": 91
+      },
+      "pulsePA2": {
+        "type": "unsigned long",
+        "default": null,
+        "role": "input",
+        "qualifiers": "",
+        "alias": "pulsePA2",
+        "choices": null,
+        "description": "",
+        "position": 131
+      },
+      "pulsePA3": {
+        "type": "unsigned long",
+        "default": null,
+        "role": "input",
+        "qualifiers": "",
+        "alias": "pulsePA3",
+        "choices": null,
+        "description": "",
+        "position": 171
+      },
+      "EnPA0": {
+        "type": "bool",
+        "default": null,
+        "role": "input",
+        "qualifiers": "",
+        "alias": "EnPA0",
+        "choices": null,
+        "description": "",
+        "position": 211
+      },
+      "EnPA1": {
+        "type": "bool",
+        "default": null,
+        "role": "input",
+        "qualifiers": "",
+        "alias": "EnPA1",
+        "choices": null,
+        "description": "",
+        "position": 236
+      },
+      "EnPA2": {
+        "type": "bool",
+        "default": null,
+        "role": "input",
+        "qualifiers": "",
+        "alias": "EnPA2",
+        "choices": null,
+        "description": "",
+        "position": 261
+      },
+      "EnPA3": {
+        "type": "bool",
+        "default": null,
+        "role": "input",
+        "qualifiers": "",
+        "alias": "EnPA3",
+        "choices": null,
+        "description": "",
+        "position": 286
+      },
+      "FREQ": {
+        "type": "unsigned long",
+        "default": "50",
+        "role": "parameter",
+        "qualifiers": "",
+        "alias": "FREQ",
+        "choices": null,
+        "description": "",
+        "position": 311,
+        "minimumValue": "1",
+        "maximumValue": "200000"
+      },
+      "period_us": {
+        "type": "unsigned long",
+        "default": null,
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "period_us",
+        "choices": null,
+        "description": "",
+        "position": 349
+      },
+      "arr_value": {
+        "type": "unsigned long",
+        "default": null,
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "arr_value",
+        "choices": null,
+        "description": "",
+        "position": 374
+      },
+      "psc_value": {
+        "type": "unsigned long",
+        "default": null,
+        "role": "variable",
+        "qualifiers": "",
+        "alias": "psc_value",
+        "choices": null,
+        "description": "",
+        "position": 399
+      },
+      "TIMER_CLK": {
+        "type": "unsigned long",
+        "default": "72000000UL",
+        "role": "variable",
+        "qualifiers": "const",
+        "alias": "TIMER_CLK",
+        "choices": null,
+        "description": "",
+        "position": 425
+      }
+    },
+    "functions": {},
+    "entry_points": [
+      "setup",
+      "loop"
+    ],
+    "global_section_raw": "#include <Arduino.h>\n// Реконструкция из UBI/UBL\n\n\nunsigned long pulsePA0; // in: pulsePA0\nunsigned long pulsePA1; // in: pulsePA1\nunsigned long pulsePA2; // in: pulsePA2\nunsigned long pulsePA3; // in: pulsePA3\nbool EnPA0; // in: EnPA0\nbool EnPA1; // in: EnPA1\nbool EnPA2; // in: EnPA2\nbool EnPA3; // in: EnPA3\nunsigned long FREQ = 50; // par: FREQ\nunsigned long period_us;\nunsigned long arr_value;\nunsigned long psc_value;\n\nconst unsigned long TIMER_CLK = 72000000UL;",
+    "global_declarations_raw": "#include <Arduino.h>\n// Реконструкция из UBI/UBL\n\n\nunsigned long pulsePA0; // in: pulsePA0\nunsigned long pulsePA1; // in: pulsePA1\nunsigned long pulsePA2; // in: pulsePA2\nunsigned long pulsePA3; // in: pulsePA3\nbool EnPA0; // in: EnPA0\nbool EnPA1; // in: EnPA1\nbool EnPA2; // in: EnPA2\nbool EnPA3; // in: EnPA3\nunsigned long FREQ = 50; // par: FREQ\nunsigned long period_us;\nunsigned long arr_value;\nunsigned long psc_value;\n\nconst unsigned long TIMER_CLK = 72000000UL;\n              \n                                   \n\n                                               \n                            \n                            \n\n                                 \n                                            \n                              \n\n                                       \n\n                          \n                          \n\n              \n                             \n                             \n                                   \n\n              \n                              \n                              \n                                   \n\n              \n                             \n                             \n                                   \n\n              \n                              \n                              \n                                   \n\n                      \n                                \n                                \n                                \n                                \n\n                              \n                            \n                             \n \n             \n                                               \n                                                   \n                                                   \n                                                   \n\n                          \n                          \n                          \n                          \n\n                                            \n                                            \n\n                                            \n                                            \n\n                                            \n                                            \n\n                                            \n                                            \n \n",
+    "global_includes": [
+      "#include <Arduino.h>"
+    ],
+    "defines": [],
+    "extra_declarations": [],
+    "static_declarations": [],
+    "declaration_order": [
+      {
+        "kind": "variable",
+        "name": "pulsePA0",
+        "position": 51
+      },
+      {
+        "kind": "variable",
+        "name": "pulsePA1",
+        "position": 91
+      },
+      {
+        "kind": "variable",
+        "name": "pulsePA2",
+        "position": 131
+      },
+      {
+        "kind": "variable",
+        "name": "pulsePA3",
+        "position": 171
+      },
+      {
+        "kind": "variable",
+        "name": "EnPA0",
+        "position": 211
+      },
+      {
+        "kind": "variable",
+        "name": "EnPA1",
+        "position": 236
+      },
+      {
+        "kind": "variable",
+        "name": "EnPA2",
+        "position": 261
+      },
+      {
+        "kind": "variable",
+        "name": "EnPA3",
+        "position": 286
+      },
+      {
+        "kind": "variable",
+        "name": "FREQ",
+        "position": 311
+      },
+      {
+        "kind": "variable",
+        "name": "period_us",
+        "position": 349
+      },
+      {
+        "kind": "variable",
+        "name": "arr_value",
+        "position": 374
+      },
+      {
+        "kind": "variable",
+        "name": "psc_value",
+        "position": 399
+      },
+      {
+        "kind": "variable",
+        "name": "TIMER_CLK",
+        "position": 425
+      }
+    ]
+  },
+  "settings": {
+    "blockName": "PWM_PA0_PA1_PA2_PA3",
+    "blockDescription": "STM32F103 PWM_PA0_PA1_PA2_PA3",
+    "enableInput": false,
+    "allowMultipleInstances": false,
+    "remoteXYEepromOffset": "0",
+    "remoteXYBidirectional": true,
+    "exportMode": "professional",
+    "professionalHeader": "",
+    "professionalHeaderFilename": "",
+    "targetProfile": "stm32f103-arduino-3.0.0",
+    "controllerGroup": "STM32F103xB"
+  }
+}

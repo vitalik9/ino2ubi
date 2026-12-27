@@ -87,7 +87,7 @@
   }
 
   function inspect(source, sourceHeaders, { implicitArduino = true, board, uncertainHeaders = [],
-    allOccurrences = false, apiCatalog = catalog } = {}) {
+    allOccurrences = false, apiCatalog = catalog, includeResultType = false, reportUnavailable = false } = {}) {
     const headers = new Set(sourceHeaders);
     if (implicitArduino) headers.add('Arduino.h');
     const enabled = Object.entries(apiCatalog).filter(([header]) => headers.has(header));
@@ -95,10 +95,12 @@
     const macros = new Set(cppDirectives(source).filter(d => d.kind === 'define')
       .map(d => /^#\s*define\s+(\w+)/.exec(d.raw)?.[1]));
     return root.ino2ubiSyntax.withTree(source, tree => collect(tree, enabled, macros, board,
-      new Set(uncertainHeaders), allOccurrences)) || [];
+      new Set(uncertainHeaders), allOccurrences, includeResultType),
+      { allowErrors: enabled.some(([, entry]) => entry.nativeSymbol || entry.registerObjects) }) ?? (reportUnavailable ? null : []);
   }
 
-  function collect(tree, enabled, macros, board, uncertainHeaders, allOccurrences) {
+  function collect(tree, enabled, macros, board, uncertainHeaders, allOccurrences, includeResultType) {
+    const nativeEntries = enabled.filter(([, item]) => item.nativeSymbol || item.registerObjects);
     const top = { names: new Map() };
     const nodes = [];
     const userTypes = new Set();
@@ -113,9 +115,9 @@
       }
     }
 
-    function bind(scope, node, name, type, forward = false) {
+    function bind(scope, node, name, type, forward = false, rawType = '') {
       if (!scope.names.has(name)) scope.names.set(name, []);
-      scope.names.get(name).push({ type, position: forward ? -1 : node.startIndex });
+      scope.names.get(name).push({ type, rawType, position: forward ? -1 : node.startIndex });
     }
     function declaredType(node) {
       const type = field(node, 'type');
@@ -125,7 +127,7 @@
       const type = declaredType(node);
       for (const declarator of node.childrenForFieldName('declarator')) {
         for (const name of declaratorNames(declarator))
-          bind(scope, name, name.text, type, node.type === 'field_declaration' || declarator.type === 'function_declarator');
+          bind(scope, name, name.text, type, node.type === 'field_declaration' || declarator.type === 'function_declarator', field(node, 'type')?.text);
       }
     }
     function walk(node, parent) {
@@ -177,7 +179,7 @@
     function resolvedClass(name) {
       return !userTypes.has(name) && !aliases.has(name) && !macros.has(name) ? classes.get(name) || [] : [];
     }
-    function record(leaf, entries, kind, subject, confirmed, callback = '', owner, call) {
+    function record(leaf, entries, kind, subject, confirmed, callback = '', owner, call, scope, objectValue = false, details) {
       if (!entries.length || macros.has(leaf.text)) return;
       const names = entries.map(([header]) => header);
       const certain = confirmed && names.length === 1 && !uncertainHeaders.has(names[0]);
@@ -193,7 +195,15 @@
       const qos = /^[012][uUlL]*$/.test(qosText) ? Number(qosText[0]) : undefined;
       const key = JSON.stringify([names, kind, subject, certain, callback, owner, arity, qos, numericHttpStatus,
         allOccurrences ? leaf.startIndex : null]);
+      const initializer = includeResultType && call?.parent?.type === 'init_declarator' &&
+        field(call.parent, 'value')?.id === call.id ? call.parent : null;
+      const resultType = initializer ? field(initializer.parent, 'type')?.text : undefined;
+      const resultDeclarator = initializer ? field(initializer, 'declarator')?.text : undefined;
       if (!results.has(key)) results.set(key, { headers: names, kind, subject, confirmed: certain, callback,
+        ...(resultType && { resultType, resultDeclarator }),
+        ...(includeResultType && objectValue && { objectValue: true }),
+        ...details,
+        ...(includeResultType && args && scope && { argumentTypes: args.map(arg => arg.type === 'identifier' ? binding(scope, arg)?.rawType || '' : '') }),
         symbol: leaf.text, owner, arity, qos, numericHttpStatus, offset: leaf.startIndex, endOffset: leaf.endIndex,
         ...(allOccurrences && args && {
           argumentSpan: { start: argumentList.startIndex + 1, end: argumentList.endIndex - 1 },
@@ -234,19 +244,68 @@
       const candidates = matching.length ? matching : entries;
       const callback = known && candidates.length === 1 && call ?
         callbackName(call, candidates[0][1].callbacks[leaf.text]) : '';
-      record(leaf, candidates, 'method', subject, known, callback, receiverType, call);
+      record(leaf, candidates, 'method', subject, known, callback, receiverType, call, scope);
     }
 
+    function nativeRegister(node, scope) {
+      const receiver = field(node, 'argument'), member = field(node, 'field');
+      if (node.hasError || receiver?.type !== 'identifier' || member?.type !== 'field_identifier' ||
+          field(node, 'operator')?.text !== '->' || binding(scope, receiver) || macros.has(receiver.text)) return;
+      const entry = nativeEntries.find(([, item]) => Object.hasOwn(item.registerObjects || {}, receiver.text));
+      if (!entry) return;
+      const parent = node.parent;
+      const right = parent?.type === 'assignment_expression' && field(parent, 'left')?.id === node.id ? field(parent, 'right') : null;
+      const assignment = right ? { operator: sourceTextBetween(node, right, parent), start: right.startIndex, end: right.endIndex } : undefined;
+      record(member, [entry], 'register', receiver.text + '->' + member.text, true, '', entry[1].registerObjects[receiver.text],
+        undefined, scope, false, { receiver: receiver.text, receiverOffset: receiver.startIndex, assignment });
+    }
+    function sourceTextBetween(left, right, parent) {
+      return parent.text.slice(left.endIndex - parent.startIndex, right.startIndex - parent.startIndex).trim();
+    }
+    function hardwareConstructor(node, declarator, type, entries, scope) {
+      if (!entries.some(([, item]) => item.nativeConstructors?.includes(type))) return;
+      let target, name, arg;
+      if (declarator.type === 'function_declarator') {
+        const params = field(declarator, 'parameters')?.namedChildren || [];
+        const param = params.length === 1 && params[0];
+        arg = param && field(param, 'type');
+        if (!arg || field(param, 'declarator')) return;
+        name = declaratorNames(declarator)[0];
+      } else if (declarator.type === 'init_declarator') {
+        const value = field(declarator, 'value');
+        const args = value?.type === 'new_expression' ? field(value, 'arguments') : value;
+        if (!['argument_list', 'initializer_list'].includes(args?.type) || args.namedChildren.length !== 1) return;
+        arg = args.namedChildren[0];
+        name = declaratorNames(declarator)[0];
+      }
+      if (!name || !arg || !/^(?:TIM\d+|TIMER_TONE|TIMER_SERVO)$/.test(arg.text) ||
+          binding(scope, arg) || macros.has(arg.text) || userTypes.has(arg.text)) return;
+      target = arg.text;
+      record(name, entries, 'hardware-constructor', name.text, true, '', type, undefined, scope, false,
+        { timer: target, timerOffset: arg.startIndex });
+    }
     walk(tree, top);
     for (const [node, scope] of nodes) {
+      if (nativeEntries.length && node.type === 'field_expression') nativeRegister(node, scope);
+      if (nativeEntries.length && ['identifier', 'type_identifier'].includes(node.type) && !binding(scope, node) &&
+          !userTypes.has(node.text) && !aliases.has(node.text) && !macros.has(node.text)) {
+        const entry = nativeEntries.find(([, item]) => item.nativeSymbol?.(node.text));
+        if (entry) record(node, [entry], 'native-symbol', node.text, true);
+      }
       if (node.type === 'type_identifier') {
         const qualified = node.parent?.type === 'qualified_identifier' ? node.parent.text : node.text;
         if (typePattern.test(qualified)) record(node, resolvedClass(node.text), 'class', node.text, true, '', node.text);
       } else if (node.type === 'declaration' || node.type === 'parameter_declaration' || node.type === 'field_declaration') {
         const type = declaredType(node), entries = resolvedClass(type);
         if (entries.length) for (const declarator of node.childrenForFieldName('declarator')) {
-          if (declarator.type !== 'function_declarator')
-            for (const name of declaratorNames(declarator)) record(name, entries, 'object', name.text + ' (' + type + ')', true, '', type);
+          hardwareConstructor(node, declarator, type, entries, scope);
+          if (declarator.type === 'function_declarator') continue;
+          const shape = declarator.type === 'init_declarator' ? field(declarator, 'declarator') : declarator;
+          const objectValue = node.type !== 'parameter_declaration' &&
+            !node.children.some(child => child.type === 'storage_class_specifier' && child.text === 'extern') &&
+            ['identifier', 'field_identifier'].includes(shape?.type);
+          for (const name of declaratorNames(declarator))
+            record(name, entries, 'object', name.text + ' (' + type + ')', true, '', type, undefined, undefined, objectValue);
         }
       } else if (node.type === 'call_expression') {
         const callee = field(node, 'function');
@@ -263,7 +322,7 @@
           for (let current = scope; current; current = current.parent) ambiguous ||= Boolean(current.usingNamespace);
         record(leaf, entries, 'function', qualifier === undefined ? name : qualifier + '::' + name,
           !ambiguous && name !== 'abs',
-          entries.length === 1 ? callbackName(node, entries[0][1].callbacks?.[name]) : '', undefined, node);
+          entries.length === 1 ? callbackName(node, entries[0][1].callbacks?.[name]) : '', undefined, node, scope);
       } else if (node.type === 'qualified_identifier' && node.parent?.type === 'pointer_expression') {
         method(node, scope);
       } else if (node.type === 'identifier' && node.parent?.type === 'field_expression' &&

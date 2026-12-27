@@ -8,9 +8,7 @@ const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
-const LEGACY = {
-  'ble-regression.js': 'BLE support (ble-support.js, ESP32 Core 2.0.17 BLEAdvertisedDeviceCallbacks) is not wired into the current parser/Code Professional generator; such sketches are refused with an explicit diagnostic instead (see conversion-regression.js).'
-};
+const LEGACY = {};
 const dir = __dirname;
 const rows = [];
 const run = (cmd, args) => spawnSync(cmd, args, { cwd: path.dirname(dir), encoding: 'utf8', timeout: 600000 });

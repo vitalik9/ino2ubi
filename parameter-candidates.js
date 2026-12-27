@@ -103,12 +103,12 @@
     return globals;
   }
 
-  function candidateDeclarations(source,parsed,state,globals,directives) {
+  function candidateDeclarations(source,parsed,state,globals,directives,roleAnalysis=false) {
     const found=new Map();
     function add(decl,origin) {
       const {name,type,sourceValue}=decl;
       const hint=wordHint(name,type);
-      if (!parameterTypes.has(type) || !sourceValue || hint==='hardware') return;
+      if (!parameterTypes.has(type) || !sourceValue || (!roleAnalysis && hint==='hardware')) return;
       const initial=normalizedDefault(name,type,sourceValue);
       if (initial===null || (origin==='define' && ((type==='int' && Math.abs(Number(initial))>32767) ||
           (type==='long' && initial==='-2147483648')))) return;
@@ -117,19 +117,21 @@
     for (const decl of globals.values()) {
       if (!decl) continue;
       const current=state.variables?.[decl.name], original=parsed.variables[decl.name];
-      if ((current && current.role!=='variable') || (original && original.role!=='variable') ||
-          /^\/\/\s*(?:in|out|input|output|par|parameter)\b/i.test(decl.annotation) ||
+      if ((!roleAnalysis && ((current && current.role!=='variable') || (original && original.role!=='variable') ||
+          /^\/\/\s*(?:in|out|input|output|par|parameter)\b/i.test(decl.annotation))) ||
           decl.qualifiers.includes('volatile')) continue;
       const constant=decl.qualifiers.includes('const')||decl.qualifiers.includes('constexpr');
       if (!constant && (decl.qualifiers.length || !original)) continue;
-      add(decl,constant?'constant':'variable');
+      // A scalar with static storage and no explicit initializer is zero-initialized.
+      const implicitZero=roleAnalysis && !constant && !decl.sourceValue && decl.type!=='String';
+      add(implicitZero?{...decl,sourceValue:'0'}:decl,constant?'constant':'variable');
     }
     const currentDefines=new Map((state.defines||[]).map(d=>[d.name,d]));
     const parsedDefines=new Map(parsed.defines.map(d=>[d.position,d]));
     for (const directive of directives) {
       const def=parsedDefines.get(directive.position);
-      if (!def || directive.multiline || def.role!=='global' ||
-          (currentDefines.has(def.name) && currentDefines.get(def.name).role!=='global') ||
+      if (!def || directive.multiline || (!roleAnalysis && (def.role!=='global' ||
+          (currentDefines.has(def.name) && currentDefines.get(def.name).role!=='global'))) ||
           globals.has(def.name) || found.has(def.name)) continue;
       const macro=cppMacroDefinition(directive.raw);
       if (!macro || macro.parameters) continue;
@@ -145,11 +147,11 @@
     return found;
   }
 
-  function scalarHelpers(functions,globalTokens) {
+  function scalarHelpers(functions,globalTokens,roleAnalysis=false) {
     const byName=new Map();
     const globalCalls=new Set(globalTokens.filter((_,i)=>globalTokens[i+1]?.text==='(').map(t=>t.text));
     for (const fn of Object.values(functions)) {
-      const result=normalizeType(fn.return_type);
+      const result=normalizeType(roleAnalysis?fn.return_type.replace(/^(?:(?:static|inline)\s+)+/,''):fn.return_type);
       const params=fn.parsed_params.map(p=>normalizeType(p.type));
       const arity=/^(?:void)?$/.test(fn.params.trim())?0:splitFunctionParameters(fn.params).length;
       const eligible=result==='void'||valueType(result);
@@ -458,10 +460,10 @@
     return suggestParsedParameters(source,root.parseArduinoCode(source),options);
   }
 
-  function suggestParsedParameters(source,parsed,{state,retained=new Set()}={}) {
+  function suggestParsedParameters(source,parsed,{state,retained=new Set(),roleAnalysis=false}={}) {
     const directives=cppDirectives(source);
     const globals=globalSymbols(source,parsed,directives);
-    const candidates=candidateDeclarations(source,parsed,state||parsed,globals,directives);
+    const candidates=candidateDeclarations(source,parsed,state||parsed,globals,directives,roleAnalysis);
     if (!candidates.size) return [];
     if (root.ino2ubiConversionSafety?.professionalSource(source,parsed).length) return [];
     const macros=directives.filter(d=>d.kind==='define').map(d=>cppMacroDefinition(d.raw)).filter(Boolean);
@@ -472,7 +474,7 @@
     const entryPoints={};
     const functions=parseFunctions(source,entryPoints);
     const globalTokens=cppTokens(parsed.global_declarations_raw);
-    const helpers=scalarHelpers(functions,globalTokens);
+    const helpers=scalarHelpers(functions,globalTokens,roleAnalysis);
     if (parsed.global_includes.includes('#include <Arduino.h>') && !globalTokens.some(t=>t.text==='using')) {
       const globalNames=new Set(globalTokens.map(t=>t.text));
       for (const [name,params,result,unit] of [['millis',[],'unsigned long'],['micros',[],'unsigned long'],
@@ -548,7 +550,7 @@
     return [...candidates.values()].filter(c=>!c.blocked && (c.used.length || retained.has(c.name))).sort((a,b)=>a.position-b.position)
       .flatMap(c=>{
         const properties=recommendedProperties(c);
-        if (!retained.has(c.name) && c.origin==='variable' && !c.hint && !properties.choices && !c.units.size && !c.used.some(u=>
+        if (!roleAnalysis && !retained.has(c.name) && c.origin==='variable' && !c.hint && !properties.choices && !c.units.size && !c.used.some(u=>
           u.comparison || u.factor || (boolean(c.type)&&u.kind==='condition'))) return [];
         const purpose=c.hint||(boolean(c.type)?'flag':c.used.some(u=>u.comparison)?'threshold':
           c.used.some(u=>u.factor)?'calibration':c.units.size?'timing':'setting');
@@ -862,6 +864,10 @@
     return {draft:requests.length?approvedParameterDraft(source,requests,draft,{},{parsed,proposals}):draft,issues};
   }
 
+  // Same substitution proof as candidate review, independent of naming hints or current role.
+  root.ino2ubiProfessional.normalizeRoleDefault=normalizedDefault;
+  root.ino2ubiProfessional.analyzeParameterSubstitution=(source,parsed)=>
+    suggestParsedParameters(source,parsed,{roleAnalysis:true,retained:new Set([...Object.keys(parsed.variables),...parsed.defines.filter(d=>d.role==='parameter').map(d=>d.name)])});
   root.ino2ubiProfessional.suggestParameters=suggestParameters;
   root.ino2ubiProfessional.applyParameterCandidates=applyParameterCandidates;
   root.ino2ubiProfessional.parameterCandidateDefaults=parameterCandidateDefaults;

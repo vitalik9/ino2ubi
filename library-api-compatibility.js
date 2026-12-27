@@ -211,6 +211,7 @@
   };
 
   function compare(use, profile) {
+    if (profile.experimental) return unknown('Совместимость API библиотеки с выбранным профилем не подтверждена. Сверьте сигнатуру и поведение библиотеки.');
     if (!use.confirmed || use.headers.length !== 1)
       return unknown('Сначала сверьте тип объекта, объявление и фактически подключённую библиотеку.');
     const [header] = use.headers;

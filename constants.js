@@ -1,18 +1,21 @@
 /**
  * Константы ino2ubi — конвертер Arduino в блоки FLProg
  */
-const VERSION = '2.24.1';
-const LAST_UPDATED = '2026-12-24';
+const VERSION = '2.25';
+const LAST_UPDATED = '2026-12-27';
 const LAST_UPDATED_LABEL = new Intl.DateTimeFormat('ru-RU', {
   year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC'
 }).format(new Date(LAST_UPDATED));
 
-// Keep the two existing Core values for old workspace records and controls.
+// Keep the existing Core identifiers for saved projects and controls.
 const DEFAULT_ARDUINO_CORE = '2.0.17';
+const STM32F103_GROUPS = Object.freeze(['STM32F103x6', 'STM32F103xB', 'STM32F103xE', 'STM32F103xG']);
+const DEFAULT_STM32F103_GROUP = 'STM32F103xB';
 const ARDUINO_PROFILES = Object.freeze([
   Object.freeze({ board: 'ESP32', core: DEFAULT_ARDUINO_CORE, id: 'esp32-arduino-2.0.17' }),
-  Object.freeze({ board: 'ESP32', core: '3.3.11', id: 'esp32-arduino-3.3.11' }),
-  Object.freeze({ board: 'ESP8266', core: '3.1.2', id: 'esp8266-arduino-3.1.2' })
+  Object.freeze({ board: 'ESP32', core: '3.3.11', id: 'esp32-arduino-3.3.11', experimental: true }),
+  Object.freeze({ board: 'ESP8266', core: '3.1.2', id: 'esp8266-arduino-3.1.2' }),
+  Object.freeze({ board: 'STM32F103', architecture: 'stm32', provider: 'STMicroelectronics', core: '3.0.0', id: 'stm32f103-arduino-3.0.0' })
 ]);
 
 const PRIMITIVE_TYPES = new Set([
@@ -48,6 +51,12 @@ function getTypeClassName(varType) {
 // and keep values exact (reject expressions and integers beyond JS safe range).
 function normalizeCppIntegerDefault(raw, parameterName) {
   const source = String(raw == null ? '' : raw).trim();
+  if (source.includes("'") && typeof window !== 'undefined' && window.ino2ubiNumberLiterals) {
+    const value = window.ino2ubiNumberLiterals.parseInteger(source);
+    if (value > BigInt(Number.MAX_SAFE_INTEGER) || value < BigInt(Number.MIN_SAFE_INTEGER))
+      throw new Error('Числовое значение параметра вне диапазона: ' + parameterName);
+    return value.toString();
+  }
   const m = /^([+-]?)(0[xX][0-9a-fA-F]+|0[bB][01]+|(?:0[0-7]+|[1-9][0-9]*|0))((?:[uU](?:[lL]{1,2})?|[lL]{1,2}[uU]?))?$/.exec(source);
   if (!m) throw new Error('Некорректное целочисленное значение параметра ' + parameterName + ': ' + source);
   const suffix = (m[3] || '').toLowerCase();

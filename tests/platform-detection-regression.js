@@ -213,7 +213,7 @@ async function uiCases(metadataUbi) {
     assert.equal(core(), '3.3.11');
     assert.match(report(), /метаданные targetProfile/);
     const badge = () => ui.$('platformCompatibility').dataset.status;
-    assert.equal(badge(), 'review');
+    assert.equal(badge(), 'clear');
     manual(ui, '3.1.2');
     assert.equal(badge(), 'clear', ui.$('platformCompatibility').textContent);
     assert.match(report(), /Целевая платформа — ESP8266 Core 3\.1\.2.*Исходная платформа — ESP32 Core 3\.3\.11/s);

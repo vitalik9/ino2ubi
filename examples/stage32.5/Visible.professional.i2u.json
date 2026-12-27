@@ -1,0 +1,95 @@
+{
+  "format": "ino2ubi-project-v1",
+  "version": 1,
+  "code": "bool mode=false; // par\nint limit=10; // par: limit | visible: mode == true\nint Out; // out\nvoid setup(){}\nvoid loop(){Out=0; if(mode == true){Out=limit;}}",
+  "parsed": {
+    "variables": {
+      "mode": {
+        "type": "bool",
+        "default": "false",
+        "role": "parameter",
+        "qualifiers": "",
+        "alias": "mode",
+        "choices": null,
+        "description": "",
+        "position": 0
+      },
+      "limit": {
+        "type": "int",
+        "default": "10",
+        "role": "parameter",
+        "qualifiers": "",
+        "alias": "limit",
+        "choices": null,
+        "description": "",
+        "position": 24,
+        "conditionType": "true",
+        "condition": "visible: mode == true"
+      },
+      "Out": {
+        "type": "int",
+        "default": null,
+        "role": "output",
+        "qualifiers": "",
+        "alias": "Out",
+        "choices": null,
+        "description": "",
+        "position": 76
+      }
+    },
+    "functions": {},
+    "entry_points": [
+      "setup",
+      "loop"
+    ],
+    "global_section_raw": "bool mode=false; // par\nint limit=10; // par: limit | visible: mode == true\nint Out; // out",
+    "global_declarations_raw": "bool mode=false; // par\nint limit=10; // par: limit | visible: mode == true\nint Out; // out\n              \n                                                ",
+    "global_includes": [],
+    "defines": [],
+    "extra_declarations": [],
+    "static_declarations": [],
+    "declaration_order": [
+      {
+        "kind": "variable",
+        "name": "mode",
+        "position": 0
+      },
+      {
+        "kind": "variable",
+        "name": "limit",
+        "position": 24
+      },
+      {
+        "kind": "variable",
+        "name": "Out",
+        "position": 76
+      }
+    ],
+    "conditions": [
+      {
+        "name": "visible: mode == true",
+        "parts": [
+          {
+            "parameter": "mode",
+            "operator": "==",
+            "value": "true"
+          }
+        ],
+        "fromIno": true
+      }
+    ]
+  },
+  "settings": {
+    "blockName": "Visible",
+    "blockDescription": "STM32F103 Visible",
+    "enableInput": false,
+    "allowMultipleInstances": false,
+    "remoteXYEepromOffset": "0",
+    "remoteXYBidirectional": true,
+    "exportMode": "professional",
+    "professionalHeader": "",
+    "professionalHeaderFilename": "",
+    "targetProfile": "stm32f103-arduino-3.0.0",
+    "controllerGroup": "STM32F103xB"
+  }
+}

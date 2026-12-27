@@ -8,8 +8,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="ino2ubi">
-  <title>INO2UBI 2.24.1 — конвертер Arduino в блоки FLProg</title>
-  <link rel="stylesheet" href="style.css?v=2.24.1-20261224">
+  <title>INO2UBI 2.25 — конвертер Arduino в блоки FLProg</title>
+  <link rel="stylesheet" href="style.css?v=2.25-20261227">
   <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
   <link rel="apple-touch-icon" href="icons/icon.svg">
 </head>
@@ -23,7 +23,7 @@
             <p class="tagline">— Конвертер Arduino (.ino) в пользовательские блоки FLProg (.ubi)</p>
           </div>
           <p class="version header-meta">
-            <strong>ESP32 и ESP8266 · FLProg · Code Professional</strong>
+            <strong>ESP32 · ESP8266 · STM32F103 · FLProg</strong>
             <span>Версия <span id="versionSpan" data-release-version>—</span></span>
             <span>Работает в браузере, без сервера</span>
             <span>Дата обновления <time id="lastUpdatedSpan" data-release-date>—</time></span>
@@ -31,7 +31,7 @@
         </div>
         <div class="actions header-actions">
           <button type="button" id="btnHelp" class="btn btn-secondary" title="Справка по работе">Справка</button>
-          <button type="button" id="btnAiGuide" class="btn btn-secondary">Инструкция для ИИ</button>
+          <button type="button" id="btnAiGuide" class="btn btn-secondary">Инструкция для ИИ v16</button>
         </div>
       </div>
     </header>
@@ -51,7 +51,8 @@
           <div class="actions code-platform-actions">
             <button type="button" id="btnParse" class="btn btn-primary">Парсить код</button>
             <button type="button" id="btnParseRemoteXY" class="btn btn-secondary" title="Разобрать .ino, созданный редактором RemoteXY">Парсить RemoteXY</button>
-            <label class="core-label" for="coreVersion">Платформа <select id="coreVersion" aria-label="Платформа и версия Arduino Core"><option value="2.0.17" selected>ESP32 Core 2.0.17</option><option value="3.3.11">ESP32 Core 3.3.11</option><option value="3.1.2">ESP8266 Core 3.1.2</option></select></label>
+            <label class="core-label" for="coreVersion">Платформа <select id="coreVersion" aria-label="Платформа и версия Arduino Core"><option value="2.0.17" selected>ESP32 Core 2.0.17</option><option value="3.3.11">ESP32 Core 3.3.11</option><option value="3.1.2">ESP8266 Core 3.1.2</option><option value="3.0.0">STM32F103 Core 3.0.0</option></select></label>
+            <label class="core-label" id="stm32GroupLabel" for="stm32Group" hidden>Группа <select id="stm32Group" aria-label="Группа STM32F103"><option value="STM32F103x6">STM32F103x6</option><option value="STM32F103xB" selected>STM32F103xB</option><option value="STM32F103xE">STM32F103xE</option><option value="STM32F103xG">STM32F103xG</option></select></label>
             <button type="button" id="btnCheckEsp32" class="btn btn-secondary">Проверить ESP32</button>
           </div>
           <div class="actions code-adapt-actions">
@@ -357,7 +358,8 @@
             <textarea id="blockDesc" rows="3" placeholder="Описание (подсказка в FLProg)">Автоматически сгенерированный блок</textarea>
           </div>
           <div id="professionalSettings" class="professional-settings">
-            <p class="hint">Экспорт только Code Professional. Код, помещающийся в UBI, остаётся внутри блока. Внешние заголовки проверяются как зависимости; отсутствующие библиотеки автоматически не выдумываются.</p>
+            <div class="field" id="stm32ExportFormat" hidden><label for="exportMode">Формат блока STM32F103</label><select id="exportMode"><option value="professional">Code Professional</option><option value="basic">Code Basic</option></select></div>
+            <p class="hint">Код Arduino экспортируется в выбранный формат. Код, помещающийся в UBI, остаётся внутри блока. Внешние заголовки проверяются как зависимости; отсутствующие библиотеки автоматически не выдумываются.</p>
           </div>
           <div class="field checkbox-field">
             <input type="checkbox" id="allowMultipleInstances" value="1">
@@ -398,7 +400,7 @@
           <pre><code>uint8_t Mode = 1; // par: Режим | choices: 0=Выкл; 1=Авто | description: Выберите режим.</code></pre>
           <p>В <code>choices:</code> требуется минимум два варианта <code>число=Подпись</code>, разделённые <code>;</code>. Начальное значение должно присутствовать среди вариантов. Старый вариант <code>// par: Подпись</code> остаётся допустимым, но отдельное описание пустое.</p>
           <p><strong>Настройки экспорта:</strong> «Использовать блок несколько раз» по умолчанию выключено (<code>isUseItOnce=True</code>); включение разрешает повторные экземпляры, но не устраняет конфликты общих аппаратных ресурсов. «Вход En» добавляет условие выполнения пользовательского <code>loop()</code>; при <code>En=false</code> выходы автоматически не сбрасываются.</p>
-          <p><strong>Целевая платформа.</strong> Доступны ESP32 Core <code>2.0.17</code> и <code>3.3.11</code>, а также ESP8266 <code>3.1.2</code>. При загрузке INO, разборе кода и импорте UBI/UBL однозначный профиль выбирается автоматически. Если признаков недостаточно, сохраняется текущий выбор. Профиль можно сменить вручную, а при открытии проекта из JSON восстанавливается сохранённое значение.</p>
+          <p><strong>Целевая платформа.</strong> Доступны ESP32 Core <code>2.0.17</code> и <code>3.3.11</code>, а также ESP8266 <code>3.1.2</code> и STM32F103 <code>3.0.0</code> с выбором группы контроллера. При загрузке INO, разборе кода и импорте UBI/UBL однозначный профиль выбирается автоматически. Если признаков недостаточно, сохраняется текущий выбор. Профиль можно сменить вручную, а при открытии проекта из JSON восстанавливается сохранённое значение.</p>
           <p><strong>RemoteXY:</strong> используйте «Парсить RemoteXY» для ESP32 Core 2.0.17 и RemoteXY 4.1.11. Поддерживается один экземпляр без En. Кнопка «Найти пользовательские параметры» анализирует пользовательский код. Подготовка скетча, подключение и двустороннее управление описаны в инструкции для ИИ.</p>
           <p><strong>Диагностика:</strong> Tree-sitter проверяет синтаксис C++. Дополнительные анализаторы проверяют ограничения FLProg, параметры, массивы, совместимость API выбранной платформы и режимы экземпляров. Красные сообщения блокируют экспорт. Нажмите строку сообщения для перехода к исходному коду или настройке.</p>
           <p>Панель разделяет ошибки, предупреждения и рекомендации. Предварительный план замены библиотеки появляется при наличии кандидатов. Применение требует подтверждённого правила. Программа запускается локально через <code>index.html</code>. Компиляцию и работу схемы проверьте в FLProg.</p>
@@ -407,10 +409,10 @@
           <p><strong>Обратная конвертация.</strong> Кнопка «Открыть блок UBI/UBL» принимает <code>.ubi</code> и <code>.ubl</code>. Из смешанного каталога можно выбрать поддерживаемый блок или пакет. Если блок зависит от соседних контейнеров, экспортируйте связанный пакет. Вложенные фрагменты Professional и условия доступны на вкладке «Код и условия». Подробности импорта находятся в свёрнутой панели реконструкции.</p>
         </details>
         <details class="ai-guide" id="aiGuide">
-          <summary><strong>Инструкция для ИИ</strong></summary>
+          <summary><strong>Инструкция для ИИ v16</strong></summary>
           <div class="actions">
             <button type="button" id="btnCopyAiGuide" class="btn btn-secondary">Копировать</button>
-            <button type="button" id="btnDownloadAiGuide" class="btn btn-secondary">Скачать TXT</button>
+            <button type="button" id="btnDownloadAiGuide" class="btn btn-secondary">Скачать TXT v16</button>
           </div>
           <p id="aiGuideStatus" class="status" role="status" hidden></p>
           <textarea id="aiGuideText" class="ai-guide-source" aria-label="Текст инструкции для ИИ" readonly spellcheck="false"></textarea>
@@ -440,6 +442,7 @@
     <div class="modal-box adaptation-box" role="dialog" aria-modal="true" aria-labelledby="adaptationTitle">
       <h3 id="adaptationTitle">Предпросмотр адаптации</h3>
       <p id="adaptationDirection"></p>
+      <label id="adaptationSourceChoice" hidden>Исходный ESP32 Core (подтвердите вручную) <select id="adaptationSourceCore"></select></label>
       <ul id="adaptationChanges"></ul>
       <ul id="adaptationIssues"></ul>
       <p id="adaptationStatus" class="status" role="alert" hidden></p>
@@ -487,45 +490,49 @@
     <p id="parameterEditorStatus" class="status" role="alert" hidden></p>
   </template>
 
-  <script src="constants.js?v=2.24.1-20261224"></script>
-  <script src="number-literals.js"></script>
-  <script src="parser.js?v=2.24-20261224-30.1.1"></script>
-  <script src="string-params.js"></script>
-  <script src="flprog-header-catalog.js"></script>
-  <script src="library-audit.js"></script>
-  <script src="flprog-api-audit.js"></script>
-  <script src="professional.js?v=2.24-20261224-30.1.1"></script>
-  <script src="parameter-candidates.js"></script>
-  <script src="professional-template-data.js?v=2.24-20261224"></script>
-  <script src="conversion-safety.js"></script>
-  <script src="runtime-safety.js"></script>
-  <script src="compat.js?v=2.24-20261224"></script>
-  <script src="reverse-parser.js"></script>
-  <script src="reverse-project.js?v=2.24-20261224"></script>
-  <script src="native-package.js?v=2.24-20261224-30.1.1"></script>
-  <script src="esp32.js"></script>
-  <script src="esp8266.js"></script>
-  <script src="platform-detection.js"></script>
-  <script src="platform-adaptation.js"></script>
-  <script src="diagnostics.js"></script>
-  <script src="platform-compatibility.js"></script>
-  <script src="c-string-check.js"></script>
-  <script src="cpp-warnings.js"></script>
-  <script src="quick-fix.js"></script>
-  <script src="vendor/tree-sitter/tree-sitter.js"></script>
-  <script src="vendor/tree-sitter/wasm-data.js"></script>
-  <script src="cpp-syntax.js"></script>
-  <script src="library-api-usage.js"></script>
-  <script src="library-api-compatibility.js"></script>
-  <script src="library-replacement-rules.js"></script>
-  <script src="library-replacement-preview.js"></script>
-  <script src="library-replacement-apply.js"></script>
-  <script src="library-replacement-controls.js"></script>
-  <script src="remotexy.js"></script>
-  <script src="condition-editor.js?v=2.24-20261224"></script>
-  <script src="package-editor.js"></script>
-  <script src="ai-guide.js?v=2.24-20261224-30.1.1"></script>
-  <script src="editor-ui.js"></script>
-  <script src="app.js?v=2.24-20261224"></script>
+  <script src="constants.js?v=2.25-20261227"></script>
+  <script src="number-literals.js?v=2.25-20261227"></script>
+  <script src="parser.js?v=2.25-20261227"></script>
+  <script src="string-params.js?v=2.25-20261227"></script>
+  <script src="flprog-header-catalog.js?v=2.25-20261227"></script>
+  <script src="library-audit.js?v=2.25-20261227"></script>
+  <script src="flprog-api-audit.js?v=2.25-20261227"></script>
+  <script src="professional.js?v=2.25-20261227"></script>
+  <script src="parameter-candidates.js?v=2.25-20261227"></script>
+  <script src="professional-template-data.js?v=2.25-20261227"></script>
+  <script src="conversion-safety.js?v=2.25-20261227"></script>
+  <script src="runtime-safety.js?v=2.25-20261227"></script>
+  <script src="compat.js?v=2.25-20261227"></script>
+  <script src="reverse-parser.js?v=2.25-20261227"></script>
+  <script src="reverse-project.js?v=2.25-20261227"></script>
+  <script src="native-package.js?v=2.25-20261227"></script>
+  <script src="esp32.js?v=2.25-20261227"></script>
+  <script src="esp8266.js?v=2.25-20261227"></script>
+  <script src="platform-detection.js?v=2.25-20261227"></script>
+  <script src="platform-adaptation.js?v=2.25-20261227"></script>
+  <script src="diagnostics.js?v=2.25-20261227"></script>
+  <script src="stm32-resources.js?v=2.25-20261227"></script>
+  <script src="platform-compatibility.js?v=2.25-20261227"></script>
+  <script src="c-string-check.js?v=2.25-20261227"></script>
+  <script src="cpp-warnings.js?v=2.25-20261227"></script>
+  <script src="quick-fix.js?v=2.25-20261227"></script>
+  <script src="vendor/tree-sitter/tree-sitter.js?v=2.25-20261227"></script>
+  <script src="vendor/tree-sitter/wasm-data.js?v=2.25-20261227"></script>
+  <script src="cpp-syntax.js?v=2.25-20261227"></script>
+  <script src="variable-roles.js?v=2.25-20261227"></script>
+  <script src="library-api-usage.js?v=2.25-20261227"></script>
+  <script src="library-api-compatibility.js?v=2.25-20261227"></script>
+  <script src="library-replacement-rules.js?v=2.25-20261227"></script>
+  <script src="library-replacement-preview.js?v=2.25-20261227"></script>
+  <script src="library-replacement-apply.js?v=2.25-20261227"></script>
+  <script src="library-replacement-controls.js?v=2.25-20261227"></script>
+  <script src="remotexy.js?v=2.25-20261227"></script>
+  <script src="condition-editor.js?v=2.25-20261227"></script>
+  <script src="package-editor.js?v=2.25-20261227"></script>
+  <script src="ai-guide.js?v=2.25-20261227"></script>
+  <script src="editor-ui.js?v=2.25-20261227"></script>
+  <script src="basic-instance.js?v=2.25-20261227"></script>
+  <script src="generator.js?v=2.25-20261227"></script>
+  <script src="app.js?v=2.25-20261227"></script>
 </body>
 </html>

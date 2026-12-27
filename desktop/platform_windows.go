@@ -53,7 +53,7 @@ func launch(index string) error {
 	return nil
 }
 func reportError(err error) {
-	msg, _ := syscall.UTF16PtrFromString("Не удалось запустить INO2UBI 2.24.1:\n" + err.Error())
-	title, _ := syscall.UTF16PtrFromString("INO2UBI 2.24.1")
+	msg, _ := syscall.UTF16PtrFromString("Не удалось запустить INO2UBI 2.25:\n" + err.Error())
+	title, _ := syscall.UTF16PtrFromString("INO2UBI 2.25")
 	syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(msg)), uintptr(unsafe.Pointer(title)), 0x10)
 }

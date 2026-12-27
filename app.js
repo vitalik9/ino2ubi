@@ -27,8 +27,16 @@
   const btnCheckEsp32 = document.getElementById('btnCheckEsp32');
   const coreSelect = document.getElementById('coreVersion');
   const getCoreVersion = () => coreSelect.value;
-  const getProfile = () => compat.profileForCore(getCoreVersion());
-  const coreLabel = (separator = ' ') => getProfile().board + ' Core' + separator + getCoreVersion();
+  const stm32Group = document.getElementById('stm32Group');
+  const getProfile = () => compat.profileForCore(getCoreVersion(), stm32Group.value);
+  const coreLabel = (separator = ' ') => getProfile().board + ' Core' + separator + getCoreVersion() +
+    (getProfile().controllerGroup ? ' (' + getProfile().controllerGroup + ')' : '');
+  function selectTarget(settings) {
+    const profile = compat.profileForWorkspace(settings);
+    coreSelect.value = profile?.core || DEFAULT_ARDUINO_CORE;
+    stm32Group.value = profile?.controllerGroup || DEFAULT_STM32F103_GROUP;
+    element('stm32GroupLabel').hidden = getProfile().board !== 'STM32F103';
+  }
   const diagnosticsEl = document.getElementById('esp32Diagnostics');
   const libraryReplacementControls = window.ino2ubiLibraryReplacementControls.create(document, {
     engine: window.ino2ubiLibraryReplacementApply,
@@ -64,6 +72,17 @@
   const allowMultipleInstances = document.getElementById('allowMultipleInstances');
   // Единственный формат экспорта — Code Professional.
   const formatHelp = document.getElementById('formatHelp');
+  const exportMode = document.getElementById('exportMode');
+  const directBasic = () => getProfile().board === 'STM32F103' && !packageProject && !activeImport() && exportMode.value === 'basic';
+  function renderDirectFormat() {
+    const available = getProfile().board === 'STM32F103' && !packageProject && !activeImport();
+    element('stm32ExportFormat').hidden = !available;
+    if (!available) exportMode.value = 'professional';
+    if (available) {
+      btnGenerate.textContent = 'Сгенерировать Code ' + (directBasic() ? 'Basic' : 'Professional') + ' .ubi';
+      formatHelp.textContent = directBasic() ? 'Code Basic (.ubi)' : 'Code Professional (.ubi)';
+    }
+  }
   const remoteXYEepromBox = document.getElementById('remoteXYEepromBox');
   const remoteXYEepromOffset = document.getElementById('remoteXYEepromOffset');
   const remoteXYEepromStatus = document.getElementById('remoteXYEepromStatus');
@@ -182,13 +201,17 @@
   }
 
   function inferredPlatform(analysis) {
-    return { core: analysis.profile?.core ?? getCoreVersion(),
+    const familyTarget = analysis.board === 'STM32F103' && !analysis.profile;
+    const selected = analysis.profile || (familyTarget ? ARDUINO_PROFILES.find(profile => profile.board === 'STM32F103') : getProfile());
+    const profile = compat.profileForCore(selected.core, analysis.controllerGroup ||
+      (selected.board === getProfile().board ? getProfile().controllerGroup : undefined));
+    return { core: profile.core, ...compat.targetGroupSettings(profile),
       ...originFromAnalysis(analysis),
-      platformReview: { mode: analysis.profile ? 'auto' : 'retained', analysis } };
+      platformReview: { mode: analysis.profile ? 'auto' : familyTarget ? 'family' : 'retained', analysis } };
   }
 
   function originFromAnalysis(analysis) {
-    return compat.sourcePlatformSettings({ sourcePlatform: analysis.board, sourceProfile: analysis.profile?.id });
+    return compat.sourcePlatformSettings({ sourcePlatform: analysis.board, sourceProfile: analysis.profile?.id, sourceControllerGroup: analysis.controllerGroup });
   }
 
   function inferSketchPlatform(source, remote) {
@@ -211,14 +234,17 @@
     let message = 'Текущий профиль — ' + selected + '.';
     if (applicable?.mode === 'saved') message = 'Профиль из сохранённого проекта — ' + selected + '.';
     else if (applicable?.mode === 'manual') message = 'Ручной выбор — ' + selected + '. ' + recognized + explanation;
-    else if (applicable?.mode === 'auto') message = recognized + 'Выбран поддерживаемый профиль ' + selected + '. ' + explanation;
+    else if (applicable?.mode === 'auto') message = recognized + (getProfile().experimental || getProfile().board === 'STM32F103' ? 'Выбран профиль ' : 'Выбран поддерживаемый профиль ') + selected + '. ' + explanation;
+    else if (applicable?.mode === 'family') message = recognized + 'Выбран целевой профиль ' + selected + '. ' + explanation;
     else if (applicable?.mode === 'retained') message = recognized + 'Сохранён текущий профиль ' + selected + '. ' + explanation;
     const origin = currentOrigin();
     const original = compat.profileForId(origin.sourceProfile);
     if (imported) message = 'Целевая платформа — ' + selected + '. ' +
       (applicable?.mode === 'saved' ? 'Профиль из сохранённого проекта. ' : '') + explanation;
     if (origin.sourcePlatform || imported) message = message.trimEnd() + ' Исходная платформа — ' +
-      (original ? original.board + ' Core ' + original.core : origin.sourcePlatform || 'не определена') + '.';
+      (original ? original.board + ' Core ' + original.core : origin.sourcePlatform || 'не определена') +
+      (origin.sourceControllerGroup ? ' (' + origin.sourceControllerGroup + ')' : '') + '.';
+    if (getProfile().board === 'STM32F103') message += ' Диагностика библиотек, API и аппаратных ресурсов STM32F103 активна.';
     if (workspaceAdaptation) {
       const applied = compat.profileForId(workspaceAdaptation.targetProfile);
       message += ' Адаптация применена для ' + applied.board + ' Core ' + applied.core + '.';
@@ -281,7 +307,7 @@
     }
     const inferred = inferSketchPlatform(source, !activeImport() && hasRemoteXY(source));
     workspaceOrigin = compat.sourcePlatformSettings(inferred);
-    coreSelect.value = inferred.core;
+    selectTarget(inferred);
     btnCheckEsp32.textContent = 'Проверить ' + getProfile().board;
     platformReview = { ...inferred.platformReview, source };
     renderPlatformReport();
@@ -292,7 +318,8 @@
   }
 
   function renderAdaptationControls(origin) {
-    const available = origin.sourcePlatform && origin.sourcePlatform !== getProfile().board &&
+    const available = origin.sourcePlatform && origin.sourcePlatform !== 'STM32F103' && getProfile().board !== 'STM32F103' && (origin.sourcePlatform !== getProfile().board ||
+      (origin.sourcePlatform === 'ESP32' && origin.sourceProfile !== getProfile().id)) &&
       codeInput.value.trim() && (!packageProject || activePackageBlock !== null);
     element('btnAdaptCode').hidden = !available || Boolean(workspaceAdaptation);
     element('btnUndoAdaptation').hidden = !workspaceAdaptation;
@@ -321,13 +348,28 @@
     if (focus) element('btnAdaptCode').focus();
   }
 
+  function coreAdaptationAllowed(workspace) {
+    const project = workspace.state;
+    if (activeImport() || packageProject || workspace.reverseImport || workspace.remote ||
+        workspace.parsedSource !== workspace.source || project.codeParts?.length || project.visibilityGroups?.length || project.nativeMainFragments?.length || project.nativeOutputBindings?.length ||
+        Object.values(project.commonCode || {}).some(value => typeof value === 'string' && value.trim())) return false;
+    const baseline = window.parseArduinoCode(workspace.source).functions;
+    return Object.entries(project.functions).every(([name, fn]) => baseline[name]?.body === fn.body);
+  }
+
   function adaptationPlan(workspace, target) {
     const origin = { board: workspace.sourcePlatform, id: workspace.sourceProfile };
     if (workspace.remote || hasRemoteXY(workspace.source)) {
       return { source: workspace.source, output: workspace.source, edits: [],
         diagnostics: [{ line: 1, kind: 'manual', message: 'Код специализированного адаптера RemoteXY требует ручной работы.' }] };
     }
+    const sameBoard = origin.board === 'ESP32' && target.board === 'ESP32';
+    if (sameBoard && !coreAdaptationAllowed(workspace)) return {
+      source: workspace.source, output: workspace.source, edits: [],
+      diagnostics: [{ line: 1, kind: 'manual', message: 'Автоматическая адаптация недоступна: защищённый блок, связанный пакет, отдельные секции генерации или неразобранный/изменённый код. Используйте диагностику активной генерации и ручную адаптацию.' }]
+    };
     const result = platformAdaptation.plan(workspace.source, origin, target);
+    if (sameBoard) return result;
     function inspectFragment(source, section) {
       if (typeof source !== 'string' || !source.trim()) return;
       const fragment = platformAdaptation.plan(source, origin, target);
@@ -356,7 +398,10 @@
     const before = value?.before;
     const target = compat.profileForId(value?.targetProfile);
     const origin = compat.sourcePlatformSettings(before);
-    if (!target || !origin.sourcePlatform || origin.sourcePlatform === target.board ||
+    const migrationOrigin = { board: origin.sourcePlatform, id: origin.sourceProfile || value?.sourceProfile };
+    if (value?.sourceProfile !== undefined && (origin.sourceProfile || !platformAdaptation.coreTransition(migrationOrigin, target)))
+      throw new Error('Повреждён исходный профиль адаптации.');
+    if (!target || !origin.sourcePlatform || (origin.sourcePlatform === target.board && !platformAdaptation.coreTransition(migrationOrigin, target)) ||
         !before || typeof before.source !== 'string' || (before.parsedSource !== null && typeof before.parsedSource !== 'string') ||
         before.core !== target.core || typeof before.name !== 'string' || typeof before.description !== 'string' ||
         typeof before.en !== 'boolean' || typeof before.multiple !== 'boolean' ||
@@ -365,19 +410,26 @@
       throw new Error('Повреждён снимок кода до адаптации.');
     }
     compat.validateProjectState(before.state);
-    return { targetProfile: target.id, before: { source: normalizeSource(before.source),
+    return { targetProfile: target.id, ...(value.sourceProfile && { sourceProfile: value.sourceProfile }), before: { source: normalizeSource(before.source),
       parsedSource: before.parsedSource === null ? null : normalizeSource(before.parsedSource),
       name: before.name, description: before.description, core: before.core, en: before.en, multiple: before.multiple,
       eeprom: String(before.eeprom ?? '0'), bidirectional: before.bidirectional ?? true, ...origin,
       state: restoreParsedState(before.state, before.parsedSource) }, remaining: value.remaining };
   }
 
-  element('btnAdaptCode').addEventListener('click', () => {
+  function showAdaptationPreview(explicitSource) {
     if (element('btnAdaptCode').hidden) return;
     try {
       const workspace = captureWorkspace(), target = getProfile();
+      const sourceChoice = element('adaptationSourceCore');
+      const unknownCore = workspace.sourcePlatform === 'ESP32' && target.board === 'ESP32' && !workspace.sourceProfile;
+      const other = ARDUINO_PROFILES.find(profile => profile.board === 'ESP32' && profile.id !== target.id);
+      element('adaptationSourceChoice').hidden = !unknownCore || !coreAdaptationAllowed(workspace);
+      sourceChoice.replaceChildren(new Option('Не определён', ''), new Option(other?.core || '', other?.id || ''));
+      sourceChoice.value = unknownCore && explicitSource === other?.id ? explicitSource : '';
+      if (sourceChoice.value) workspace.sourceProfile = sourceChoice.value;
       const plan = adaptationPlan(workspace, target);
-      adaptationDraft = { plan, target, packageProject, activePackageBlock };
+      adaptationDraft = { plan, target, packageProject, activePackageBlock, context: quickFixContext(), explicitSource: sourceChoice.value };
       const origin = compat.profileForId(workspace.sourceProfile);
       element('adaptationDirection').textContent = (origin ? origin.board + ' Core ' + origin.core : workspace.sourcePlatform) +
         ' → ' + target.board + ' Core ' + target.core;
@@ -422,7 +474,9 @@
       element('adaptationPreview').hidden = false;
       element('btnCancelAdaptation').focus();
     } catch (error) { setStatus('Ошибка предпросмотра адаптации. ' + error.message, true); }
-  });
+  }
+  element('btnAdaptCode').addEventListener('click', () => showAdaptationPreview());
+  element('adaptationSourceCore').addEventListener('change', event => showAdaptationPreview(event.target.value));
   element('btnCancelAdaptation').addEventListener('click', () => closeAdaptationPreview(true));
   element('adaptationPreview').addEventListener('keydown', event => {
     if (event.key === 'Escape') { event.preventDefault(); closeAdaptationPreview(true); }
@@ -432,10 +486,12 @@
     if (!pending?.plan.edits.length) return;
     try {
       if (pending.plan.source !== codeInput.value || pending.target !== getProfile() ||
-          pending.packageProject !== packageProject || pending.activePackageBlock !== activePackageBlock) {
+          pending.packageProject !== packageProject || pending.activePackageBlock !== activePackageBlock || !quickFixCurrent(pending.context)) {
         throw new Error('Код, цель или выбранный блок изменились. Откройте предпросмотр заново.');
       }
       const { platformReview: priorReview, reverseImport, targetProfile, ...before } = captureWorkspace();
+      if (before.sourcePlatform === pending.target.board && !coreAdaptationAllowed(before))
+        throw new Error('Автоматическая адаптация текущего проекта заблокирована.');
       const source = pending.plan.output;
       assertCppSyntax(source);
       const restored = reconcileSketch(source, before.parsedSource, before.state);
@@ -450,11 +506,12 @@
         }
       }
       const { remote, remoteData, remotePreview, ...snapshot } = before;
-      const adaptation = { targetProfile: pending.target.id, before: JSON.parse(JSON.stringify(snapshot)),
+      const adaptation = { targetProfile: pending.target.id, ...(pending.explicitSource && { sourceProfile: pending.explicitSource }), before: JSON.parse(JSON.stringify(snapshot)),
         remaining: pending.plan.diagnostics.filter(issue => issue.kind === 'manual') };
-      const workspace = { ...before, source, parsedSource: source, state: draft, adaptation, reverseImport,
+      const workspace = { ...before, ...(pending.explicitSource && { sourceProfile: pending.explicitSource }), source, parsedSource: source, state: draft, adaptation, reverseImport,
         platformReview: { mode: 'manual' } };
       const checks = runChecks(source, draft, workspace);
+      if (before.sourcePlatform === pending.target.board) assertNoNewCoreErrors(before, checks);
       showWorkspace(workspace);
       if (packageProject) packageEditor.refresh();
       showEsp32Diagnostics(checks, source);
@@ -477,7 +534,7 @@
 
   // All checks are run on «Парсить код», manual check and before export.
   function runChecks(code, parsed, settings = captureWorkspace()) {
-    const profile = compat.profileForCore(settings.core);
+    const profile = compat.profileForWorkspace(settings);
     const platform = window.ino2ubiPlatformCompatibility;
     const view = platform.supported(profile) ? platform.inspect(code, profile) : null;
     const archive = activeImport();
@@ -487,13 +544,14 @@
       tree.entries(native.baseline.blocks).find(({ node }) => node.id === blockId)?.node.workspace.state.variables : undefined;
     const converter = compat.validateConverterInput(code, parsed, settings.en, settings.multiple,
       { checkFlow: false, allowExistingEnableContact: Boolean(archive && parsed.importEnableContact), nativeContacts,
-        nativeOutputArchive: Boolean(archive?.nativeOutputProjection),
+        nativeOutputArchive: Boolean(archive?.nativeOutputProjection), reconstructionArchive: Boolean(archive),
         board: profile.board.toLowerCase(), runtimeSource: view?.definite ?? code });
     if (view) {
       const checks = platform.analyze(code, parsed, profile, { ...settings,
         dependencyScopeComplete: completeDependencyScope(parsed),
         ...legacyLibrarySettings(parsed, native, blockId, profile, archive) }, view);
       return { ...converter, ...checks, issues: [...checks.issues, ...nativeLibraryWarnings(archive)],
+        warnings: [...new Set([...(checks.warnings || []), ...converter.warnings.filter(message => message.includes('[INO-RECONSTRUCTION-INCOMPLETE]'))])],
         errors: [...new Set([...converter.errors,
         ...checks.issues.filter(issue => issue.severity === 'error').map(issue => issue.message)])] };
     }
@@ -506,6 +564,13 @@
       warnings: [...new Set([...converter.warnings, ...board.warnings, ...api.warnings, ...headers.warnings])],
       infos: [...new Set([...(api.infos || []), ...(headers.infos || [])])]
     };
+  }
+
+  function assertNoNewCoreErrors(before, checks) {
+    const normalize = message => message.replace(/строка\s+\d+/gi, 'строка');
+    const prior = new Set(runChecks(before.source, before.state, before).errors.map(normalize));
+    const added = checks.errors.find(message => !prior.has(normalize(message)));
+    if (added) throw new Error('После адаптации возникла новая ошибка: ' + added);
   }
 
   function hasRemoteXY(source) {
@@ -600,7 +665,11 @@
       return;
     }
     viewedGenerationText = '';
-    if (!showNative) return;
+    if (!showNative) {
+      const reasons = archive ? reverseProject.reconstructionIssues(codeInput.value) : [];
+      if (reasons.length) codeCopyStatus.textContent = 'Реконструкция INO неполная: ' + reasons.join(' ');
+      return;
+    }
     if (key === viewedBlock && editingPackageScope === viewedPackageScope) return;
     clearCodeCopyFeedback();
     const layout = reverseProject.nativeLayout(result, undefined, editingPackageScope,
@@ -610,19 +679,21 @@
     viewedBlock = key;
     viewedPackageScope = editingPackageScope;
   }
+  function completeGenerationContext(inspection, key, workspace, project, archive) {
+    const baseline = inspection.baseline && tree.entries(inspection.baseline.blocks).find(({node})=>node.id===key)?.node.workspace;
+    // Only unchanged native code can be projected from the original native tokens.
+    return Boolean(baseline && workspace.source === baseline.source && workspace.en === baseline.en &&
+      workspace.multiple === baseline.multiple && ['variables','functions','conditions','commonCode','codeParts','nativeMainFragments','nativeOutputBindings'].every(field=>
+        JSON.stringify(workspace.state[field]) === JSON.stringify(baseline.state[field])) &&
+      (!project || JSON.stringify(project.shared) === JSON.stringify(inspection.baseline.shared)) &&
+      !archive.nativeFragmentEdits?.length && !archive.physicalPinEdits?.length && !archive.specialArrayEdits?.length);
+  }
   function renderGenerationPreview(result, key, archive) {
     const configuration = Object.fromEntries((archive.generationPreviewConfig || [])
       .filter(entry => entry.blockKey === key).map(entry => [entry.parameterKey, entry.value]));
     const workspace = captureWorkspace();
     const inspection = window.ino2ubiNativePackage.inspect(archive);
-    const baseline = inspection.baseline && tree.entries(inspection.baseline.blocks).find(({node})=>node.id===key)?.node.workspace;
-    // The extended projection uses original native tokens. For edited workspaces
-    // retain the previous position-based preview, which preserves local edits.
-    const completeContext = Boolean(baseline && workspace.source === baseline.source && workspace.en === baseline.en &&
-      workspace.multiple === baseline.multiple && ['variables','functions','conditions','commonCode','codeParts','nativeMainFragments','nativeOutputBindings'].every(field=>
-        JSON.stringify(workspace.state[field]) === JSON.stringify(baseline.state[field])) &&
-      (!packageProject || JSON.stringify(packageProject.shared) === JSON.stringify(inspection.baseline.shared)) &&
-      !archive.nativeFragmentEdits?.length && !archive.physicalPinEdits?.length && !archive.specialArrayEdits?.length);
+    const completeContext = completeGenerationContext(inspection, key, workspace, packageProject, archive);
     const preview = reverseProject.generationPreview(result, key, workspace, configuration, getProfile().board,
       archive.physicalPinProjection === true, completeContext, archive.nativeUuidProjection === true, archive.nativeOutputProjection === true,
       archive.nativeStringProjection === true, archive.nativeOutputRoundtrip === true) ??
@@ -765,7 +836,7 @@
       if (codeInput.value !== text) return false;
       editor.reveal(0, text.length);
       return true;
-    }, 'INO скопирован.');
+    }, reverseProject.reconstructionIssues(text).length ? 'Скопирован неполный INO. Причины указаны в коде.' : 'INO скопирован.');
   });
   copyNativeCode.addEventListener('click', async () => {
     const text = viewedNativeText;
@@ -971,8 +1042,8 @@
   }
 
   function quickFixContext() {
-    const { source, core, en, multiple, name, description, parsedSource, state, adaptation } = captureWorkspace();
-    return { source, core, en, multiple, name, description, parsedSource, state, adaptation,
+    const { source, core, controllerGroup, en, multiple, name, description, parsedSource, state, adaptation, sourcePlatform, sourceProfile } = captureWorkspace();
+    return { source, core, controllerGroup, en, multiple, name, description, parsedSource, state, adaptation, sourcePlatform, sourceProfile,
       archive: activeImport(), packageProject, activePackageBlock, editingPackageScope };
   }
 
@@ -996,6 +1067,8 @@
   }
 
   function prepareQuickWorkspace(plan, before, native) {
+    if (plan.coreMigration && !coreAdaptationAllowed(before))
+      throw new Error('Автоматическая адаптация текущего проекта заблокирована.');
     if (plan.target?.kind === 'fragment') {
       const { index } = plan.target;
       const part = before.state.codeParts?.[index];
@@ -1038,7 +1111,7 @@
         { errors: [], issues: professionalWarnings(currentPackage(), native) } : runChecks(code, parsed);
       if (!packageProject && !checks.errors.length && !activeImport()?.blockers.length) {
         const fragments = assertFragmentSyntax(parsed, {}, captureWorkspace());
-        checks.issues = [...(checks.issues || []), ...fragments.issues];
+        checks.issues = mergeFragmentDiagnostics(checks, fragments);
         buildStandalone(code, parsed);
       }
       showEsp32Diagnostics(checks, code);
@@ -1060,6 +1133,7 @@
       if (!quickFixCurrent(pending.context)) throw new Error('Код или настройки изменились. Повторите проверку перед исправлением.');
       const before = captureWorkspace();
       const candidate = prepareQuickWorkspace(pending.plan, before, pending.native);
+      if (pending.plan.coreMigration) assertNoNewCoreErrors(before, runChecks(candidate.source, candidate.state, candidate));
       showWorkspace(candidate);
       quickFixUndo = { before, context: quickFixContext() };
       element('undoQuickFix').hidden = false;
@@ -1115,7 +1189,8 @@
         { section: part.section, relatedSource: source + '\n' + sketchWarningOptions(state, part).relatedSource }) :
         legacyWarningOptions(parsed, native, activePackageBlock, getProfile());
       const plans = quickFix.plan(part?.source ?? source, targets, getProfile(), {
-        native: Boolean(archive), dependencyScopeComplete: !part && completeDependencyScope(parsed), warningOptions,
+        native: Boolean(archive), coreOrigin: { board: before.sourcePlatform, id: before.sourceProfile },
+        allowCoreMigration: !part && platformAdaptation.coreTransition({ board: before.sourcePlatform, id: before.sourceProfile }, getProfile()) && coreAdaptationAllowed(before), dependencyScopeComplete: !part && completeDependencyScope(parsed), warningOptions,
         ...(part && { syntaxOptions: { body: ['setup', 'loop'].includes(part.section), bodySection: part.section, flow: true } }),
         legacyStringParameters: legacyStringParameters(native, activePackageBlock, parsed)
       });
@@ -1183,7 +1258,7 @@
     const expanded = window.ino2ubiPlatformCompatibility.supported(getProfile());
     const issues = diagnosticApi.unique(diagnosticApi.forDisplay(code, enriched).filter(item =>
       item.severity === 'error' || item.code.startsWith('PLATFORM-') || item.code.startsWith('ESP8266-') ||
-      item.code === 'CPP-LIBRARY-SOURCE' || window.ino2ubiCppWarnings.has(item.code) ||
+      item.code === 'CPP-LIBRARY-SOURCE' || item.code === 'INO-RECONSTRUCTION-INCOMPLETE' || window.ino2ubiCppWarnings.has(item.code) ||
       (expanded && item.severity === 'warning' &&
         /^(?:MULTI-RESOURCE|GPIO-MODE|RESOURCE-(?:REINIT|DUPLICATE)|CALLBACK-BLOCK|BLOCKING-IO)$/.test(item.code))));
     const report = libraryReplacementControls.renderReport();
@@ -1258,7 +1333,7 @@
 
   function assertFragmentSyntax(project, target = {}, workspace) {
     const issues = [], claims = [];
-    const profile = compat.profileForCore(workspace?.core);
+    const profile = compat.profileForWorkspace(workspace);
     const platform = window.ino2ubiPlatformCompatibility;
     const location = label => [target.label, label].filter(Boolean).join(' · ');
     const check = (source, fragment) => {
@@ -1268,10 +1343,17 @@
       const result = platform.analyze(source, null, profile, { ...workspace,
         cppWarnings: { section: fragment.section, relatedSource: (workspace?.source || '') + '\n' +
           sketchWarningOptions(project, excluded).relatedSource } });
+      const conditional = excluded && (excluded.condition || (excluded.conditionType ?? 'none') !== 'none');
+      if (conditional) {
+        const hardware = result.issues.some(issue => /^PLATFORM-STM32-/.test(issue.code)) || result.claims.some(claim => claim.key.startsWith('stm32-timer:'));
+        result.issues = result.issues.filter(issue => !/^PLATFORM-STM32-/.test(issue.code));
+        if (hardware) result.issues.push({ code: 'PLATFORM-STM32-CONDITION', severity: workspace?.multiple ? 'warning' : 'info', offset: 0,
+          message: 'Активность аппаратного кода STM32F103 зависит от условия генерации.', advice: 'Проверьте активную ветвь в FLProg: ' + excluded.condition });
+      }
       const errors = result.issues.filter(issue => issue.severity === 'error');
       rejectChecks(source, { errors: errors.map(issue => issue.message), issues: errors }, fragment);
       issues.push(...result.issues.map(issue => ({ ...issue, target: fragment })));
-      claims.push(...result.claims.map(claim => ({ ...claim, source, target: fragment })));
+      claims.push(...result.claims.filter(claim => !conditional || !claim.key.startsWith('stm32-timer:')).map(claim => ({ ...claim, source, target: fragment })));
     };
     for (const [section, source] of Object.entries(project.commonCode || {})) {
       if (typeof source === 'string' && source.trim()) check(source,
@@ -1283,6 +1365,17 @@
       }
     }
     return { issues, claims };
+  }
+
+  function mergeFragmentDiagnostics(checks, fragments) {
+    const issues = [...(checks.issues || []), ...fragments.issues];
+    const claims = [...(checks.claims || []), ...fragments.claims].filter(claim => claim.key.startsWith('stm32-timer:'));
+    for (const issue of window.ino2ubiStm32Resources.conflicts(claims)) {
+      if (!issues.some(existing => existing.code === issue.code && existing.source === issue.source &&
+          existing.offset === issue.offset && existing.target?.kind === issue.target?.kind &&
+          existing.target?.index === issue.target?.index)) issues.push(issue);
+    }
+    return issues;
   }
 
   function selectSyntaxOffset(control, offset, insertion = false) {
@@ -1299,6 +1392,12 @@
         tree.entries(packageProject.blocks).some(entry => entry.node.id === target.blockId)) {
       selectPackageBlock(target.blockId);
       packageEditor.refresh();
+    }
+    if (target.kind === 'generation-preview') {
+      importCodeView.value = 'generation';
+      renderImportCodeView();
+      element('generationPreviewCode').scrollIntoView?.({ block: 'nearest' });
+      return;
     }
     if (target.kind === 'parameter') {
       if (target.shared && packageProject && Object.hasOwn(packageProject.shared.variables, target.name)) {
@@ -1382,8 +1481,18 @@
     try {
       let result;
       if (packageProject) {
-        const built = buildPackage(currentPackage(), { exporting: true });
-        result = { errors: [], issues: built.platformIssues, libraryReplacements: selectedLibraryReplacements(code) };
+        const project = currentPackage();
+        const native = window.ino2ubiNativePackage.inspect(project.reverseImport);
+        const professionalNative = native?.mode === 'professional' && !project.roleReconstruction;
+        const fullNativeReview = professionalNative && (getProfile().experimental || getProfile().board === 'STM32F103');
+        const issues = fullNativeReview ? professionalWarnings(project, native) : buildPackage(project, { exporting: true }).platformIssues;
+        if (professionalNative && !fullNativeReview) {
+          for (const issue of professionalWarnings(project, native).filter(issue => /^PLATFORM-STM32-/.test(issue.code)))
+            if (!issues.some(existing => existing.code === issue.code && existing.source === issue.source && existing.offset === issue.offset)) issues.push(issue);
+        }
+        const errors = professionalNative ? (issues || []).filter(issue => issue.severity === 'error' &&
+          (fullNativeReview || /^PLATFORM-STM32-/.test(issue.code))).map(issue => issue.message) : [];
+        result = { errors, issues, libraryReplacements: selectedLibraryReplacements(code) };
       } else if (!activeImport() && hasRemoteXY(code)) {
         assertCppSyntax(code);
         if (getCoreVersion() !== '2.0.17') throw new Error('RemoteXY адаптер проверяется только для ESP32 Core 2.0.17.');
@@ -1397,7 +1506,7 @@
         result = runChecks(code, parsed);
         if (!result.errors.length) {
           const fragments = assertFragmentSyntax(parsed, {}, captureWorkspace());
-          result.issues = [...(result.issues || []), ...fragments.issues];
+          result.issues = mergeFragmentDiagnostics(result, fragments);
           buildStandalone(code, parsed);
         }
       }
@@ -1478,7 +1587,7 @@
       const origin = compat.sourcePlatformSettings(inferred);
       const workspaces = imported.package ? tree.entries(imported.package.blocks).filter(({ node }) => !tree.isFolder(node))
         .map(({ node }) => node.workspace) : [imported.workspace];
-      for (const workspace of workspaces) Object.assign(workspace, origin, { platformReview: inferred.platformReview });
+      for (const workspace of workspaces) Object.assign(workspace, origin, compat.targetGroupSettings(compat.profileForWorkspace(inferred)), { platformReview: inferred.platformReview });
       if (imported.workspace && !imported.workspace.reverseImport.blockers.length) {
         try { buildStandalone(imported.workspace.source, imported.workspace.state, imported.workspace); }
         catch (error) { imported.workspace.reverseImport.blockers.push('Проверка генератором: ' + error.message); }
@@ -1504,6 +1613,11 @@
     collapseImportInfo();
     const checks = getProfile() === esp8266.target && !activeImport()?.blockers.length ? runChecks(codeInput.value, state) : null;
     if (checks) showEsp32Diagnostics(checks, codeInput.value);
+    const reconstructionReasons = reverseProject.reconstructionIssues(codeInput.value);
+    if (reconstructionReasons.length) {
+      setStatus('Реконструкция INO неполная: ' + reconstructionReasons.join(' '), checks?.errors.length > 0);
+      return;
+    }
     setStatus('Открыта реконструкция из ' + selection.filename + '.' +
       (selection.result.opaqueBlocks?.length ? ' FBD пропущено: ' + selection.result.opaqueBlocks.length + '.' : '') +
       (checks?.errors.length ? ' Ошибок профиля и преобразования: ' + checks.errors.length + '.' : ''), checks?.errors.length > 0);
@@ -1749,8 +1863,8 @@
     const source = normalizeSource(data.code);
     const last = data.parsedSource === null ? null : normalizeSource(data.parsedSource);
     let workspace = { source, parsedSource: last, state: data.parsed, name: restored.blockName || 'Custom Block',
-      description: restored.blockDescription, en: restored.enableInput, multiple: restored.allowMultipleInstances,
-      core: compat.profileForId(restored.targetProfile).core, eeprom: String(data.settings.remoteXYEepromOffset ?? '0'),
+      description: restored.blockDescription, en: restored.enableInput, multiple: restored.allowMultipleInstances, exportMode: restored.exportMode,
+      core: compat.profileForId(restored.targetProfile, restored.controllerGroup).core, ...compat.targetGroupSettings(compat.profileForId(restored.targetProfile, restored.controllerGroup)), eeprom: String(data.settings.remoteXYEepromOffset ?? '0'),
       platformReview: { mode: 'saved' },
       bidirectional: Boolean(data.settings.remoteXYBidirectional ?? true) };
     const adaptation = restoreAdaptation(data.adaptation);
@@ -1822,7 +1936,9 @@
     }
   }
 
-  coreSelect.addEventListener('change', function () {
+  function targetSelectionChanged() {
+    element('stm32GroupLabel').hidden = getProfile().board !== 'STM32F103';
+    if (getProfile().board !== 'STM32F103') stm32Group.value = DEFAULT_STM32F103_GROUP;
     libraryReplacementControls.invalidate();
     resetQuickFix();
     btnCheckEsp32.textContent = 'Проверить ' + getProfile().board;
@@ -1841,6 +1957,7 @@
       setStatus('Версия Core изменена. Повторите парсинг RemoteXY (поддерживается 2.0.17).', true);
       return;
     }
+    renderImportInfo();
     conditionEditor.refresh();
     if (parsedSource && parsedSource === codeInput.value) {
       const checks = runChecks(codeInput.value, state);
@@ -1851,9 +1968,13 @@
       diagnosticsEl.hidden = true;
       setStatus('Целевая версия ' + coreLabel(': ') + '. Нажмите «Парсить код» для проверки.');
     }
-  });
+  }
+  coreSelect.addEventListener('change', targetSelectionChanged);
+  stm32Group.addEventListener('change', targetSelectionChanged);
+  exportMode.addEventListener('change', () => { renderDirectFormat(); if (parsedSource === codeInput.value) refreshQuickDiagnostics(); });
 
   btnClear.addEventListener('click', function () {
+    exportMode.value = 'professional';
     fullEditSession = undefined;
     libraryReplacementControls.invalidate();
     ++sourceLoad;
@@ -1934,7 +2055,7 @@
     const detached = full && !archive;
     const canCopy = !editingPackageScope && !remoteXYMode && Boolean(archive && native?.result.blocks.length === 1 &&
       !archive.links.length && !archive.linkedScope &&
-      (window.ino2ubiNativePackage.independentInterface(archive) || !packageProject && !native.required && !archive.blockers.length));
+      (window.ino2ubiNativePackage.independentCopy(archive) || !packageProject && !native.required && !archive.blockers.length));
     element('fullEditTools').hidden = !canCopy && !detached;
     element('btnFullEditCopy').hidden = !canCopy;
     element('btnFullFixConfig').hidden = !detached || !/^\s*\/\/ INO2UBI_FIXED\s+/m.test(codeInput.value);
@@ -1966,6 +2087,7 @@
     formatHelp.textContent = native?.mode === 'opaque' ? 'Полный каталог сохраняется без изменений, включая пропущенные FBD.' : nativeCatalogue ? 'Полный пакет .ubl сохраняет варианты и межблочные зависимости.' :
       native?.baseline && archive.scopedBasic ? 'Нативный блок Basic сохраняется в .ubi.' :
         'Code Professional сохраняется в .ubi. Проверьте результат в FLProg.';
+    renderDirectFormat();
     if (!archive) return;
     element('ubiImportSummary').textContent = 'Реконструкция из UBI/UBL · ' + archive.filename;
     element('btnDownloadUbiSource').textContent = archive.scopedBasic || archive.scopedProfessional ?
@@ -2106,10 +2228,11 @@
           parameterSettings = projected.parameterSettings || {};
           if (archive.physicalPinEdits?.length || archive.specialArrayEdits?.length)
             source += '\n// INO2UBI_REVIEW: Восстановите специальные нативные привязки в коде копии.\n';
-        } else source = '// INO2UBI_FULL_COPY\n' + source;
+        } else source = '// INO2UBI_FULL_COPY\n' + reverseProject.releaseGeneratedLocals(source);
         if (archive.files.length) source += '\n// INO2UBI_REVIEW: Вложенные библиотеки остаются в нативном блоке: ' +
           archive.files.map(file=>String(file.path || file.key).replace(/[\r\n]/g,' ')).join(', ') +
           '. Скачайте и подключите нужные файлы отдельно перед экспортом копии.\n';
+        if (current.multiple) source += '\n// Копия рассчитана на один экземпляр. Повторное использование можно включить после проверки генератором.\n';
         const parsed = native.result.format === 'legacy' ? reconcileSketch(source,current.source,current.state,true,true).draft : window.parseArduinoCode(source);
         for (const [name,info] of Object.entries(parsed.variables)) {
           if (info.role==='parameter' && parameterSettings[name]) Object.assign(info,parameterSettings[name]);
@@ -2120,8 +2243,7 @@
           }
         }
         const {reverseImport: discarded, adaptation, ...settings} = current;
-        if (current.multiple) source += '\n// Копия рассчитана на один экземпляр. Повторное использование можно включить после проверки генератором.\n';
-        copy = {...settings,source,parsedSource:source,state:parsed, name:current.name + ' (копия)',en:native.result.format==='legacy' && current.en,multiple:false};
+        copy = {...settings,exportMode: getProfile().board === 'STM32F103' && native.result.format === 'legacy' ? 'basic' : 'professional',source,parsedSource:source,state:parsed, name:current.name + ' (копия)',en:native.result.format==='legacy' && current.en,multiple:false};
       }
       fullEditSession = {archive:archive.original,project:original,activeId:activePackageBlock,workspace:current,copy};
       if (packageProject) leavePackageMode(copy); else showWorkspace(copy);
@@ -2199,7 +2321,7 @@
       parsedSource: packageProject ? undefined : parsedSource,
       activeBlockId: packageProject ? activePackageBlock : undefined,
       ...currentOrigin(),
-      exportMode: 'professional', targetProfile: getProfile().id
+      exportMode: directBasic() ? 'basic' : 'professional', targetProfile: getProfile().id, ...compat.targetGroupSettings(getProfile())
     });
     if (packageProject) {
       const pkg = currentPackage();
@@ -2266,7 +2388,7 @@
       tr.addEventListener('dblclick', function () {
         if (binding) { setStatus('Нативная привязка выхода доступна для просмотра.'); return; }
         const current = state.variables[name];
-        if (current.role === 'parameter' && (current.candidateSourceType || state.remoteXYUser?.variables[name]))
+        if (current.role === 'parameter' && state.remoteXYUser?.variables[name])
           editDeclaredParameter(name, current, false);
         else openEditVariable(name, current, tr);
       });
@@ -2846,7 +2968,7 @@
       const check = remoteXYMode ? remoteXYChecks(window.parseRemoteXYWiFi(code)) : runChecks(code, state);
       if (!packageProject && !check.errors.length && !activeImport()?.blockers.length) {
         const fragments = assertFragmentSyntax(state, {}, captureWorkspace());
-        check.issues = [...(check.issues || []), ...fragments.issues];
+        check.issues = mergeFragmentDiagnostics(check, fragments);
         buildStandalone(code, state);
       }
       renderPlatformCompatibility();
@@ -2929,15 +3051,26 @@
     for (const [name, info] of Object.entries(variables)) {
       const prior = before[name];
       if (same(info, prior)) continue;
-      if (!['input', 'parameter'].includes(prior.role) || !['input', 'parameter'].includes(info.role) ||
+      if (!editableVariableRoles.includes(prior.role) || !editableVariableRoles.includes(info.role) ||
           prior.candidateSourceType || !same(stable(info), stable(prior)) || info.condition || prior.condition ||
           (info.conditionType && info.conditionType !== 'none') || (prior.conditionType && prior.conditionType !== 'none') ||
           (name === 'En' && ws.en))
         throw new Error('Недопустимое изменение нативной переменной «' + name + '».');
-      if (info.description !== prior.description && !(prior.role === 'parameter' && info.role === 'input' && info.description === undefined) &&
+      if (info.description !== prior.description && !(prior.role === 'parameter' && info.role !== 'parameter' && info.description === undefined) &&
           (info.role !== 'parameter' || typeof info.description !== 'string' ||
           /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/u.test(info.description)))
         throw new Error('Недопустимое описание параметра «' + name + '».');
+      if (info.role!==prior.role) {
+        const analysis=window.ino2ubiVariableRoles.analyzeEditable(original.source,original.state,name,{completeNative:true});
+        const allowed=analysis.result.variables.find(item=>item.scope==='global'&&item.name===name)?.categories[info.role];
+        if (!allowed?.allowed) throw new Error(allowed?.reasons.join(' ')||'Категория нативной переменной не подтверждена.');
+        if (info.role==='variable'&&info.default!=null&&
+            window.ino2ubiVariableRoles.literalDefault(name,info.type,info.default)!==String(info.default).trim())
+          throw new Error('Начальное значение внутренней переменной должно быть литералом C++.');
+        const next=window.ino2ubiVariableRoles.analyzeEditable(ws.source,ws.state,name,{completeNative:true});
+        const confirmed=next.result.variables.find(item=>item.scope==='global'&&item.name===name)?.categories[info.role];
+        if (!confirmed?.allowed) throw new Error(confirmed?.reasons.join(' ')||'Повторный анализ категории не завершён.');
+      }
       if (info.role === 'parameter') window.ino2ubiProfessional.validateParameterDefault(name, info);
     }
     assertCppSyntax(ws.source);
@@ -3034,6 +3167,116 @@
     openEditVariable(name,{role:'input',type:'bool',alias:name,default:null,description:''},null,true);
   });
 
+  const editableVariableRoles = ['input', 'output', 'parameter', 'variable'];
+
+  function editableStandaloneImport(archive = activeImport()) {
+    if (!archive||packageProject||editingPackageScope||archive.links.length||archive.linkedScope||
+        archive.blockers.length||archive.files.length||archive.physicalPinEdits?.length||archive.specialArrayEdits?.length||archive.nativeFragmentEdits?.length) return false;
+    const native=window.ino2ubiNativePackage.inspect(archive), block=native?.result.blocks[0];
+    return Boolean(native&&!native.required&&!native.baseline&&native.result.blocks.length===1&&
+      !native.result.dependencies.length&&!native.result.opaqueBlocks?.length&&!block.outputs.some(item=>item.hasVariable===false)&&
+      !window.ino2ubiNativePackage.physicalPinArchive(native.result)&&!window.ino2ubiNativePackage.specialArrayArchive(native.result));
+  }
+
+  function variableRoleOptions(name, info, adding = false) {
+    const deny = reason => Object.fromEntries(editableVariableRoles.map(role => [role, {
+      allowed: role === info.role, reasons: role === info.role ? [] : [reason]
+    }]));
+    if (adding) return Object.fromEntries(editableVariableRoles.map(role => [role, {allowed:true,reasons:[]}]));
+    if (parsedSource !== codeInput.value) return deny('Сначала разберите изменённый INO.');
+    if (editingPackageScope || remoteXYMode || state.remoteXYUser?.variables[name])
+      return deny('Категория защищена структурой блока.');
+    if (name === 'En' && enableInput.checked) return deny('Вход En управляется настройкой блока.');
+    const archive=activeImport(), writer=window.ino2ubiNativePackage;
+    const context=archive && packageProject ? professionalRoleContext(currentPackage()) : null;
+    const native=archive && writer.inspect(archive);
+    const standalone=editableStandaloneImport(archive);
+    if (archive && !standalone && !context && (!packageProject || !writer.independentInterface(archive)))
+      return deny('Интерфейс нативного, связанного или защищённого блока доступен только для чтения.');
+    try {
+      const analysis=window.ino2ubiVariableRoles.analyzeEditable(codeInput.value,state,name,{
+        mode:native?.result.format==='legacy'?'basic':'professional',
+        completeNative:Boolean(context||archive&&writer.completeRoleProjection(archive,captureWorkspace()))
+      });
+      const found=analysis.result.variables.find(item=>item.name===name&&item.scope==='global');
+      if (!found) return deny(analysis.result.reason || 'Нет однозначного глобального объявления.');
+      const categories={...found.categories};
+      for (const role of editableVariableRoles) {
+        if (role===info.role) { categories[role]={allowed:true,reasons:[]}; continue; }
+        const reasons=[...categories[role].reasons];
+        if (archive&&!standalone&&!context&&(!['input','parameter'].includes(info.role)||!['input','parameter'].includes(role)))
+          reasons.push('Нативный граф допускает только смену входа и параметра. Для остальных категорий откройте независимую копию.');
+        if (archive&&writer.remaining(archive).length) reasons.push('Есть неподтверждённые части нативного блока.');
+        if ((!archive||standalone) && categories[role].allowed) {
+          try { window.ino2ubiVariableRoles.rewriteDeclaration(analysis.source,name,{role,alias:name}); }
+          catch (error) { reasons.push(error.message); }
+        }
+        if (isFullEdit() && codeInput.value.split('\n').some(line=>{
+          const fixed=/^\s*\/\/ INO2UBI_FIXED\s+(.+)$/.exec(line);
+          if (!fixed) return false;
+          try { return JSON.parse(fixed[1]).name===name; }
+          catch (_) { return true; }
+        })) reasons.push('Параметр управляет закреплённой конфигурацией исходного блока.');
+        categories[role]={...categories[role],allowed:reasons.length===0,reasons};
+      }
+      return categories;
+    } catch (error) { return deny(error.message); }
+  }
+
+  function validateRoleAlias(name,role,alias) {
+    if (/\r|\n|\|/.test(alias)) throw new Error('Псевдоним должен занимать одну строку без знака |.');
+    if (['input','output','parameter'].includes(role)&&Object.entries(state.variables).some(([key,v])=>
+      key!==name&&['input','output','parameter'].includes(v.role)&&(v.alias||key)===alias) ||
+      ['input','output','parameter'].includes(role)&&state.defines.some(d=>d.role==='parameter'&&(d.alias||d.name)===alias))
+      throw new Error('Псевдоним уже используется другим контактом или параметром.');
+  }
+
+  function commitVariableRole(name, info, changes, originalState) {
+    if (state!==originalState||parsedSource!==codeInput.value) throw new Error('Проект изменился. Откройте переменную заново.');
+    const {role}=changes;
+    const alias=changes.alias.trim()||(['input','output'].includes(role)?'':name);
+    const options=variableRoleOptions(name,info);
+    if (!options[role]?.allowed) throw new Error(options[role]?.reasons.join(' ')||'Категория недоступна.');
+    validateRoleAlias(name,role,alias);
+    if (['input','output'].includes(role)&&alias&&!isFullEdit()&&!/^[A-Za-z_]\w*$/.test(alias))
+      throw new Error('Укажите допустимый C++ псевдоним контакта.');
+    const api=window.ino2ubiVariableRoles;
+    const analysis=api.analyzeEditable(codeInput.value,state,name);
+    const description=String(info.description||'');
+    if (role==='parameter' && /[\r\n|]/.test(description)) throw new Error('Описание параметра содержит разделитель аннотации.');
+    const source=api.rewriteDeclaration(analysis.source,name,{role,alias,description,
+      ...(changes.defaultChanged&&{defaultValue:changes.default})});
+    const previous={...state,variables:{...state.variables}};
+    delete previous.variables[name];
+    const {draft,notices}=reconcileSketch(source,parsedSource,previous,true,true);
+    if (notices.length) throw new Error(notices.join(' '));
+    const next=draft.variables[name];
+    if (!next||next.role!==role||next.type!==info.type||next.qualifiers!==info.qualifiers)
+      throw new Error('После смены категории исходное объявление не удалось подтвердить.');
+    const updated={...next,alias,description};
+    if (role==='parameter') {
+      updated.species=['bool','boolean'].includes(info.type)?'checkbox':'input';
+      window.ino2ubiProfessional.validateParameterDefault(name,updated);
+    }
+    draft.variables={...draft.variables,[name]:updated};
+    const updatedAnalysis=api.analyze(source,{state:draft});
+    const checked=updatedAnalysis.variables.find(item=>item.scope==='global'&&item.name===name);
+    if (!checked?.categories[role]?.allowed) throw new Error(checked?.categories[role]?.reasons.join(' ')||'Повторный анализ не подтвердил категорию.');
+    // Source, parsed state and export are all staged before touching the editor.
+    const workspace={...captureWorkspace(),source,parsedSource:source,state:draft,platformReview:undefined};
+    assertCppSyntax(source);
+    const checks=runChecks(source,draft,workspace);
+    if (checks.errors.length) throw new Error(checks.errors.join('\n'));
+    const generated=packageProject?buildPackage(currentPackage(workspace)):buildStandalone(source,draft,workspace);
+    if (!generated) throw new Error('Не удалось подтвердить экспорт изменённого блока.');
+    if (generated.xml&&!compat.inspectGeneratedXml(generated.xml).valid) throw new Error('Экспорт образует недопустимый XML.');
+    if (packageProject) packageProject=currentPackage(workspace);
+    showWorkspace(workspace);
+    const pending=fullEditIssues(source,draft);
+    setStatus(pending.length?'Категория изменена. Перед экспортом: '+pending.join(' '):
+      'Категория изменена. Объявление, повторный анализ и экспорт проверены.');
+  }
+
   function openEditVariable(name, info, tr, adding = false) {
     modalEditTitle.textContent = 'Переменная: ' + variableDisplayName(name, info);
     if (remoteXYMode) {
@@ -3066,13 +3309,34 @@
     const aliasField = document.getElementById('editAlias');
     const defaultField = document.getElementById('editDefault');
     const originalState = state;
-    const ordinary = !activeImport() && !packageProject && !remoteXYMode;
+    const ordinary = (!activeImport()||editableStandaloneImport()) && !editingPackageScope && !remoteXYMode;
     const nativeRoleEdit = !editingPackageScope && !remoteXYMode && packageProject &&
       window.ino2ubiNativePackage.inspect(activeImport())?.mode === 'professional';
     const writer = window.ino2ubiNativePackage;
     const nativeIndependent = !editingPackageScope && packageProject && writer.independentInterface(activeImport()) &&
       !professionalRoleContext(currentPackage());
-    const fullEdit = ordinary && isFullEdit();
+    const fullEdit = ordinary && !activeImport() && !packageProject && isFullEdit();
+    const availableRoles=variableRoleOptions(name,info,adding);
+    const roleReasons=document.createElement('p');
+    roleReasons.id='editRoleReasons'; roleReasons.className='hint';
+    roleField.setAttribute('aria-describedby',roleReasons.id);
+    roleField.parentElement.after(roleReasons);
+    for (const option of roleField.options) {
+      const result=availableRoles[option.value];
+      option.disabled=!result.allowed;
+      option.title=result.reasons.join(' ');
+      if (option.disabled) option.textContent+=' — недоступно';
+    }
+    const blockedReasons=new Map();
+    for (const [role,result] of Object.entries(availableRoles)) if (!result.allowed) {
+      const reason=result.reasons[0];
+      if (!blockedReasons.has(reason)) blockedReasons.set(reason,[]);
+      blockedReasons.get(reason).push(role);
+    }
+    roleReasons.textContent=[...blockedReasons].map(([reason,roles])=>roles.join(', ')+': '+reason).join(' · ');
+    roleReasons.hidden=!blockedReasons.size;
+    roleField.title=Object.entries(availableRoles).filter(([,result])=>!result.allowed)
+      .map(([role,result])=>role+': '+result.reasons.join(' ')).join(' · ');
     let typeField, descriptionField, nativeNameField;
     let originalNativeName;
     if (nativeIndependent || fullEdit) {
@@ -3109,8 +3373,7 @@
         };
       }
     }
-    const roleTransition = role => (ordinary || nativeRoleEdit || nativeIndependent) && ((info.role === 'input' && role === 'parameter') ||
-      (info.role === 'parameter' && role === 'input' && !info.candidateSourceType));
+    const roleTransition = role => role!==info.role && Boolean(availableRoles[role]?.allowed);
     const nativeParameterEdit = role => nativeRoleEdit && packageProject.roleReconstruction === true &&
       info.role === 'parameter' && role === 'parameter' && !info.candidateSourceType;
     // Native contacts can have an empty label and no stored initializer. Display
@@ -3139,6 +3402,30 @@
       var role = roleField.value;
       var alias = aliasField.value;
       var def = defaultField.value.trim();
+      if (!adding && role!==info.role) {
+        try {
+          const fresh=variableRoleOptions(name,info);
+          if (!fresh[role]?.allowed) throw new Error(fresh[role]?.reasons.join(' ')||'Категория недоступна.');
+          if (state!==originalState) throw new Error('Проект изменился. Откройте переменную заново.');
+          if (ordinary) {
+            if (fullEdit&&(typeField.value!==info.type||nativeNameField.value.trim()!==name))
+              throw new Error('Сначала сохраните имя и тип отдельно; смена категории проверяется для исходного объявления.');
+            commitVariableRole(name,info,{role,alias,default:def,defaultChanged:defaultField.value!==initialDefault},originalState);
+            return;
+          }
+          if (nativeIndependent&&typeField.value!==info.type) throw new Error('Сначала сохраните тип отдельно от категории.');
+        } catch (error) {
+          let status=modalEditBody.querySelector('.status');
+          if (!status) { status=document.createElement('p'); status.className='status'; modalEditBody.appendChild(status); }
+          setStatus(error.message,true,status); return;
+        }
+      }
+      if (!adding && role===info.role && info.candidateSourceType) {
+        if (alias===initialAlias && defaultField.value===initialDefault) { modalEdit.hidden=true; return; }
+        let status=modalEditBody.querySelector('.status');
+        if (!status) { status=document.createElement('p'); status.className='status'; modalEditBody.appendChild(status); }
+        setStatus('Измените свойства подтверждённого параметра через существующую кнопку его свойств.',true,status); return;
+      }
       if (fullEdit) {
         try {
           commitFullVariable(name,info,{name:nativeNameField.value.trim(),role,alias,default:def,type:typeField.value,
@@ -3217,10 +3504,14 @@
         if (transition) for (const field of ['species','minimumValue','maximumValue','choices','checkboxText','unit','scope','folder',
           'descriptionFormat','isInsertWithoutBrackets']) delete updated[field];
         // Professional descriptions belong to parameters, not input contacts.
-        if (nativeRoleChange && transition && role === 'input') {
+        if (nativeRoleChange && transition && role !== 'parameter') {
           const prior = professionalRoleContext(currentPackage()).base.workspace.state.variables[name];
-          if (prior.role === 'input' && prior.description !== undefined) updated.description = prior.description;
+          if (prior.role !== 'parameter' && prior.description !== undefined) updated.description = prior.description;
           else delete updated.description;
+        }
+        if (nativeRoleChange&&transition&&role!=='parameter'&&def) {
+          try { updated.default=window.ino2ubiVariableRoles.literalDefault(name,info.type,def); }
+          catch (error) { reject(error.message); return; }
         }
         if (role === 'parameter') {
           updated.alias = alias.trim();
@@ -3372,7 +3663,7 @@
   const hasContactVisibility = info => ['input', 'output'].includes(info.role) && Boolean(info.condition);
 
   function hasGenerationSettings(project) {
-    return Boolean(project.conditions?.length || project.codeParts?.length || project.visibilityGroups?.length || project.commonCode || project.autoCommonCode === false ||
+    return Boolean(project.conditions?.length || project.codeParts?.length || project.visibilityGroups?.length || project.nativeMainFragments?.length || project.nativeOutputBindings?.length || project.commonCode || project.autoCommonCode === false ||
       Object.values(project.variables).some(hasContactVisibility));
   }
 
@@ -3509,8 +3800,8 @@
       template,
       name: workspace.name,
       label: project.importLabel,
-      targetProfile: compat.profileForCore(workspace.core)?.id,
-      description: workspace.description,
+      targetProfile: compat.profileForWorkspace(workspace)?.id,
+      description: compat.targetDescription(workspace.description, compat.profileForWorkspace(workspace)),
       enableInput: workspace.en,
       allowMultipleInstances: workspace.multiple,
       conditions: project.conditions,
@@ -3528,6 +3819,8 @@
   }
 
   function buildStandalone(code, project, workspace = captureWorkspace()) {
+    if (compat.profileForWorkspace(workspace)?.board === 'STM32F103' && workspace.exportMode === 'basic' && !workspace.reverseImport)
+      return window.buildStm32Basic(code, project, { ...workspace, description: compat.targetDescription(workspace.description, compat.profileForWorkspace(workspace)) });
     if (!window.ino2ubiProfessional?.build) throw new Error('Генератор Code Professional не загружен.');
     const nativeMigration = window.ino2ubiNativePackage.migrateStandaloneHeaders({ ...workspace, source: code, state: project });
     if (nativeMigration) return nativeMigration;
@@ -3545,7 +3838,7 @@
 
   function emptyWorkspace() {
     return { source: '', parsedSource: null, name: 'Custom Block', description: '', en: false, multiple: false,
-      core: getProfile() === esp8266.target ? esp8266.target.core : DEFAULT_ARDUINO_CORE,
+      core: getCoreVersion(), ...compat.targetGroupSettings(getProfile()),
       state: { variables: {}, functions: {}, global_includes: [], defines: [], extra_declarations: [], static_declarations: [] } };
   }
 
@@ -3553,7 +3846,8 @@
     const review = platformReview?.source === codeInput.value && { mode: platformReview.mode, analysis: platformReview.analysis };
     return { source: codeInput.value, parsedSource, state, name: blockName.value.trim() || 'Custom Block',
       description: blockDesc.value, en: enableInput.checked, multiple: allowMultipleInstances.checked, core: getCoreVersion(),
-      ...(getProfile() === esp8266.target && { targetProfile: esp8266.target.id }),
+      exportMode: directBasic() ? 'basic' : 'professional',
+      ...(getCoreVersion() !== DEFAULT_ARDUINO_CORE && { targetProfile: getProfile().id }), ...compat.targetGroupSettings(getProfile()),
       ...(review && { platformReview: review }),
       ...currentOrigin(), ...(workspaceAdaptation && { adaptation: workspaceAdaptation }),
       remote: remoteXYMode, remotePreview: remoteXYPreview, remoteData: remoteXYData, eeprom: remoteXYEepromOffset?.value,
@@ -3583,7 +3877,8 @@
     blockDesc.value = workspace.description;
     enableInput.checked = workspace.en;
     allowMultipleInstances.checked = workspace.multiple;
-    coreSelect.value = workspace.core || DEFAULT_ARDUINO_CORE;
+    selectTarget(workspace);
+    exportMode.value = workspace.exportMode === 'basic' && getProfile().board === 'STM32F103' ? 'basic' : 'professional';
     btnCheckEsp32.textContent = 'Проверить ' + getProfile().board;
     renderPlatformReport();
     remoteXYMode = Boolean(workspace.remote);
@@ -3617,14 +3912,57 @@
     for (const { node } of tree.entries(project.blocks)) {
       if (tree.isFolder(node)) continue;
       const { core, source, state } = node.workspace;
-      const profile = compat.profileForCore(core);
+      const profile = compat.profileForWorkspace(node.workspace);
       if (!compatibility.supported(profile)) continue;
       const label = 'Блок «' + node.name + '»';
       const main = { blockId: node.id, label };
-      const definite = compatibility.inspect(source, profile).definite;
+      const view = compatibility.inspect(source, profile);
+      const definite = view.definite;
+      {
+        const archive = project.reverseImport;
+        const settings = { ...node.workspace, ...legacyLibrarySettings(state, native, node.id, profile, archive) };
+        const configuration = Object.fromEntries((archive.generationPreviewConfig || [])
+          .filter(entry => entry.blockKey === node.id).map(entry => [entry.parameterKey, entry.value]));
+        const complete = completeGenerationContext(native, node.id, node.workspace, project, archive);
+        const preview = complete && reverseProject.generationPreviewAvailable(native.result, node.id, true) ?
+          reverseProject.generationPreview(native.result, node.id, node.workspace, configuration, profile.board,
+            archive.physicalPinProjection === true, true, archive.nativeUuidProjection === true, archive.nativeOutputProjection === true,
+            archive.nativeStringProjection === true, archive.nativeOutputRoundtrip === true) : null;
+        // Inspect only a resolved generation projection or the unconditional editable portions.
+        // The original protected UBI is still exported without rewriting its native code.
+        const resolved = preview && !preview.unresolved.length && !preview.diagnostics.length;
+        const hardwareClaims = [];
+        const review = (text, target, parsed) => {
+          const result = profile.experimental || profile.board === 'STM32F103' ? compatibility.analyze(text, parsed, profile, settings) :
+            window.ino2ubiStm32Resources.analyze(text, parsed, profile, settings, compatibility.inspect(text, profile));
+          hardwareClaims.push(...(result.claims || []).filter(claim => claim.key.startsWith('stm32-timer:')).map(claim => ({ ...claim, target })));
+          for (const issue of result.issues.filter(issue => /^PLATFORM-STM32-/.test(issue.code) ||
+            profile.experimental && /^(?:PLATFORM-API|PLATFORM-LIBRARY-3311|PLATFORM-CONDITION)$/.test(issue.code) ||
+            profile.board === 'STM32F103' && /^(?:PLATFORM-API|PLATFORM-CONDITION|PLATFORM-LIBRARY(?:-.*)?)$/.test(issue.code)))
+            diagnostics.push({ ...issue, source: text, target });
+        };
+        if (resolved) review(preview.source, { ...main, kind: 'generation-preview', label: label + ' · Код генерации' }, null);
+        else {
+          review(source, main, state);
+          for (const [index, part] of (state.codeParts || []).entries())
+            if (!part.condition && (part.conditionType ?? 'none') === 'none')
+              review(part.source, { ...main, kind: 'fragment', index, section: part.section, label: label + ' · ' + part.name }, null);
+          if ((profile.experimental || profile.board === 'STM32F103') &&
+              (preview?.unresolved.length || preview?.diagnostics.length || state.codeParts?.some(part => (part.conditionType ?? 'none') !== 'none')))
+            diagnostics.push({ code: 'PLATFORM-REVIEW', severity: 'warning', source, target: main, offset: null,
+              message: profile.board + ' Core ' + profile.core + '. Совместимость нативных условных секций не подтверждена.',
+              advice: 'Проверьте выбранные условия генерации и фактическую сборку блока в FLProg.' });
+        }
+        if (!resolved && profile.board === 'STM32F103') {
+          const crossFragment = window.ino2ubiStm32Resources.conflicts(hardwareClaims).filter(issue =>
+            !diagnostics.some(existing => existing.code === issue.code && existing.source === issue.source && existing.offset === issue.offset && existing.target?.blockId === node.id));
+          diagnostics.push(...crossFragment);
+        }
+      }
       for (const issue of warnings.inspect(source, { definite, ...sketchWarningOptions(state) }))
         diagnostics.push({ ...issue, source, target: main });
       for (const [index, part] of (state.codeParts || []).entries()) {
+        if ((profile.experimental || profile.board === 'STM32F103') && (part.condition || (part.conditionType ?? 'none') !== 'none')) continue;
         const options = window.ino2ubiNativePackage.warningOptions(native, node.id, state, index, source);
         const target = { blockId: node.id, kind: 'fragment', index, section: part.section,
           label: 'Нативный фрагмент «' + part.name + '» · ' + label };
@@ -3677,7 +4015,7 @@
             const target = { blockId: node.id, kind: 'fragment', index, section: part.section,
               label: 'Блок «' + node.name + '» · ' + part.name };
             assertCppSyntax(part.source, target);
-            const review = window.ino2ubiPlatformCompatibility.analyze(part.source, null, compat.profileForCore(node.workspace.core), node.workspace);
+            const review = window.ino2ubiPlatformCompatibility.analyze(part.source, null, compat.profileForWorkspace(node.workspace), node.workspace);
             const errors = review.issues.filter(issue => issue.severity === 'error');
             rejectChecks(part.source, { errors: errors.map(issue => issue.message), issues: errors }, target);
             issues.push(...review.issues.filter(issue => !window.ino2ubiCppWarnings.has(issue.code) &&
@@ -3693,7 +4031,7 @@
         const { source, state, core } = node.workspace;
         const target = { blockId: node.id, label: 'Блок «' + node.name + '»' };
         assertCppSyntax(source, target);
-        const profile = compat.profileForCore(core);
+        const profile = compat.profileForWorkspace(node.workspace);
         const checker = window.ino2ubiPlatformCompatibility;
         const settings = { ...node.workspace, ...legacyLibrarySettings(state, native, node.id, profile, project.reverseImport) };
         const check = checker.analyze(source, state, profile, settings);
@@ -3735,10 +4073,13 @@
       const leafEntries = tree.entries(project.blocks).filter(entry => !tree.isFolder(entry.node));
       const sharedTarget = { shared: true, label: 'Пакет «' + project.name + '»' };
       const usesEsp8266 = leafEntries.some(({ node }) => node.workspace.core === esp8266.target.core);
-      const cores = [...new Set(leafEntries.map(({ node }) => node.workspace.core))];
-      if (!cores.length) assertFragmentSyntax(shared, sharedTarget);
-      for (const core of cores)
-        collect(assertFragmentSyntax(shared, sharedTarget, { core }), '', sharedTarget, core);
+      const targets = new Map(leafEntries.map(({ node }) => {
+        const profile = compat.profileForWorkspace(node.workspace);
+        return [profile.id + '/' + (profile.controllerGroup || ''), { core: profile.core, ...compat.targetGroupSettings(profile) }];
+      }));
+      if (!targets.size) assertFragmentSyntax(shared, sharedTarget);
+      for (const settings of targets.values())
+        collect(assertFragmentSyntax(shared, sharedTarget, settings), '', sharedTarget, settings.core);
       if (usesEsp8266) rejectChecks('', esp8266.check('', { variables: shared.variables }), sharedTarget);
       for (const { node } of leafEntries) {
         const target = { blockId: node.id, label: 'Блок «' + node.name + '»' };
@@ -3760,7 +4101,7 @@
         }
         const ws = node.workspace;
         if (typeof ws.en !== 'boolean' || typeof ws.multiple !== 'boolean' ||
-            !compat.profileForCore(ws.core))
+            !compat.profileForWorkspace(ws))
           throw new Error(`Блок «${label}»: недопустимые настройки En, экземпляров или профиля Arduino Core.`);
         if (exporting && ws.source.trim()) {
           const parsed = ws.parsedSource === ws.source ? ws.state : window.parseArduinoCode(ws.source);
@@ -3826,7 +4167,7 @@
       if (remoteXYMode && (allowMultipleInstances.checked || enableInput.checked || getCoreVersion() !== '2.0.17'))
         throw new Error('RemoteXY поддерживает один экземпляр, без En, только ESP32 Core 2.0.17.');
       const check = remoteXYMode ? remoteXYChecks(window.parseRemoteXYWiFi(code)) : runChecks(code, state);
-      check.issues = [...(check.issues || []), ...fragments.issues];
+      check.issues = mergeFragmentDiagnostics(check, fragments);
       if (notifyDiagnostics) showEsp32Diagnostics(check, code);
       rejectChecks(code, check);
       result = remoteXYMode ? buildRemoteWorkspace(captureWorkspace()) : buildProfessional(code, state);
@@ -3838,7 +4179,12 @@
   }
 
   function buildCodePreview() {
-    const { xml, warnings, nativeBlocks, professional, preserved } = buildExport();
+    const { xml, warnings, nativeBlocks, professional, preserved, basic } = buildExport();
+    if (basic) {
+      const block = window.ino2ubiReverseParser.parse(window.ino2ubiProfessional.utf16le(xml)).blocks[0];
+      const section = parts => parts.filter(part => part?.text).map(part => ({ name: block.name, text: part.text }));
+      return { warnings, layout: { instance: { declare: section(block.code.declarations), function: section(block.code.functions), setup: section([block.code.setup]), loop: section([block.code.loop]) } } };
+    }
     const layoutOptions = {nativeUuidProjection:activeImport()?.nativeUuidProjection === true};
     if (preserved) {
       const native = window.ino2ubiNativePackage.inspect(activeImport());
@@ -3930,14 +4276,14 @@
             (ws.eeprom != null && !['string', 'number'].includes(typeof ws.eeprom)))
           throw new Error('Повреждён скетч блока «' + node.name + '».');
         compat.validateProjectState(ws.state);
-        const profile = ws.targetProfile === undefined ? compat.profileForCore(ws.core) : compat.profileForId(ws.targetProfile);
+        const profile = ws.targetProfile === undefined ? compat.profileForCore(ws.core === undefined ? DEFAULT_ARDUINO_CORE : ws.core, ws.controllerGroup) : compat.profileForId(ws.targetProfile, ws.controllerGroup);
         if (!profile || (ws.core !== undefined && ws.core !== profile.core))
           throw new Error('Повреждён профиль Arduino Core блока «' + node.name + '».');
         const source = normalizeSource(ws.source);
         const origin = compat.sourcePlatformSettings(ws);
         const adaptation = restoreAdaptation(ws.adaptation);
-        return { ...node, workspace: { ...ws, source,
-          core: profile.core, ...(profile === esp8266.target && { targetProfile: profile.id }),
+        return { ...node, workspace: { ...ws, source, controllerGroup: undefined, sourceControllerGroup: undefined,
+          core: profile.core, ...(profile.core !== DEFAULT_ARDUINO_CORE && { targetProfile: profile.id }), ...compat.targetGroupSettings(profile),
           ...(saved && { platformReview: { mode: 'saved' } }),
           ...(!origin.sourcePlatform && saved && !project.reverseImport && !ws.reverseImport ? (adaptation ? compat.sourcePlatformSettings(adaptation.before) :
             originFromAnalysis(platformDetection.fromSource(source))) : origin),
@@ -3977,10 +4323,11 @@
     if (hasRemoteXY(source)) throw new Error('Скетч RemoteXY открывается в режиме одиночного блока.');
     const { leading_comment, draft, notices } = reconcileSketch(source, parsedSource, state);
     if (!['setup', 'loop'].every(name => draft.entry_points.includes(name))) throw new Error('Для блока нужны функции Arduino setup() и loop().');
-    const { targetProfile, sourcePlatform, sourceProfile, adaptation, ...previous } = captureWorkspace();
+    const { targetProfile, sourcePlatform, sourceProfile, sourceControllerGroup, controllerGroup, adaptation, ...previous } = captureWorkspace();
     const ws = { ...previous, source, parsedSource: source, state: draft,
       description: leading_comment || '', ...inferredPlatform(platformDetection.fromSource(source)) };
-    if (ws.core === esp8266.target.core) ws.targetProfile = esp8266.target.id;
+    const profile = compat.profileForWorkspace(ws);
+    if (profile.core !== DEFAULT_ARDUINO_CORE) ws.targetProfile = profile.id;
     buildPackage(currentPackage(ws));
     showWorkspace(ws);
     packageEditor.refresh();

@@ -176,7 +176,7 @@ function createUbiXmlSixx(
     inputsXml += '\t\t\t\t\t<sixx.object sixx.name="block" sixx.idref="' + codeBlockId + '" />\n';
     inputsXml += createSixxDataTypeSimple(varInfo.type, typeId);
     inputsXml += '\t\t\t\t\t<sixx.object sixx.name="isInput" sixx.type="True" sixx.env="Core" />\n';
-    inputsXml += '\t\t\t\t\t<sixx.object sixx.id="' + nameId + '" sixx.name="name" sixx.type="String" sixx.env="Core" >' + escapeHtml(varInfo.alias || varName) + '</sixx.object>\n';
+    inputsXml += '\t\t\t\t\t<sixx.object sixx.id="' + nameId + '" sixx.name="name" sixx.type="String" sixx.env="Core" >' + escapeHtml(options.sourceState ? varName : varInfo.alias || varName) + '</sixx.object>\n';
     inputsXml += '\t\t\t\t\t<sixx.object sixx.name="isNot" sixx.type="False" sixx.env="Core" />\n';
     inputsXml += '\t\t\t\t\t<sixx.object sixx.id="' + idInObjId + '" sixx.name="id" sixx.type="String" sixx.env="Core" >' + idInObjUuid + '</sixx.object>\n';
     inputsXml += '\t\t\t\t</sixx.object>\n\t\t\t\t<sixx.object sixx.id="' + commentId + '" sixx.name="comment" sixx.type="String" sixx.env="Core" ></sixx.object>\n';
@@ -198,7 +198,7 @@ function createUbiXmlSixx(
     outputsXml += '\t\t\t\t\t<sixx.object sixx.name="block" sixx.idref="' + codeBlockId + '" />\n';
     outputsXml += createSixxDataTypeSimple(varInfo.type, typeId);
     outputsXml += '\t\t\t\t\t<sixx.object sixx.name="isInput" sixx.type="False" sixx.env="Core" />\n';
-    outputsXml += '\t\t\t\t\t<sixx.object sixx.id="' + nameId + '" sixx.name="name" sixx.type="String" sixx.env="Core" >' + escapeHtml(varInfo.alias || varName) + '</sixx.object>\n';
+    outputsXml += '\t\t\t\t\t<sixx.object sixx.id="' + nameId + '" sixx.name="name" sixx.type="String" sixx.env="Core" >' + escapeHtml(options.sourceState ? varName : varInfo.alias || varName) + '</sixx.object>\n';
     outputsXml += '\t\t\t\t\t<sixx.object sixx.name="isNot" sixx.type="False" sixx.env="Core" />\n';
     outputsXml += '\t\t\t\t\t<sixx.object sixx.name="nameCash" sixx.idref="' + nameId + '" />\n';
     outputsXml += '\t\t\t\t</sixx.object>\n\t\t\t\t<sixx.object sixx.id="' + commentId + '" sixx.name="comment" sixx.type="String" sixx.env="Core" ></sixx.object>\n';
@@ -219,7 +219,7 @@ function createUbiXmlSixx(
       paramsList.push({
         pos: d.position !== undefined ? d.position : 999999999,
         name: d.name,
-        info: { type: d.type || 'String', alias: d.alias || d.name, default: d.value != null ? String(d.value) : '' }
+        info: { ...d, type: d.type || 'String', alias: d.alias || d.name, default: d.value != null ? String(d.value) : '' }
       });
     }
   });
@@ -229,12 +229,13 @@ function createUbiXmlSixx(
     const defaultValId = nextId(), commentId = nextId(), uuidParamId = nextId(), uuidAdaptId = nextId();
     const paramUuid = uuidv4(), adaptUuid = uuidv4();
     let defaultVal = varInfo.type === 'String' ? (varInfo.default || '') : (varInfo.default || '0');
+    if (options.sourceState) defaultVal = window.ino2ubiProfessional.validateParameterDefault(name, varInfo);
     if ((varInfo.type === 'bool' || varInfo.type === 'boolean') && ['true', '1'].includes(String(defaultVal).trim().toLowerCase())) defaultVal = '1';
     else if ((varInfo.type === 'bool' || varInfo.type === 'boolean')) defaultVal = '0';
     // FIX22: SIXX numeric defaults must not contain Arduino integer suffixes.
     if (varInfo.type !== 'String' && varInfo.type !== 'bool' && varInfo.type !== 'boolean'
         && varInfo.type !== 'float' && varInfo.type !== 'double') {
-      defaultVal = normalizeCppIntegerDefault(defaultVal, name);
+      defaultVal = options.sourceState ? String(defaultVal) : normalizeCppIntegerDefault(defaultVal, name);
     }
     // Для строковых параметров убираем внешние кавычки
     if (varInfo.type === 'String') {
@@ -260,8 +261,15 @@ function createUbiXmlSixx(
         paramsXml += '\t\t\t\t\t\t<sixx.object sixx.id="' + defaultValId + '" sixx.name="numberDefaultValue" sixx.type="SmallInteger" sixx.env="Core" >0</sixx.object>\n';
       }
     }
-    paramsXml += '\t\t\t\t\t\t<sixx.object sixx.name="hasUpRange" sixx.type="False" sixx.env="Core" />\n';
-    paramsXml += '\t\t\t\t\t\t<sixx.object sixx.name="hasDownRange" sixx.type="False" sixx.env="Core" />\n';
+    for (const [flag, field, value] of [['hasUpRange','upRangeValue',varInfo.maximumValue],['hasDownRange','downRangeValue',varInfo.minimumValue]]) {
+      const present = options.sourceState && value != null && String(value).trim() !== '';
+      paramsXml += '<sixx.object sixx.name="'+flag+'" sixx.type="'+(present?'True':'False')+'" sixx.env="Core" />\n';
+      if (present) {
+        const valid = window.ino2ubiProfessional.validateParameterDefault(name,{...varInfo,default:value});
+        const numericType = ['float','double'].includes(varInfo.type)?'Float':'SmallInteger';
+        paramsXml += '<sixx.object sixx.id="'+nextId()+'" sixx.name="'+field+'" sixx.type="'+numericType+'" sixx.env="Core">'+escapeHtml(valid)+'</sixx.object>\n';
+      }
+    }
     paramsXml += '\t\t\t\t\t\t<sixx.object sixx.id="' + commentId + '" sixx.name="comment" sixx.type="String" sixx.env="Core" ></sixx.object>\n';
     paramsXml += '\t\t\t\t\t\t<sixx.object sixx.id="' + uuidParamId + '" sixx.name="id" sixx.type="String" sixx.env="Core" >' + paramUuid + '</sixx.object>\n';
     paramsXml += '\t\t\t\t\t</sixx.object>\n\t\t\t\t\t<sixx.object sixx.id="' + uuidAdaptId + '" sixx.name="id" sixx.type="String" sixx.env="Core" >' + adaptUuid + '</sixx.object>\n';
@@ -274,6 +282,55 @@ function createUbiXmlSixx(
   let declareXml = '';
   const varsList = Object.entries(variables).filter(([, info]) => info.role === 'variable');
 
+  if (options.sourceState) {
+    const state=options.sourceState, items=[];
+    const add=(position,xml)=>items.push({position,xml});
+    const standard=(position,first,name,last)=>{
+      const id=nextId();
+      add(position,'<sixx.object sixx.id="'+id+'" sixx.type="CodeUserBlockDeclareStandartBlock" sixx.env="Arduino">\n'+
+        [['firstPart',first],['name',name],['lastPart',last]].map(([field,text])=>
+          '<sixx.object sixx.id="'+nextId()+'" sixx.name="'+field+'" sixx.type="String" sixx.env="Core">'+escapeCodeForSixx(text)+'</sixx.object>\n').join('')+
+        '</sixx.object>\n');
+    };
+    const directive=(position,kind,name,value)=>add(position,
+      '<sixx.object sixx.id="'+nextId()+'" sixx.type="CodeUserBlockDeclareDefineBlock" sixx.env="Arduino">\n'+
+      [['define',kind],['name',name],...(value===undefined?[]:[['lastPart',value]])].map(([field,text])=>
+        '<sixx.object sixx.id="'+nextId()+'" sixx.name="'+field+'" sixx.type="String" sixx.env="Core">'+escapeCodeForSixx(text)+'</sixx.object>\n').join('')+
+      '</sixx.object>\n');
+    const macros=new Map(defines.map(d=>[d.name,d]));
+    for(const item of cppDirectives(options.source)){
+      if(item.depth)continue;
+      if(item.kind==='include')directive(item.position,'#include',item.raw.replace(/^#\s*include\s*/,''));
+      if(item.kind==='define'){
+        const def=cppMacroDefinition(item.raw), info=macros.get(def?.name);
+        if(info?.role==='parameter')continue;
+        if(!def||def.parameters||item.multiline)throw new Error('Code Basic: неподтверждённый сложный макрос '+item.raw);
+        directive(item.position,'#define',def.name,info?.value??def.value);
+      }
+    }
+    const managed=cppManagedDeclarations(state);
+    const placed=new Set();
+    for(const item of state.declaration_order||[]){
+      if(item.kind==='variable'){
+        const info=variables[item.name];
+        if(info?.role!=='variable')continue;
+        standard(item.position,[info.qualifiers,info.type].filter(Boolean).join(' '),item.name,info.default==null?';':' = '+info.default+';');
+        placed.add(item.name);
+        continue;
+      }
+      const raw=(item.kind==='extra'?extraDeclarations:staticDeclarations)[item.index];
+      if(!raw)continue;
+      const source=raw.trim(), tokens=cppTokens(source);
+      const named=managed.records.get(source)?.name||managed.objects.get(source)?.name||cppTypeAlias(source)?.name||
+        window.ino2ubiStm32Resources?.peripheralPointer(source)?.name;
+      const shape=source.match(/^([\s\S]*?\b)([A-Za-z_]\w*)\s*(?=\[|=|\(|\{|;)/);
+      const token=named?tokens.find(t=>t.text===named):shape&&tokens.find(t=>t.pos===shape[1].length&&t.text===shape[2]);
+      if(!token)throw new Error('Code Basic: не удалось безопасно разместить объявление '+source);
+      standard(item.position,source.slice(0,token.pos),token.text,source.slice(token.pos+token.text.length));
+    }
+    for(const [name,info] of varsList)if(!placed.has(name))standard(Infinity,[info.qualifiers,info.type].filter(Boolean).join(' '),name,info.default==null?';':' = '+info.default+';');
+    declareXml=items.sort((a,b)=>a.position-b.position).map(item=>item.xml).join('');
+  } else {
   (globalIncludes || []).forEach(inc => {
     const line = (inc || '').trim();
     if (!line.startsWith('#include')) return;
@@ -383,6 +440,8 @@ function createUbiXmlSixx(
     declareXml += '\t\t\t\t\t</sixx.object>\n';
   });
 
+  }
+
   const funcPartId = nextId(), funcCollId = nextId();
   let functionsXml = '';
   Object.entries(functions || {}).forEach(([funcName, funcInfo]) => {
@@ -472,4 +531,35 @@ function createUbiXmlSixx(
 
 if (typeof window !== 'undefined') {
   window.createUbiXmlSixx = createUbiXmlSixx;
+  window.buildStm32Basic = function(source,state,workspace) {
+    const conditions = state.conditions?.length || state.codeParts?.length || state.visibilityGroups?.length ||
+      Object.keys(state.commonCode||{}).length || Object.values(state.variables).some(info=>info.condition);
+    if(conditions)throw new Error('Code Basic: условия visible: и фрагменты генерации требуют Code Professional.');
+    for(const info of [...Object.values(state.variables),...state.defines].filter(item=>item.role==='parameter')){
+      if(info.choices?.length || info.species && !['input','default'].includes(info.species) ||
+        info.scope==='common' || info.folder?.length || info.checkboxText || info.unit)
+        throw new Error('Code Basic: параметр с особыми настройками требует Code Professional.');
+      if(info.minimumValue!=null || info.maximumValue!=null){
+        if(['bool','boolean','String','char'].includes(info.type))
+          throw new Error('Code Basic: границы для нечислового параметра не подтверждены.');
+        const normalized=value=>Number(window.ino2ubiProfessional.validateParameterDefault(info.name||info.alias,{...info,default:value}));
+        const value=normalized(info.default??info.value),lower=info.minimumValue==null?-Infinity:normalized(info.minimumValue),
+          upper=info.maximumValue==null?Infinity:normalized(info.maximumValue);
+        if(lower>upper || value<lower || value>upper)
+          throw new Error('Code Basic: недопустимый диапазон параметра '+(info.name||info.alias));
+      }
+    }
+    if(workspace.multiple && (state.extra_declarations.some(Boolean)||state.static_declarations.some(Boolean)||Object.keys(state.functions).length))
+      throw new Error('Code Basic: для сложных объявлений выберите один экземпляр или Professional.');
+    if(Object.entries(state.functions).some(([name,f])=>f.suffix||f.name!==name||f.parsed_params?.some(arg=>arg.default!==undefined && arg.default!==null)))
+      throw new Error('Code Basic: сложная сигнатура функции требует Professional.');
+    const unsupported=cppDirectives(source).find(d=>!d.depth&&!['include','define'].includes(d.kind));
+    if(unsupported)throw new Error('Code Basic: глобальная директива '+unsupported.raw+' не подтверждена нативной схемой.');
+    const xml=createUbiXmlSixx(workspace.name,workspace.description,state.variables,state.functions,
+      state.global_includes,state.defines,state.extra_declarations,state.static_declarations,
+      extractFunctionBody(source,'setup'),extractFunctionBody(source,'loop'),workspace.en,
+      {singleInstance:!workspace.multiple,sourceState:state,source});
+    return {xml,basic:true,filename:workspace.name.replace(/[^A-Za-z0-9_-]/g,'_')||'block',
+      dependencies:state.global_includes.filter(line=>/"/.test(line)),warnings:[]};
+  };
 }

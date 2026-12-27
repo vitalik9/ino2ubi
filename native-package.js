@@ -208,6 +208,7 @@
       baseline = reverse.project(result, { ...selected, scopedBasic: archive.scopedBasic, scopedProfessional: archive.scopedProfessional,
         nestedProjection: archive.nestedProjection === true, standaloneCodeProjection: archive.standaloneCodeProjection === true,
         structuralCodeProjection: archive.structuralCodeProjection === true, ordinaryProjectionFix: archive.ordinaryProjectionFix === true,
+        completeInoProjection: archive.completeInoProjection === true,
         nativeUuidProjection: archive.nativeUuidProjection === true, nativeOutputProjection: archive.nativeOutputProjection === true,
         nativeStringProjection: archive.nativeStringProjection === true, nativeOutputRoundtrip: archive.nativeOutputRoundtrip === true },
         { filename: archive.filename, core: core || '2.0.17', physicalPinProjection: archive.physicalPinProjection === true,
@@ -1111,6 +1112,7 @@
         standaloneCodeProjection: project.reverseImport.standaloneCodeProjection === true,
         structuralCodeProjection: project.reverseImport.structuralCodeProjection === true,
         ordinaryProjectionFix: project.reverseImport.ordinaryProjectionFix === true,
+        completeInoProjection: project.reverseImport.completeInoProjection === true,
         nativeUuidProjection: project.reverseImport.nativeUuidProjection === true,
         nativeOutputProjection: project.reverseImport.nativeOutputProjection === true,
         nativeStringProjection: project.reverseImport.nativeStringProjection === true,
@@ -1230,6 +1232,15 @@
     rejectGenerationEdits(project.shared);
     if (keysOf(project.shared.variables).length || keysOf(project.shared.functions).length || project.shared.defines?.length)
       fail('Общая область редактора не представима в исходном каталоге UBL.');
+    const fields = ({ name, description, en, multiple, state, source, parsedSource, adaptation }) =>
+      ({ name, description, en, multiple, state, source, parsedSource, adaptation });
+    if (basic && project.name === baseline.name &&
+        current.every((node,index) => (!inspected.core || node.workspace.core === inspected.core) &&
+          sameData(fields(node.workspace),fields(original[index].workspace)))) {
+      return {bytes:result.source.bytes.slice(),xml:result.source.xml,nativeBlocks:result.blocks,
+        checkedBlocks:original,filename:fileName(project.name),
+        extension:result.tree.kind==='block'?'ubi':'ubl',dependencies:[],warnings:[]};
+    }
     const editor = xmlEditor(result);
     const { elements, field, scalar, document } = editor;
     if (project.name !== baseline.name) {
@@ -1237,8 +1248,6 @@
       scalar(field(elements[result.tree.descriptor.key], 'name'), project.name);
     }
     for (const [index, block] of result.blocks.entries()) {
-      const fields = ({ name, description, en, multiple, state, source, parsedSource, adaptation }) =>
-        ({ name, description, en, multiple, state, source, parsedSource, adaptation });
       if (basic && (!inspected.core || current[index].workspace.core === inspected.core) &&
           sameData(fields(current[index].workspace), fields(original[index].workspace))) continue;
       writeBlock(editor, block, current[index], original[index], inspected.core);
@@ -1350,13 +1359,37 @@
     return editInterface(project, blockKey, parameterKey, { defaultValue: value });
   }
 
-  function independentInterface(archive) {
+  function independentStructure(archive) {
     const inspected = inspect(archive);
     if (!inspected?.baseline || !['professional', 'legacy'].includes(inspected.mode) || inspected.result.blocks.length !== 1 ||
-        !['UserCodeMultiBlockBlockLibraryElement', 'BlocksLibraryElement'].includes(inspected.result.tree.type) || archive.links.length || archive.linkedScope) return false;
+        !['UserCodeMultiBlockBlockLibraryElement', 'BlocksLibraryElement'].includes(inspected.result.tree.type) || archive.links.length || archive.linkedScope) return null;
     const { scopes, edges } = catalogueScopes(inspected.result);
-    return scopes.length === 1 && !edges.get(scopes[0].key).size &&
-      !inspected.result.blocks[0].settings.isReadOnly && !inspected.result.tree.shared?.settings.isReadOnly;
+    return scopes.length === 1 && !edges.get(scopes[0].key).size ? inspected : null;
+  }
+
+  function independentInterface(archive) {
+    const inspected = independentStructure(archive);
+    return Boolean(inspected && !inspected.result.blocks[0].settings.isReadOnly && !inspected.result.tree.shared?.settings.isReadOnly);
+  }
+
+  function independentCopy(archive) {
+    const inspected = independentStructure(archive);
+    if (!inspected) return false;
+    if (independentInterface(archive)) return true;
+    // The direct STM32 serializer uses a read-only Professional template.
+    // Detaching a new INO copy does not unlock or edit that original graph.
+    const block = inspected.result.blocks[0];
+    return /^INO2UBI target: STM32F103 Core 3\.0\.0 \/ STM32F103x[6BEG]\s*$/m.test(block.description?.text || '');
+  }
+
+  function completeRoleProjection(archive, workspace) {
+    const inspected=inspect(archive), block=inspected?.result.blocks[0], shared=inspected?.result.tree.shared;
+    return Boolean(inspected?.mode==='professional'&&independentInterface(archive)&&
+      !remaining(archive).length&&!workspace.state.codeParts?.length&&!workspace.state.nativeOutputBindings?.length&&
+      !Object.keys(workspace.state.commonCode||{}).length&&!shared?.code?.fragments?.length&&
+      !shared?.parameters?.length&&!shared?.conditions?.length&&
+      workspace.state.nativeMainFragments?.length===block.code.fragments.length&&
+      block.code.fragments.every(part=>workspace.state.nativeMainFragments.includes(part.key)));
   }
 
   function editInterface(project, blockKey, itemKey, changes) {
@@ -1377,6 +1410,7 @@
       if ([...(block.conditions || []), ...(result.tree.shared?.conditions || [])].some(condition => uses(condition.parts)))
         fail('Смена роли невозможна: параметр используется в условии генерации.');
       const { role: newRole, defaultValue, ...properties } = changes;
+      if (properties.type!==undefined) fail('Сначала сохраните тип отдельно от категории.');
       const converted = convertNativeRole(project, inspected, block, item, { role: newRole, defaultValue });
       if (!Object.keys(properties).length) return converted;
       const parsed = inspect(converted.reverseImport).result;
@@ -1556,6 +1590,11 @@
     const symbol = [...names].find(([, key]) => key === item.key)?.[0];
     const info = workspace.state.variables[symbol];
     if (!info) fail('Не удалось сопоставить определение переменной.');
+    const completeNative=completeRoleProjection(project.reverseImport,workspace);
+    const eligibility=root.ino2ubiVariableRoles.analyzeEditable(workspace.source,workspace.state,symbol,{
+      mode:basic?'basic':'professional',completeNative
+    }).result.variables.find(entry=>entry.scope==='global'&&entry.name===symbol)?.categories[to];
+    if (!eligibility?.allowed) fail(eligibility?.reasons.join(' ')||'Категория нативной переменной не подтверждена анализом.');
     if (block.outputs.some(output => output.hasVariable === false && output.code?.some(token => token.tag?.target?.key === item.key)))
       fail('Смена роли нарушает нативную привязку выхода по выражению.');
     if (from === 'parameter' && reverse.nativeConstantParameter(workspace.state, symbol))
@@ -1715,7 +1754,15 @@
       if (!same(code(block), code(nextBlock)) || !same(code(result.tree.shared), code(checked.tree.shared)))
         fail('После смены роли изменились нативные выражения.');
     } else if (stable(block.code) !== stable(nextBlock.code)) fail('После смены роли изменился исходный код Basic.');
-    return reprojectInterface(project, checked, item.key);
+    const staged=reprojectInterface(project, checked, item.key);
+    const nextWorkspace=keyedWorkspaces(staged.blocks)[0].workspace;
+    const nextNames=reverse.originalNames(checked,nextBlock.key,false,staged.reverseImport.physicalPinProjection===true,true);
+    const nextSymbol=[...nextNames].find(([,key])=>key===edited.key)?.[0];
+    const confirmed=root.ino2ubiVariableRoles.analyzeEditable(nextWorkspace.source,nextWorkspace.state,nextSymbol,{
+      mode:basic?'basic':'professional',completeNative:completeRoleProjection(staged.reverseImport,nextWorkspace)
+    }).result.variables.find(entry=>entry.scope==='global'&&entry.name===nextSymbol)?.categories[to];
+    if (!confirmed?.allowed) fail(confirmed?.reasons.join(' ')||'Повторный анализ нативной переменной не подтвердил категорию.');
+    return staged;
   }
 
   function reprojectInterface(project, checked, itemKey) {
@@ -1739,5 +1786,5 @@
 
   root.ino2ubiNativePackage = Object.freeze({ recognize, protectedProfessional, professionalDependencies, nativeWarning, physicalPinArchive,
     specialArrayArchive, editNativeFragment, restoreNativeFragment,
-    inspect, remaining, build, editStringDefault, independentInterface, editInterface, migrateStandaloneHeaders, verifyProfessionalStructure, warningOptions, legacyParameterTypes, catalogueScopes, isolate });
+    inspect, remaining, build, editStringDefault, independentInterface, independentCopy, completeRoleProjection, editInterface, migrateStandaloneHeaders, verifyProfessionalStructure, warningOptions, legacyParameterTypes, catalogueScopes, isolate });
 })(window);

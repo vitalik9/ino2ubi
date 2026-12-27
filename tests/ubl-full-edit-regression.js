@@ -40,6 +40,24 @@ const source = read();
     for(const [id,value] of Object.entries(changes)) {assert.ok($(id),id); $(id).value=value; $(id).dispatchEvent(new win.Event('change',{bubbles:true}));}
     $('modalSave').click(); assert.equal($('modalEdit').hidden,true,$('modalEditBody').textContent+' '+ui.status().text);
   }
+  function denied(key,role,reason) {
+    const before=code();
+    const row=[...$('varBody').rows].find(row=>row.dataset.key===key); assert.ok(row,key);
+    row.dispatchEvent(new win.MouseEvent('dblclick',{bubbles:true}));
+    const option=[...$('editRole').options].find(option=>option.value===role);
+    assert.equal(option.disabled,true,option.title); assert.match(option.title,reason);
+    $('editRole').value=role; $('modalSave').click(); assert.equal($('modalEdit').hidden,false);
+    assert.equal(code(),before); $('modalCancel').click();
+  }
+  function manualRole(key,role) {
+    // The subsequent adaptation is an explicit INO edit by the user, after
+    // changing the static algorithm, not an editor category conversion.
+    const current=code(), info=win.parseArduinoCode(current).variables[key];
+    assert.ok(info,key); const start=current.lastIndexOf('\n',info.position-1)+1;
+    let end=current.indexOf('\n',info.position); if(end<0) end=current.length;
+    const line=current.slice(start,end).replace(/\/\/.*$/,'// '+role+': '+key);
+    $('codeInput').value=current.slice(0,start)+line+current.slice(end);
+  }
   async function generate() {
     const download=ui.generate(); assert.ok(download,ui.status().text+' '+ui.diagnostics());
     assert.match(download.name,/\.ubi$/);
@@ -56,20 +74,16 @@ const source = read();
     assert.ok(blanks && string && select); assert.match(code(),new RegExp('if \\(\\('+select+' == 1\\)\\)'));
     assert.match(code(),new RegExp(string+'\\.c_str\\(\\)'));
     assert.match(code(),/consoleShedulerParameters/);
-    edit(blanks,{editRole:'input'}); edit(string,{editRole:'input'}); edit(select,{editRole:'input'});
-    assert.equal(win.parseArduinoCode(code()).variables[select].role,'input');
+    denied(blanks,'input',/неизвестная сигнатура|дополнительные|фрагменты/i);
+    // Keep ambiguous contacts and parameter forms in the original roles.
+    // Same-role editing of a declaration remains available in the detached copy.
     edit(string,{editRole:'parameter',editDefault:'"Новый проект"'});
     assert.equal(win.parseArduinoCode(code()).variables[string].default,'"Новый проект"');
-    edit(string,{editRole:'input'});
-    const enable=variable('EN'); assert.ok(enable);
-    edit(enable,{editRole:'parameter',editDefault:'true'}); edit(enable,{editRole:'input'});
-    assert.equal(win.parseArduinoCode(code()).variables[enable].role,'input');
-    edit(select,{editRole:'parameter',editDefault:'1'}); edit(select,{editRole:'input'});
     edit(blanks,{editRole:'parameter',editDefault:'3',editNativeType:'int',editNativeDescription:'Edited',editNativeName:'blankCount'});
     assert.equal(win.parseArduinoCode(code()).variables.blankCount.default,'3');
-    $('btnFullAddVariable').click(); $('editNativeName').value='extraOutput'; $('editRole').value='output'; $('editNativeType').value='bool'; $('modalSave').click();
+    $('btnFullAddVariable').click(); $('editNativeName').value='extraOutput'; $('editAlias').value='extraOutput'; $('editRole').value='output'; $('editNativeType').value='bool'; $('modalSave').click();
     assert.ok(win.parseArduinoCode(code()).variables.extraOutput);
-    $('btnFullAddVariable').click(); $('editNativeName').value='unusedContact'; $('modalSave').click();
+    $('btnFullAddVariable').click(); $('editNativeName').value='unusedContact'; $('editAlias').value='unusedContact'; $('modalSave').click();
     edit('unusedContact',{editRole:'parameter',editDefault:'true'});
     assert.equal(win.parseArduinoCode(code()).variables.unusedContact.role,'parameter');
     const unused=[...$('varBody').rows].find(row=>row.dataset.key==='unusedContact'); assert.ok(unused);
@@ -79,12 +93,12 @@ const source = read();
     assert.match(code(),/INO2UBI_FULL_OUTPUT/);
     const edited=await generate();
     const checked=reader.parse(edited); assert.equal(checked.blocks[0].format,'professional');
-    assert.ok(checked.blocks[0].inputs.some(item=>item.name===string));
+    assert.ok(checked.blocks[0].parameters.some(item=>item.name==='Название проекта'));
     assert.ok(checked.blocks[0].parameters.some(item=>item.name==='Кол-во пустых строк перед выводом'||item.name==='blankCount'));
     $('btnReturnNative').click(); assert.deepEqual(await generate(),native);
     full(); assert.equal(win.parseArduinoCode(code()).variables.blankCount.default,'3');
     await open(edited,'Controller.ubi',''); assert.equal(reader.parse(edited).blocks.length,1);
-    console.log('PASS controller: ordinary/string/conditional conversions, algorithm edit, contacts, review and native return, export/reopen');
+    console.log('PASS controller: ambiguous conversion refused, independent copy editing, contacts, native return and reopen');
 
     await open(source,'ECOINS-7-blocks-test.ubl','15.04.'); full();
     const count=variable('Количество переменных'), mode=variable('Тип переменных');
@@ -98,8 +112,9 @@ const source = read();
     const alternative=reverse.generationPreview(selection.result,block.key,projected.blocks[0].workspace,config,'ESP32',false,true,true,true,true,true,true);
     assert.match(alternative.source,/int16_t arr\[5\]/); assert.match(alternative.source,/int16_t buf\[5\]/);
     assert.match(alternative.source,/buf\[4\]=ubi_input_15/);
-    edit(count,{editRole:'input'}); edit(mode,{editRole:'input'});
-    assert.equal(win.parseArduinoCode(code()).variables[count].role,'input');
+    denied(count,'input',/закреплённой конфигурацией|не доказана|чтения/);
+    denied(mode,'input',/закреплённой конфигурацией|не доказана|чтения/);
+    assert.equal(win.parseArduinoCode(code()).variables[count].role,'parameter');
     assert.equal(ui.generate(),null); assert.match(ui.status().text,/статической конфигурацией/);
     edit(mode,{editRole:'parameter',editDefault:"'B'"});
     // Manual adaptation of the selected byte variant to a dynamic size: the
@@ -109,7 +124,7 @@ const source = read();
       .replace('buf[0]=ubi_input_1;',Array.from({length:10},(_,i)=>`buf[${i}]=ubi_input_${i+1};`).join('\n'))
       .replace('i<'+count+';','i<'+bounded+';').replace(','+count+'); //--output var',','+bounded+'); //--output var')
       .replace(new RegExp('^// INO2UBI_FIXED .*"name":"'+count+'".*\\n','m'),'');
-    parse(); $('btnFullFixConfig').click(); resolveReview();
+    manualRole(count,'in'); parse(); $('btnFullFixConfig').click(); resolveReview();
     assert.match(code(),new RegExp('const char '+mode+" = 'B'"),ui.status().text);
     const plotter=await generate();
     await open(plotter,'Plotter.ubi',''); assert.ok(reader.parse(plotter).blocks[0].inputs.some(item=>item.name===count));
@@ -118,7 +133,7 @@ const source = read();
     await open(source,'ECOINS-7-blocks-test.ubl','1.9.'); full();
     const filter=variable('Фильтр бегущего среднего'); assert.ok(filter);
     assert.match(code(),/RT_HW_FILTER_RING_AVERAGE<uint32_t,5>/);
-    edit(filter,{editRole:'input'}); assert.equal(ui.generate(),null); assert.match(ui.status().text,/статической конфигурацией/);
+    denied(filter,'input',/закреплённой конфигурацией|не доказана|чтения/); assert.equal(ui.generate(),null); assert.match(ui.status().text,/статической конфигурацией/);
     // A runtime value cannot be a template argument. Choose two compile-time
     // specializations manually and dispatch between them in the original code.
     $('codeInput').value=code().replace('RT_HW_FILTER_RING_AVERAGE<uint32_t,5> filterSpeed;',
@@ -126,7 +141,7 @@ const source = read();
       .replace('filterSpeed.filtered(shed.cycle);',`if(${filter}==10) filterSpeed10.filtered(shed.cycle); else filterSpeed.filtered(shed.cycle);`)
       .replaceAll('filterSpeed.vr',`(${filter}==10 ? filterSpeed10.vr : filterSpeed.vr)`)
       .replace(new RegExp('^// INO2UBI_FIXED .*"name":"'+filter+'".*\\n','m'),'');
-    resolveReview(); const core=await generate();
+    manualRole(filter,'in'); resolveReview(); const core=await generate();
     await open(core,'CORE.ubi',''); assert.ok(reader.parse(core).blocks[0].inputs.some(item=>item.name===filter));
     console.log('PASS CORE: template selected, manual runtime dispatch and export/reopen');
     await open(source,'ECOINS-7-blocks-test.ubl','10.10.03.'); full();

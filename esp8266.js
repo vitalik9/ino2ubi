@@ -23,7 +23,8 @@
     ['NetworkClient.h', 'WiFiClient.h'], ['NetworkClientSecure.h', 'WiFiClientSecure.h'],
     ['esp_now.h', 'espnow.h (API и сигнатуры отличаются)'],
     ['Preferences.h', 'способ хранения, совместимый с ESP8266'],
-    ['BLEDevice.h', 'внешнее BLE-устройство. В ESP8266 нет встроенного BLE'],
+    ...['BLEDevice.h','BLEScan.h','BLEAdvertisedDevice.h','BLEServer.h','BLEUtils.h','BLE2902.h',
+      'BLECharacteristic.h','BLEService.h'].map(header=>[header,'внешнее BLE-устройство. В ESP8266 нет встроенного BLE']),
     ['NimBLEDevice.h', 'внешнее BLE-устройство. В ESP8266 нет встроенного BLE'],
     ['BluetoothSerial.h', 'внешнее Bluetooth-устройство. В ESP8266 нет встроенного Bluetooth']
   ]);

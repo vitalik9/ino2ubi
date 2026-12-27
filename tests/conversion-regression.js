@@ -498,13 +498,17 @@ void loop() {
     checked += 3;
   }
 
-  // --- BLE class sketch: no BLE support in Code Professional => explicit rejection ---------------
+  // The verified BLE callback is supported in the tested Core 2.0.17 single-instance mode.
+  // The dedicated BLE suite materializes parameter literals and compiles the result.
   {
     const reference = fs.readFileSync(path.join(__dirname, 'ble_presence_reference.ino'), 'utf8');
-    const r = check(reference);
-    assert(r.errors.some(m => m.includes('enum/struct/class/union')), 'class declarations must be diagnosed, not dropped');
-    assert(exportBlock(reference).errors.length > 0);
-    checked += 2;
+    const r = L.exportBlock(win,reference,{core:'2.0.17',allowMultiple:false});
+    assert.deepStrictEqual(r.errors,[]);
+    assert(win.ino2ubiCompat.inspectGeneratedXml(r.xml).valid);
+    assert.match(U.parseUbi(win,r.xml).section('declare','display'),/class BLEPresenceAdvertisedCallbacks/);
+    const multiple=L.exportBlock(win,reference,{core:'2.0.17',allowMultiple:true});
+    assert(multiple.errors.some(message=>message.includes('[BLE-SINGLE-INSTANCE]')));
+    checked += 4;
   }
   console.log(`PASS conversion regression: ${checked} checks`);
 })().catch(error => { console.error(error); process.exit(1); });

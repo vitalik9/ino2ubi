@@ -73,6 +73,42 @@
       if (record) {
         if ([...(record.values||record.fields)].some(field=>definitions.has(field)))
           add(entry.position,'CPP-STRUCT-SCOPE','поле структуры совпадает с именем макроса; требуется проверка раскрытия.');
+        if (record.bleBase) {
+          const contacts=new Set(Object.entries(parsed.variables||{}).filter(([,info])=>
+            ['input','output'].includes(info.role)).map(([name])=>name));
+          const parameters=new Map([...Object.entries(parsed.variables||{}),...definitions].filter(([,info])=>info.role==='parameter'));
+          const writes=new Set(['=','+=','-=','*=','/=','%=','&=','|=','^=','<<=','>>=','++','--']);
+          const stringReaders=new Set(['c_str','length','isEmpty','charAt','equals','equalsIgnoreCase','compareTo','indexOf','lastIndexOf','startsWith','endsWith','substring','toInt','toFloat','toDouble']);
+          const watched=new Set([...owned,...definitions.keys()]);
+          for (const method of record.methods) {
+            const body=raw.slice(method.body,method.end);
+            const protectedNames=new Set([...record.fields,...method.names]);
+            let locals;
+            try { locals=cppLocalBindings(body,watched,protectedNames,'body',name=>watched.has(name),new Set(managedNames.keys())); }
+            catch (error) {
+              add(entry.position+method.body+(error.cppScopeOffset||0),'BLE-CALLBACK-SCOPE','не подтверждена область имён callback: '+error.message);
+              continue;
+            }
+            const tokens=cppTokens(body);
+            for (let i=0;i<tokens.length;i++) {
+              const {text:name,pos}=tokens[i];
+              if (!contacts.has(name)&&!parameters.has(name)) continue;
+              const access=cppNameAccess(tokens,i,locals.isValueName);
+              if (access==='member'||access==='plain'&&locals.binding(name,pos)) continue;
+              const offset=entry.position+method.body+pos;
+              if (contacts.has(name)) {
+                add(offset,'BLE-CALLBACK-CONTACT','асинхронный callback обращается к контакту FLProg '+name+'. Для обработчика нужно внутреннее состояние.');
+                continue;
+              }
+              const start=access==='global'&&tokens[i-1]?.text==='::'?i-1:i;
+              const previous=tokens[start-1]?.text, next=tokens[i+1]?.text;
+              const referenceBinding=['=','{','('].includes(previous)&&['&','&&'].includes(tokens[start-3]?.text);
+              if (writes.has(next)||['++','--','&'].includes(previous)||referenceBinding||
+                  (parameters.get(name).type==='String'&&next==='.'&&!stringReaders.has(tokens[i+2]?.text)))
+                add(offset,'BLE-CALLBACK-PARAMETER','callback может изменить параметр '+name+'. Параметры FLProg должны использоваться как значения только для чтения.');
+            }
+          }
+        }
         continue;
       }
       if (managed.objects.has(raw) || managed.aliases.has(raw)) continue;
@@ -199,6 +235,22 @@
     const globals=String(parsed.global_declarations_raw||'');
     const declarations=maskCppDirectives(maskNonCode(globals),cppDirectives(globals));
     const outsideRecords=cppSupportedStructSource(globals,managed);
+    if ([...managed.records.values()].some(record=>record.bleBase)) {
+      // Class method bodies receive typed snapshots; global initializers do not.
+      const strings=Object.entries(parsed.variables||{}).filter(([,info])=>info.role==='parameter'&&info.type==='String').map(([name])=>name);
+      for (const name of strings) {
+        const pattern=new RegExp('\\b'+escapeRe(name)+'\\s*\\.\\s*c_str\\s*\\(','g');
+        for (const match of outsideRecords.matchAll(pattern))
+          add(match.index,'BLE-STRING-SCOPE','глобальное выражение '+name+'.c_str() небезопасно при подстановке строкового параметра FLProg.');
+      }
+      const tokens=cppTokens(source);
+      for (let i=0;i+3<tokens.length;i++) {
+        if (/^(?:u8|u|U|L)?R?"/.test(tokens[i].text)&&tokens[i+1].text==='.'&&
+            tokens[i+2].text==='c_str'&&tokens[i+3].text==='(')
+          add(tokens[i].pos,'BLE-STRING-LITERAL','строковый литерал не имеет метода c_str(); исходное выражение требует исправления.');
+      }
+    }
+
     for (const m of outsideRecords
       .matchAll(/(?:^|[;}\n])\s*(namespace\b|template\s*<|using\s+namespace\b|using\s+(?:::)?[A-Za-z_]\w*::|extern[ \t]+(?=\{)|(?:struct|union|enum)\s*(?:[A-Za-z_]\w*\s*)?[:{;])|(\bclass\b)/g)) {
       const construct=m[1] || m[2];

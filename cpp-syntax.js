@@ -404,7 +404,7 @@
     return branchStructure(directives) ? source : project(source, directives, null, true);
   }
 
-  function withTree(source, read) {
+  function withTree(source, read, { allowErrors = false } = {}) {
     if (!parser) return;
     const directives = cppDirectives(source);
     let projected = maskCppDirectives(maskComments(source), directives);
@@ -412,7 +412,7 @@
       projected = projectRawStringRuns(projected, maskNonCode(projected)).source;
     const tree = parser.parse(projected);
     try {
-      if (!tree.rootNode.hasError) return read(tree.rootNode);
+      if (allowErrors || !tree.rootNode.hasError) return read(tree.rootNode);
     } finally {
       tree.delete();
     }

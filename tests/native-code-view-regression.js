@@ -134,7 +134,8 @@ function fixture(win, editable = false) {
     copyIno.click();
     assert.equal(copied,originalWorkspace);
     await new Promise(setImmediate);
-    assert.equal($('codeCopyStatus').textContent,'INO скопирован.');
+    assert.match(originalWorkspace, /INO2UBI_RECONSTRUCTION_INCOMPLETE/);
+    assert.match($('codeCopyStatus').textContent, /Скопирован неполный INO/);
     change('native');
     assert.equal(copyIno.hidden,true);
     assert.equal(copyNative.hidden,false);
