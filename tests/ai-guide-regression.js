@@ -48,7 +48,8 @@ async function run() {
     assert.match($('btnAiGuide').textContent, /v16/);
     assert.match($('btnDownloadAiGuide').textContent, /v16/);
     assert.match(read('README.md'), /\(INO2UBI_AI_GUIDE_v16\.txt\)/);
-    assert.doesNotMatch(read('README.md'), /\(INO2UBI_AI_GUIDE_v(?:12|15)\.txt\)/);
+    assert.doesNotMatch(read('README.md'), /INO2UBI_AI_GUIDE(?:_v(?:7|8|9|10|13|15))?\.txt/);
+    assert.match(text, /Новые блоки STM32F103 из INO создаются только в формате Code Professional/);
     const guideText = $('aiGuideText');
     const copy = $('btnCopyAiGuide');
     const status = $('aiGuideStatus');
@@ -141,11 +142,11 @@ async function run() {
     assert.deepEqual((await cppSyntax(translationUnit)).problems, []);
 
     const samples = [
-      ['DigitalAnalog.ino', 'stage32.5', ['basic', 'professional']],
-      ['HardwareTimer.ino', 'stage32.5', ['basic', 'professional']],
-      ['PeripheralTypes.ino', 'stage32.5', ['basic', 'professional']],
+      ['DigitalAnalog.ino', 'stage32.5', ['professional']],
+      ['HardwareTimer.ino', 'stage32.5', ['professional']],
+      ['PeripheralTypes.ino', 'stage32.5', ['professional']],
       ['Visible.ino', 'stage32.5', ['professional']],
-      ['HardwareTimer.basic.ino', 'stage32.6', ['basic']]
+      ['HardwareTimer.basic.ino', 'stage32.6', ['professional']]
     ];
     for (const [name, directory, modes] of samples) {
       const label = directory === 'stage32.6' ? name + ' (\u0440\u0435\u043a\u043e\u043d\u0441\u0442\u0440\u0443\u043a\u0446\u0438\u044f)' : name;
@@ -161,8 +162,8 @@ async function run() {
         ui.setBlockName('Guide_' + name.split('.')[0]);
         ui.parse();
         assert.equal(ui.status().error, false, ui.status().text);
-        $('exportMode').value = mode;
-        $('exportMode').dispatchEvent(new win.Event('change'));
+        assert.equal($('stm32ExportFormat').hidden, true);
+        assert.equal($('exportMode').value, 'professional');
         const output = ui.generate();
         assert.ok(output, name + ' ' + mode + ': ' + ui.status().text);
         const model = win.ino2ubiReverseParser.parse(await ui.readBytes(output));
