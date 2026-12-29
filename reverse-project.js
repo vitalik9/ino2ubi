@@ -2685,6 +2685,79 @@
       if (!sectionParts.some(({fragment})=>(fragment.conditionType ?? 'none')!=='none') ||
           (section==='loop' && block.settings.hasEnableInput===true) ||
           rendered.restoredParts.some(({fragment,source})=>fragment.hostSection===section && fragment.scope!=='instance' && source.trim())) continue;
+      // Our visible: exporter splits a single lexical body into numbered
+      // fragments, including the opening and closing braces. Those ordinary
+      // fragments are intentionally not balanced in isolation. Rejoin that
+      // recognized layout, reinstating the actual parameter guards, rather
+      // than treating the conditional pieces as independent C++ scopes.
+      const generatedBody = (() => {
+        if (sectionParts.length < 3) return undefined;
+        const prefix=section==='setup'?'Инициализация':'Основной цикл';
+        let numbering=0, style;
+        const pieces=[];
+        for (const {fragment,complete,source} of sectionParts) {
+          const names=new Set(root.cppTokens(source).map(token=>token.text));
+          if (!complete || fragment.isCommon || fragment.isMain || fragment.isNotViewInclude ||
+              fragment.additionalPlacements?.length || fragment.section!==section ||
+              fragment.position!=='stop' || fragment.hostPosition!=='stop' ||
+              root.cppDirectives(source).length || names.has('goto')) return undefined;
+          const match=/^( · связанные фрагменты)? · (\d+)$/.exec((fragment.codeName || '').slice(prefix.length));
+          if (!(fragment.codeName || '').startsWith(prefix) || !match) return undefined;
+          const index=Number(match[2]), linked=Boolean(match[1]), conditional=(fragment.conditionType ?? 'none')!=='none';
+          if (index<=numbering || !Number.isSafeInteger(index) || (index%2===0)!==conditional ||
+              (!numbering ? index!==1 : index-numbering>2) ||
+              (style!==undefined && linked!==style)) return undefined;
+          numbering=index; style=linked;
+          const tagged=new Set(fragment.tokens.filter(token=>['contact','parameter'].includes(token.tag?.kind))
+            .map(token=>token.tag.target?.key));
+          const referenced=[...hidden].filter(([name,item])=>names.has(name) || tagged.has(item.key));
+          if (!conditional) {
+            if (referenced.length) return undefined;
+            pieces.push(source);
+            continue;
+          }
+          const condition=conditions.get(fragment.condition?.key), comparison=condition?.parts.length===1 && condition.parts[0];
+          if (fragment.conditionType!=='true' || fragment.conditionIsAvalible===false ||
+              !comparison?.parameter || comparison.not || !['>=','<=','==','!=','>'].includes(comparison.operator) ||
+              !/^(?:[+-]?\d+|true|false)$/.test(String(comparison.value)) ||
+              !referenced.length || referenced.some(([name,item])=>!visibilityNames.has(name) ||
+                item.condition?.key!==fragment.condition?.key || item.conditionType!=='true') ||
+              !balancedCode(source)) return undefined;
+          const statement=source.trim();
+          // A generated unbraced assignment is one statement; any other
+          // supported controlled statement is emitted with its own braces.
+          if (statement.startsWith('{')) {
+            const tokens=root.cppTokens(statement);
+            let depth=0;
+            for (const [index,token] of tokens.entries()) {
+              if (token.text==='{') depth++;
+              else if (token.text==='}' && --depth===0 && index!==tokens.length-1) return undefined;
+            }
+            if (tokens.at(-1)?.text!=='}') return undefined;
+          } else if (!/^[A-Za-z_]\w*(?:\s*\[\s*\d+\s*\])?\s*=\s*[^;{}]+;\s*$/.test(statement))
+            return undefined;
+          pieces.push('if ('+comparison.parameter+' '+comparison.operator+' '+comparison.value+') '+statement);
+        }
+        if ((sectionParts[0].fragment.conditionType ?? 'none')!=='none' ||
+            (sectionParts.at(-1).fragment.conditionType ?? 'none')!=='none') return undefined;
+        const joined=pieces.join('\n').trim();
+        const tokens=root.cppTokens(joined);
+        if (tokens[0]?.text!=='{' || tokens.at(-1)?.text!=='}' || !balancedCode(joined)) return undefined;
+        let depth=0;
+        for (const [index,token] of tokens.entries()) {
+          if (token.text==='{') depth++;
+          else if (token.text==='}' && --depth===0 && index!==tokens.length-1) return undefined;
+        }
+        return joined.slice(tokens[0].pos+1,tokens.at(-1).pos).trim();
+      })();
+      if (generatedBody!==undefined) {
+        rendered[section]=[generatedBody];
+        rendered.codeParts=rendered.codeParts.filter(part=>part.scope!=='instance' || part.section!==section);
+        const keys=new Set(sectionParts.map(part=>part.fragment.key));
+        rendered.mainFragments=[...rendered.mainFragments.filter(key=>!keys.has(key)),...keys];
+        for (const key of keys) projected.add(key);
+        continue;
+      }
       if (!sectionParts.every(({fragment,complete,source})=>complete && !fragment.isCommon && !fragment.isMain &&
           !fragment.isNotViewInclude && !fragment.additionalPlacements?.length &&
           fragment.section===section && fragment.position===fragment.hostPosition &&

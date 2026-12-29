@@ -3446,6 +3446,14 @@
       !window.ino2ubiNativePackage.physicalPinArchive(native.result)&&!window.ino2ubiNativePackage.specialArrayArchive(native.result));
   }
 
+  // A user-authored INO is a draft, not a protected native graph. The
+  // eligibility analysis recommends roles; it must not prevent manual editing.
+  function manualInoRoles() {
+    return !activeImport() && !packageProject && !editingPackageScope && !remoteXYMode &&
+      !isFullEdit() && !state.nativeContainerPlan && !state.nativeGenerationProjection &&
+      !state.nativeMainFragments?.length && !state.nativeOutputBindings?.length;
+  }
+
   function variableRoleOptions(name, info, adding = false) {
     const deny = reason => Object.fromEntries(editableVariableRoles.map(role => [role, {
       allowed: role === info.role, reasons: role === info.role ? [] : [reason]
@@ -3469,6 +3477,30 @@
     const standalone=editableStandaloneImport(archive);
     if (archive && !standalone && !context && (!packageProject || !writer.independentInterface(archive)))
       return deny('Интерфейс нативного, связанного или защищённого блока доступен только для чтения.');
+    if (manualInoRoles()) {
+      const api=window.ino2ubiVariableRoles;
+      const controller=(parts)=> (parts||[]).some(part=>part.parameter===name||controller(part.parts));
+      // A category change cannot silently erase a visibility condition or its controller.
+      if (info.condition || info.conditionType && info.conditionType!=='none' ||
+          (state.visibilityGroups||[]).some(g=>[g.input,g.valueParameter,...(g.inputs||[]),...(g.outputs||[]),...(g.parameters||[])].includes(name)))
+        return deny('Смена категории условного объекта требует проверки условий генерации.');
+      const controls=(state.conditions||[]).some(c=>controller(c.parts)) ||
+        (state.visibilityGroups||[]).some(g=>g.selector===name);
+      let found;
+      try { found=api.analyzeEditable(codeInput.value,state,name).result.variables.find(item=>item.name===name&&item.scope==='global'); }
+      catch (_) { /* An inconclusive analysis is advisory for authored INO. */ }
+      return Object.fromEntries(editableVariableRoles.map(role=>{
+        if (role===info.role) return [role,{allowed:true,reasons:[]}];
+        if (controls&&role!=='parameter') return [role,{allowed:false,reasons:['Управляющий параметр условий генерации/visible: должен оставаться параметром.']}];
+        try { api.rewriteDeclaration(codeInput.value,name,{role,alias:name}); }
+        catch (error) { return [role,{allowed:false,reasons:[error.message]}]; }
+        const advice=[...(found?.categories[role]?.reasons ||
+          ['Безопасность подстановки не подтверждена автоматически. Проверьте код перед экспортом.'])];
+        if (info.candidateSourceType && info.candidateSourceType!==info.type)
+          advice.push('При смене категории будет восстановлен исходный тип C++: '+info.candidateSourceType+'.');
+        return [role,{allowed:true,reasons:[],advice}];
+      }));
+    }
     try {
       const analysis=window.ino2ubiVariableRoles.analyzeEditable(codeInput.value,state,name,{
         mode:native?.result.format==='legacy'?'basic':'professional',
@@ -3523,16 +3555,20 @@
     const api=window.ino2ubiVariableRoles;
     const description=String(info.description||'');
     if (role==='parameter' && /[\r\n|]/.test(description)) throw new Error('Описание параметра содержит разделитель аннотации.');
-    const declaration={role,alias,description,...(changes.defaultChanged&&{defaultValue:changes.default})};
+    const manual=manualInoRoles();
+    const original=manual ? window.parseArduinoCode(codeInput.value).variables[name] : null;
+    const changedDefault=changes.defaultChanged || manual && original && original.default!==info.default;
+    const declaration={role,alias,description,...(changedDefault&&{defaultValue:changes.default})};
     const portable=state.nativeContainerPlan?.complete;
     const source=portable ? reverseProject.editPortableContainerDeclaration(codeInput.value,name,declaration) :
-      api.rewriteDeclaration(api.analyzeEditable(codeInput.value,state,name).source,name,declaration);
+      api.rewriteDeclaration(manual ? codeInput.value : api.analyzeEditable(codeInput.value,state,name).source,name,declaration);
     const previous={...state,variables:{...state.variables}};
     delete previous.variables[name];
     const {draft,notices}=portable ? {draft:window.parseArduinoCode(source),notices:[]} : reconcileSketch(source,parsedSource,previous,true,true);
     if (notices.length) throw new Error(notices.join(' '));
     const next=draft.variables[name];
-    if (!next||next.role!==role||next.type!==info.type||next.qualifiers!==info.qualifiers)
+    if (!next||next.role!==role||next.type!==(manual ? original?.type : info.type)||
+        next.qualifiers!==(manual ? original?.qualifiers : info.qualifiers))
       throw new Error('После смены категории исходное объявление не удалось подтвердить.');
     const updated={...next,alias,description};
     if (role==='parameter') {
@@ -3540,6 +3576,16 @@
       window.ino2ubiProfessional.validateParameterDefault(name,updated);
     }
     if (!portable) draft.variables={...draft.variables,[name]:updated};
+    if (manual) {
+      // Commit a coherent draft without requiring unrelated libraries, platform
+      // checks, or the entire block export to succeed at each edit.
+      const workspace={...captureWorkspace(),source,parsedSource:source,state:draft,platformReview:undefined};
+      showWorkspace(workspace);
+      const advice=options[role].advice||[];
+      setStatus('Категория изменена. '+(advice.length ? 'Рекомендации перед экспортом: '+advice.join(' ') :
+        'Проверьте блок перед экспортом.'));
+      return;
+    }
     const updatedAnalysis=api.analyze(source,{state:draft});
     const checked=updatedAnalysis.variables.find(item=>item.scope==='global'&&item.name===name);
     if (!checked?.categories[role]?.allowed) throw new Error(checked?.categories[role]?.reasons.join(' ')||'Повторный анализ не подтвердил категорию.');
@@ -3631,7 +3677,7 @@
     for (const option of roleField.options) {
       const result=availableRoles[option.value];
       option.disabled=!result.allowed;
-      option.title=result.reasons.join(' ');
+      option.title=(result.allowed ? result.advice||[] : result.reasons).join(' ');
       if (option.disabled) option.textContent+=' — недоступно';
     }
     const blockedReasons=new Map();
@@ -3640,8 +3686,13 @@
       if (!blockedReasons.has(reason)) blockedReasons.set(reason,[]);
       blockedReasons.get(reason).push(role);
     }
-    roleReasons.textContent=[...blockedReasons].map(([reason,roles])=>roles.join(', ')+': '+reason).join(' · ');
-    roleReasons.hidden=!blockedReasons.size;
+    const refreshRoleReasons=()=>{
+      const blocked=[...blockedReasons].map(([reason,roles])=>roles.join(', ')+': '+reason);
+      const advice=availableRoles[roleField.value]?.advice||[];
+      roleReasons.textContent=[...blocked,...(advice.length?['Рекомендации: '+advice.join(' ')]:[])].join(' · ');
+      roleReasons.hidden=!roleReasons.textContent;
+    };
+    refreshRoleReasons();
     roleField.title=Object.entries(availableRoles).filter(([,result])=>!result.allowed)
       .map(([role,result])=>role+': '+result.reasons.join(' ')).join(' · ');
     let typeField, descriptionField, nativeNameField;
@@ -3695,6 +3746,7 @@
     const initialAlias = aliasField.value;
     const initialDefault = defaultField.value;
     roleField.onchange = function () {
+      refreshRoleReasons();
       if (!roleTransition(roleField.value)) return;
       if (roleField.value === 'parameter') {
         if (!aliasField.value.trim()) aliasField.value = name;

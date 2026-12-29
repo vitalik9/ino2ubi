@@ -32,10 +32,12 @@ with sync_playwright() as p:
             page.locator('#varBody tr[data-key="state"]').dblclick()
             dialog=page.locator('#modalEdit .modal-box')
             assert dialog.is_visible()
-            assert page.locator('#editRole option[value="input"]').is_disabled()
-            assert page.locator('#editRole option[value="output"]').is_disabled()
-            assert page.locator('#editRole option[value="parameter"]').is_disabled()
+            assert not page.locator('#editRole option[value="input"]').is_disabled()
+            assert not page.locator('#editRole option[value="output"]').is_disabled()
+            assert not page.locator('#editRole option[value="parameter"]').is_disabled()
+            page.locator('#editRole').select_option('input')
             assert page.locator('#editRoleReasons').is_visible()
+            assert 'Рекомендации' in page.locator('#editRoleReasons').inner_text()
             assert 'запис' in page.locator('#editRole option[value="input"]').get_attribute('title')
             bounds=dialog.bounding_box()
             assert bounds and bounds['x']>=0 and bounds['x']+bounds['width']<=width+1,bounds
@@ -45,7 +47,7 @@ with sync_playwright() as p:
             page.locator('#varBody tr[data-key="sensor"]').dblclick()
             assert not page.locator('#editRole option[value="input"]').is_disabled()
             assert not page.locator('#editRole option[value="parameter"]').is_disabled()
-            assert page.locator('#editRole option[value="output"]').is_disabled()
+            assert not page.locator('#editRole option[value="output"]').is_disabled()
             if output: page.screenshot(path=str(output/f'available-{width}.png'))
             page.locator('#editRole').select_option('input')
             page.locator('#modalSave').click()
@@ -53,7 +55,7 @@ with sync_playwright() as p:
             assert page.locator('#varBody tr[data-key="sensor"] td').nth(2).inner_text()=='input'
             assert '// in: sensor' in page.locator('#codeInput').input_value()
             assert not errors,errors
-            print(f'PASS Chromium {width}x{height}: disabled options, Russian explanations, visible modal, role change')
+            print(f'PASS Chromium {width}x{height}: manual choices, Russian recommendations, visible modal, role change')
             page.close()
     finally:
         browser.close()
