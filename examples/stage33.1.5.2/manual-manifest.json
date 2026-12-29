@@ -1,0 +1,221 @@
+{
+  "blocks": [
+    {
+      "block": "LCD Custom Char InToJon",
+      "original": "examples/LCD_Custom_Char_InToJon_v1.2.ubi",
+      "new": "examples/stage33.1.5.1/LCD.ubi",
+      "archivePath": "Professional/LCD.ubi",
+      "originalSha256": "8c88d885228ce7e98c200b064abb5ab3f8abc1b06352d21517489e63371556c7",
+      "newSha256": "be1d3f18f7d2df22a46a84506d1940d6cf95f678d21eff3d0265abad92015588",
+      "reusedFrom33_1_5_1": true,
+      "parameterViewMatchesOriginal": true,
+      "allowMultipleInstances": true,
+      "reconstructionWarnings": 0,
+      "previewWarnings": [],
+      "compilationEvidence": "examples/stage33.1.5.1/compilation.json (LCD-fixed-native)"
+    },
+    {
+      "block": "SendNOW",
+      "original": "examples/ESP-NOW_v1.3_(Code_-_Professional).ubi",
+      "new": "examples/stage33.1.5.2/ESP-NOW-SendNOW.ubi",
+      "archivePath": "Professional/ESP-NOW-SendNOW.ubi",
+      "originalSha256": "95ce2af6e22f36d1c462258d646187810c96805e43d7881a1357e6ac32527649",
+      "newSha256": "ce1105ca16389dd3fbbbb3d5cfdbcc4aa677ccdfdf4db47f081ed05cba2be118",
+      "reusedFrom33_1_5_1": false,
+      "parameterViewMatchesOriginal": true,
+      "allowMultipleInstances": true,
+      "reconstructionWarnings": 0,
+      "previewWarnings": [
+        "Упаковка float · не все нативные ссылки разрешены · SIXX 4780",
+        "Проверка фронта SND · не все нативные ссылки разрешены · SIXX 5054",
+        "SIXX 4780, тег 4784, объект — · Временная переменная требует выделения в FLProg",
+        "SIXX 4780, тег 4784, объект — · Временная переменная требует выделения в FLProg",
+        "SIXX 5054, тег 4183, объект — · Временная переменная требует выделения в FLProg",
+        "SIXX 5054, тег 4183, объект — · Временная переменная требует выделения в FLProg",
+        "SIXX 5054, тег 4183, объект — · Временная переменная требует выделения в FLProg"
+      ],
+      "compilationEvidence": null
+    },
+    {
+      "block": "RecNOW",
+      "original": "examples/ESP-NOW_v1.3_(Code_-_Professional).ubi",
+      "new": "examples/stage33.1.5.2/ESP-NOW-RecNOW.ubi",
+      "archivePath": "Professional/ESP-NOW-RecNOW.ubi",
+      "originalSha256": "95ce2af6e22f36d1c462258d646187810c96805e43d7881a1357e6ac32527649",
+      "newSha256": "7e18fef593b0b1cd579204c5150bc54304d348fa96486e5cbc2cea056fb2b0cb",
+      "reusedFrom33_1_5_1": false,
+      "parameterViewMatchesOriginal": true,
+      "allowMultipleInstances": true,
+      "reconstructionWarnings": 0,
+      "previewWarnings": [],
+      "compilationEvidence": "examples/stage33.1.5/compilation.json (ESP-NOW-RecNOW); unchanged C++"
+    },
+    {
+      "block": "in_8266",
+      "original": "examples/FastPinMode_8266_v2.1_(Code_-_Professional).ubi",
+      "new": "examples/stage33.1.5.2/FastPinMode-in_8266.ubi",
+      "archivePath": "Professional/FastPinMode-in_8266.ubi",
+      "originalSha256": "13e7505c24c252075f64dde0c66d15f3fbd9eeb59aa5fbde4e2285a26fe511a3",
+      "newSha256": "66977b42b5e6fd0ac5585bed74886dd3939fc3c15c8ee5e1862fb9d07884b694",
+      "reusedFrom33_1_5_1": false,
+      "parameterViewMatchesOriginal": true,
+      "allowMultipleInstances": true,
+      "reconstructionWarnings": 0,
+      "previewWarnings": [
+        "Фрагмент · не все нативные ссылки разрешены · SIXX 175",
+        "Фрагмент · не все нативные ссылки разрешены · SIXX 246",
+        "SIXX 175, тег 184, объект 186 · Физический пин требует назначения в FLProg",
+        "SIXX 246, тег 263, объект 186 · Физический пин требует назначения в FLProg"
+      ],
+      "compilationEvidence": null
+    },
+    {
+      "block": "Out_8266",
+      "original": "examples/FastPinMode_8266_v2.1_(Code_-_Professional).ubi",
+      "new": "examples/stage33.1.5.2/FastPinMode-Out_8266.ubi",
+      "archivePath": "Professional/FastPinMode-Out_8266.ubi",
+      "originalSha256": "13e7505c24c252075f64dde0c66d15f3fbd9eeb59aa5fbde4e2285a26fe511a3",
+      "newSha256": "f75b5efe737d43723bd08c076999bafa4f1f826ba4deed6c905f7077994c1801",
+      "reusedFrom33_1_5_1": false,
+      "parameterViewMatchesOriginal": true,
+      "allowMultipleInstances": true,
+      "reconstructionWarnings": 0,
+      "previewWarnings": [
+        "Фрагмент · не все нативные ссылки разрешены · SIXX 389",
+        "SIXX 389, тег 398, объект 400 · Физический пин требует назначения в FLProg",
+        "SIXX 429, тег 438 · нет подтверждённого объявления UUID «ubi_uuid_635_out» в активной области",
+        "SIXX 501, тег 510 · нет подтверждённого объявления UUID «ubi_uuid_635_out» в активной области"
+      ],
+      "compilationEvidence": null
+    },
+    {
+      "block": "Group_Out_8266",
+      "original": "examples/FastPinMode_8266_v2.1_(Code_-_Professional).ubi",
+      "new": "examples/stage33.1.5.2/FastPinMode-Group_Out_8266.ubi",
+      "archivePath": "Professional/FastPinMode-Group_Out_8266.ubi",
+      "originalSha256": "13e7505c24c252075f64dde0c66d15f3fbd9eeb59aa5fbde4e2285a26fe511a3",
+      "newSha256": "80e7acd9a460e6e225733767578b61da711ef241167b3d65f4921a4a7ad77217",
+      "reusedFrom33_1_5_1": false,
+      "parameterViewMatchesOriginal": true,
+      "allowMultipleInstances": true,
+      "reconstructionWarnings": 0,
+      "previewWarnings": [
+        "Фрагмент · не все нативные ссылки разрешены · SIXX 613",
+        "SIXX 613, тег 655, объект 657 · Физический пин требует назначения в FLProg",
+        "SIXX 993, тег 1024 · нет подтверждённого объявления UUID «ubi_uuid_1071_p» в активной области",
+        "SIXX 993, тег 1024 · нет подтверждённого объявления UUID «ubi_uuid_1071_grp» в активной области",
+        "SIXX 1106, тег 1115 · нет подтверждённого объявления UUID «ubi_uuid_1071_grp» в активной области",
+        "Выбранные фрагменты образуют незавершённую секцию C++. Используйте нативный просмотр."
+      ],
+      "compilationEvidence": null
+    },
+    {
+      "block": "NTC_intojon",
+      "original": "examples/NTC_intojon_(Code_-_Professional).ubi",
+      "new": "examples/stage33.1.5.1/NTC.ubi",
+      "archivePath": "Professional/NTC.ubi",
+      "originalSha256": "1e7a0fbb2121d36c26e9186e1cc6ca890299030046cdb195f5d84f29da6889f0",
+      "newSha256": "0eef4b4a9f0c493aefe851ed6e22b417ebe2feb4c50f525bc0cf125009d70ee6",
+      "reusedFrom33_1_5_1": true,
+      "parameterViewMatchesOriginal": true,
+      "allowMultipleInstances": true,
+      "reconstructionWarnings": 0,
+      "previewWarnings": [],
+      "compilationEvidence": "examples/stage33.1.5/compilation-materialized.json (NTC-native-new)"
+    },
+    {
+      "block": "DeviceHA",
+      "original": "examples/FLProgHA_V2.0b (Code - Professional).ubi",
+      "new": "examples/stage33.1.5.2/FLProgHA-DeviceHA.ubi",
+      "archivePath": "Professional/FLProgHA-DeviceHA.ubi",
+      "originalSha256": "67d26680aeafaa24e3ed28d7a027d172fd10a689ce459e70b0b7471ebc6d4f16",
+      "newSha256": "2d0d93b0fb9760805aa5aa0763ada6811a7336a0b4c236a98940164858899339",
+      "reusedFrom33_1_5_1": false,
+      "parameterViewMatchesOriginal": true,
+      "allowMultipleInstances": false,
+      "reconstructionWarnings": 0,
+      "previewWarnings": [],
+      "compilationEvidence": null
+    },
+    {
+      "block": "SwitchHA",
+      "original": "examples/FLProgHA_V2.0b (Code - Professional).ubi",
+      "new": "examples/stage33.1.5.2/FLProgHA-SwitchHA.ubi",
+      "archivePath": "Professional/FLProgHA-SwitchHA.ubi",
+      "originalSha256": "67d26680aeafaa24e3ed28d7a027d172fd10a689ce459e70b0b7471ebc6d4f16",
+      "newSha256": "316ec564de571153d9904cc993215b2823f41408d28502933dbd14d631352c58",
+      "reusedFrom33_1_5_1": false,
+      "parameterViewMatchesOriginal": true,
+      "allowMultipleInstances": true,
+      "reconstructionWarnings": 0,
+      "previewWarnings": [],
+      "compilationEvidence": null
+    },
+    {
+      "block": "BinarySensorHA",
+      "original": "examples/FLProgHA_V2.0b (Code - Professional).ubi",
+      "new": "examples/stage33.1.5.2/FLProgHA-BinarySensorHA.ubi",
+      "archivePath": "Professional/FLProgHA-BinarySensorHA.ubi",
+      "originalSha256": "67d26680aeafaa24e3ed28d7a027d172fd10a689ce459e70b0b7471ebc6d4f16",
+      "newSha256": "ceec3d97219bd27759246ae828a40d13044e8e097fa426fcb5de0bc99770038f",
+      "reusedFrom33_1_5_1": false,
+      "parameterViewMatchesOriginal": true,
+      "allowMultipleInstances": true,
+      "reconstructionWarnings": 0,
+      "previewWarnings": [],
+      "compilationEvidence": null
+    },
+    {
+      "block": "ButtonHA",
+      "original": "examples/FLProgHA_V2.0b (Code - Professional).ubi",
+      "new": "examples/stage33.1.5.2/FLProgHA-ButtonHA.ubi",
+      "archivePath": "Professional/FLProgHA-ButtonHA.ubi",
+      "originalSha256": "67d26680aeafaa24e3ed28d7a027d172fd10a689ce459e70b0b7471ebc6d4f16",
+      "newSha256": "00b8e9accb71694028d9f0ae2fe4b19fa75124c338509ef554b3144c6d528092",
+      "reusedFrom33_1_5_1": false,
+      "parameterViewMatchesOriginal": true,
+      "allowMultipleInstances": true,
+      "reconstructionWarnings": 0,
+      "previewWarnings": [],
+      "compilationEvidence": null
+    },
+    {
+      "block": "SensorNumHA",
+      "original": "examples/FLProgHA_V2.0b (Code - Professional).ubi",
+      "new": "examples/stage33.1.5.2/FLProgHA-SensorNumHA.ubi",
+      "archivePath": "Professional/FLProgHA-SensorNumHA.ubi",
+      "originalSha256": "67d26680aeafaa24e3ed28d7a027d172fd10a689ce459e70b0b7471ebc6d4f16",
+      "newSha256": "ff19965b695b7c8613c168d3d0224d6de8cc72ed60c8654312547a24ae2e69ef",
+      "reusedFrom33_1_5_1": false,
+      "parameterViewMatchesOriginal": true,
+      "allowMultipleInstances": true,
+      "reconstructionWarnings": 0,
+      "previewWarnings": [],
+      "compilationEvidence": null
+    },
+    {
+      "block": "SensorTextHA",
+      "original": "examples/FLProgHA_V2.0b (Code - Professional).ubi",
+      "new": "examples/stage33.1.5.2/FLProgHA-SensorTextHA.ubi",
+      "archivePath": "Professional/FLProgHA-SensorTextHA.ubi",
+      "originalSha256": "67d26680aeafaa24e3ed28d7a027d172fd10a689ce459e70b0b7471ebc6d4f16",
+      "newSha256": "515ffa655dab741e16377997fb66eb60007001965762e6876e6e51222f99166b",
+      "reusedFrom33_1_5_1": false,
+      "parameterViewMatchesOriginal": true,
+      "allowMultipleInstances": true,
+      "reconstructionWarnings": 0,
+      "previewWarnings": [],
+      "compilationEvidence": null
+    }
+  ],
+  "supplementalOutsideArchive": [
+    {
+      "file": "ESP-NOW-shared.ubi",
+      "sha256": "57c0040d7852c70b426da424ce2e5f220d3bf975a72053e45b0e9355f1b811c2"
+    },
+    {
+      "file": "FLProgHA-shared.ubi",
+      "sha256": "6e1efac0b1f691e0b1b3f6963206cba0deb07f77f86db4962fb2ac40c9e8bb3f"
+    }
+  ]
+}

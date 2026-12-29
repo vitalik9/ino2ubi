@@ -313,7 +313,9 @@ function fixture(win, editable = false) {
     assert.match(paneGroup('instance','setup').textContent,/Нативная правка/);
     const reopened = await save();
     assert.deepEqual(reopened.package.reverseImport.nativeFragmentEdits,JSON.parse(JSON.stringify(edited.reverseImport.nativeFragmentEdits)));
-    assert.deepEqual(await output(),Buffer.from(writer.build(edited).bytes));
+    const publication=writer.independentExport(writer.build(edited),reopened.package.exportIdentity,true).output.bytes;
+    assert.deepEqual(await output(),Buffer.from(publication));
+    assert.deepEqual(await output(),Buffer.from(publication));
     $('status').textContent='';
     await ui.openProjectFile('tampered-native.i2u.json',JSON.stringify({...savedNative,package:tampered}));
     assert.equal(ui.status().error,true);

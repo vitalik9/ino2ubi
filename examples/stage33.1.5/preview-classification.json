@@ -1,0 +1,99 @@
+{
+  "counts": {
+    "FLProg-context": 21,
+    "false-positive": 5,
+    "reconstruction-error": 0,
+    "original-error": 0
+  },
+  "callbackEvidence": {
+    "SwitchHA": {
+      "fragmentSIXX": "1822",
+      "function": "onSwitchCommand",
+      "_swVal": {"bodyUses": 2, "boundBodyUses": 2, "allTokensIncludingDeclaration": 3},
+      "_swPtr": {"bodyUses": 1, "boundBodyUses": 1, "allTokensIncludingDeclaration": 2},
+      "cascadeSIXX": "1280"
+    },
+    "ButtonHA": {
+      "fragmentSIXX": "3444",
+      "function": "onButtonCommand",
+      "_btnPtr": {"bodyUses": 0, "boundBodyUses": 0, "allTokensIncludingDeclaration": 1},
+      "cascadeSIXX": "3038"
+    }
+  },
+  "groups": [
+    {
+      "sample": "ESP-NOW_v1.3_(Code_-_Professional).ubi",
+      "block": "SendNOW",
+      "category": "FLProg-context",
+      "count": 7,
+      "messages": [
+        "Упаковка float · не все нативные ссылки разрешены · SIXX 4780",
+        "Проверка фронта SND · не все нативные ссылки разрешены · SIXX 5054",
+        "SIXX 4780, тег 4784, объект — · Временная переменная требует выделения в FLProg",
+        "SIXX 4780, тег 4784, объект — · Временная переменная требует выделения в FLProg",
+        "SIXX 5054, тег 4183, объект — · Временная переменная требует выделения в FLProg",
+        "SIXX 5054, тег 4183, объект — · Временная переменная требует выделения в FLProg",
+        "SIXX 5054, тег 4183, объект — · Временная переменная требует выделения в FLProg"
+      ]
+    },
+    {
+      "sample": "FastPinMode_8266_v2.1_(Code_-_Professional).ubi",
+      "block": "in_8266",
+      "category": "FLProg-context",
+      "count": 4,
+      "messages": [
+        "Фрагмент · не все нативные ссылки разрешены · SIXX 175",
+        "Фрагмент · не все нативные ссылки разрешены · SIXX 246",
+        "SIXX 175, тег 184, объект 186 · Физический пин требует назначения в FLProg",
+        "SIXX 246, тег 263, объект 186 · Физический пин требует назначения в FLProg"
+      ]
+    },
+    {
+      "sample": "FastPinMode_8266_v2.1_(Code_-_Professional).ubi",
+      "block": "Out_8266",
+      "category": "FLProg-context",
+      "count": 4,
+      "messages": [
+        "Фрагмент · не все нативные ссылки разрешены · SIXX 389",
+        "SIXX 389, тег 398, объект 400 · Физический пин требует назначения в FLProg",
+        "SIXX 429, тег 438 · нет подтверждённого объявления UUID «ubi_uuid_635_out» в активной области",
+        "SIXX 501, тег 510 · нет подтверждённого объявления UUID «ubi_uuid_635_out» в активной области"
+      ]
+    },
+    {
+      "sample": "FastPinMode_8266_v2.1_(Code_-_Professional).ubi",
+      "block": "Group_Out_8266",
+      "category": "FLProg-context",
+      "count": 6,
+      "messages": [
+        "Фрагмент · не все нативные ссылки разрешены · SIXX 613",
+        "SIXX 613, тег 655, объект 657 · Физический пин требует назначения в FLProg",
+        "SIXX 993, тег 1024 · нет подтверждённого объявления UUID «ubi_uuid_1071_p» в активной области",
+        "SIXX 993, тег 1024 · нет подтверждённого объявления UUID «ubi_uuid_1071_grp» в активной области",
+        "SIXX 1106, тег 1115 · нет подтверждённого объявления UUID «ubi_uuid_1071_grp» в активной области",
+        "Выбранные фрагменты образуют незавершённую секцию C++. Используйте нативный просмотр."
+      ]
+    },
+    {
+      "sample": "FLProgHA_V2.0b (Code - Professional).ubi",
+      "block": "SwitchHA",
+      "category": "false-positive",
+      "count": 3,
+      "messages": [
+        "SIXX 1822, тег 1174 · нет подтверждённого объявления UUID «_swVal» в активной области",
+        "SIXX 1822, тег 1174 · нет подтверждённого объявления UUID «_swPtr» в активной области",
+        "SIXX 1280, тег 1174 · нет подтверждённого объявления UUID «onSwitchCommand» в активной области"
+      ]
+    },
+    {
+      "sample": "FLProgHA_V2.0b (Code - Professional).ubi",
+      "block": "ButtonHA",
+      "category": "false-positive",
+      "count": 2,
+      "messages": [
+        "SIXX 3444, тег 2956 · нет подтверждённого объявления UUID «_btnPtr» в активной области",
+        "SIXX 3038, тег 2956 · нет подтверждённого объявления UUID «onButtonCommand» в активной области"
+      ]
+    }
+  ]
+}

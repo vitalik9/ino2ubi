@@ -66,6 +66,8 @@ with sync_playwright() as p:
             assert row.is_visible()
             row.dblclick()
             assert page.locator('#modalEdit').is_visible()
+            option = page.locator(f'#editRole option[value="{target}"]')
+            assert option.is_enabled(), option.get_attribute('title')
             page.locator('#editRole').select_option(target)
             if check_auto:
                 assert page.locator('#editAlias').input_value() == 'CON'
@@ -100,11 +102,11 @@ with sync_playwright() as p:
             if 'Core_' in name:
                 role('CON', 'parameter', check_auto=True)
                 role('CON', 'input')
-                role('Broker', 'parameter', 'test.example')
+                role('Port', 'parameter', '1883')
             elif 'NTP_' in name:
-                role('NET_KIND', 'parameter', '2')
-                role('NET_KIND', 'input')
-                role('SERVER', 'parameter', 'pool.ntp.org')
+                role('PERIOD_S', 'parameter', '3600')
+                role('PERIOD_S', 'input')
+                role('TIMEOUT_MS', 'parameter', '3000')
             # The changed usage mode must survive role edits and saved project reload.
             assert flag(export()) == ['True' if initial else 'False'], name
             with page.expect_download() as download:

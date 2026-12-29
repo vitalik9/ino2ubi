@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { root, loadProduction } = require('./lib/load');
 const { openApp } = require('./lib/ui');
+const { normalizeIndependentIds } = require('./lib/native-graph');
 
 const plain = value => JSON.parse(JSON.stringify(value));
 const types = node => node.getAttribute('sixx.type');
@@ -13,7 +14,7 @@ const leaves = nodes => nodes.flatMap(node => node.blocks ? leaves(node.blocks) 
 const body = (reader, bytes) => Array.from(reader.parse(bytes).graph.nodes.filter(node => node.type === 'ByteArray'),
   node => [node.id, node.text]);
 
-function synthetic(win) {
+function synthetic(win, withBasicIdentity = true) {
   const reader = win.ino2ubiReverseParser;
   const fixture = reader.parse(fs.readFileSync(path.join(root, 'examples', 'stage14_final_visibility.ubi')));
   const doc = new win.DOMParser().parseFromString(fixture.source.xml, 'application/xml');
@@ -31,6 +32,7 @@ function synthetic(win) {
     const suffix = broken ? 'bad' : 'basic';
     return obj('BlocksLibraryElement', null, [obj('CodeUserBlock', 'typeClass', [
       obj('String', 'name', name), obj('String', 'label', name),
+      ...(!broken && withBasicIdentity ? [obj('String', 'id', '54877079-7b29-4d3b-a22e-137229acd801')] : []),
       obj('False', 'hasEnableInput'), obj('False', 'notCanManyUse'),
       obj('CodeUserBlockDeclareCodePart', 'declareCodePart', [broken ? obj('Text', 'code') : obj('OrderedCollection', 'code', [
         obj('CodeUserBlockDeclareSingleLineCommentBlock', null, [obj('String', 'text', ' original note')])
@@ -72,6 +74,7 @@ async function uiTest() {
   try {
     const raw = synthetic(ui.win);
     const reader = ui.win.ino2ubiReverseParser;
+    const reverse = ui.win.ino2ubiReverseProject;
     const parsed = reader.parse(raw);
     assert.equal(parsed.format, 'mixed');
     assert.equal(parsed.diagnostics.filter(issue => issue.severity === 'error').length, 1);
@@ -108,6 +111,14 @@ async function uiTest() {
     assert.match(output.name, /\.ubi$/);
     const basic = reader.parse(await ui.readBytes(output));
     assert.equal(basic.blocks[0].sixxId, 'basic-block');
+    const originalBasic = reverse.select(parsed, reverse.choices(parsed).find(choice => choice.title === 'Basic sample')).result;
+    const expected = plain(originalBasic.graph.nodes);
+    const comment = expected.find(node => node.name === 'text' && node.text === ' original note');
+    const loop = expected.find(node => node.name === 'code' && node.text === 'delay(1);');
+    assert.ok(comment && loop);
+    comment.text = ' edited note';
+    loop.text = 'delay(2);';
+    assert.deepEqual(normalizeIndependentIds(originalBasic, basic), expected);
     assert.equal(basic.blocks[0].code.declarations[0].text, '// edited note');
     assert.match(basic.blocks[0].code.loop.text, /delay\(2\)/);
     assert.equal(ui.$('ubiImportInfo').open, false);
@@ -123,7 +134,6 @@ async function uiTest() {
     assert.match(ui.$('codeInput').value, /edited note/);
     assert.equal(reader.parse(await ui.readBytes(ui.generate())).blocks[0].sixxId, 'basic-block');
 
-    const reverse = ui.win.ino2ubiReverseProject;
     const scoped = reverse.choices(parsed).find(choice => choice.scopeRoot.shared);
     assert.ok(scoped);
     const draft = reverse.project(parsed, scoped, { filename: 'mixed.ubl', core: '2.0.17' }).package;
@@ -134,6 +144,12 @@ async function uiTest() {
     const written = writer.build(plain(draft));
     assert.equal(written.extension, 'ubi');
     assert.deepEqual(body(reader, written.bytes), [['attachment', '0011A5FF']]);
+    const incomplete = reader.parse(synthetic(ui.win, false));
+    const selected = reverse.select(incomplete, reverse.choices(incomplete).find(choice => choice.title === 'Basic sample'));
+    const unidentified = reverse.project(selected.result, selected.option, { filename: 'unidentified.ubl', core: '2.0.17' }).package;
+    assert.deepEqual(Buffer.from(writer.build(plain(unidentified)).bytes), Buffer.from(selected.result.source.bytes));
+    assert.throws(() => writer.independentExport(writer.build(plain(unidentified)),
+      writer.newExportIdentity(selected.result), true), /Логический идентификатор одного из блоков не подтверждён/);
     console.log('PASS mixed catalogue UI, isolated Basic edit, nested Professional folders and external attachment');
   } finally { ui.close(); }
 }

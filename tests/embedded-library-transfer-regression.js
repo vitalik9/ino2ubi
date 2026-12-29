@@ -69,6 +69,17 @@ function manifest(block) {
     assert.match(source, /\/\/GyverNTC therm\( Аналоговый вход/);
     const saved = raw;
     assert.equal(ui.$('ubiExportRestriction').hidden, true);
+    const unchanged = ui.generate();
+    assert.ok(unchanged,ui.status().text);
+    assert.deepEqual(Buffer.from(await ui.readBytes(unchanged)),original);
+    assert.equal(ui.$('btnFullAddVariable').disabled,true);
+    assert.match(ui.$('btnFullAddVariable').title,/встроенных библиотек/);
+    function editCode() {
+      const before=ui.$('codeInput').value;
+      ui.code=before.replace('Temp = therm.getTempAverage();','Temp = therm.getTempAverage() + 1.0;');
+      assert.notEqual(ui.$('codeInput').value,before);
+      ui.parse(); assert.equal(ui.status().error,false,ui.status().text);
+    }
     async function exportAndCheck() {
       const download = ui.generate();
       assert.ok(download, ui.status().text + '\n' + ui.diagnostics());
@@ -85,7 +96,14 @@ function manifest(block) {
       assert.deepEqual(Array.from(result.blocks[0].parameters, p => p.name), Array.from(parsed.blocks[0].parameters, p => p.name));
       return bytes;
     }
+    editCode();
     const exported = await exportAndCheck();
+    assert.deepEqual(Buffer.from(await exportAndCheck()),Buffer.from(exported));
+    const editedSaved=await save(ui);
+    ui.$('btnClear').click();
+    await ui.openProjectFile('GyverNTC_edited.i2u.json',JSON.stringify(editedSaved));
+    assert.equal(ui.status().error,false,ui.status().text);
+    assert.deepEqual(Buffer.from(await exportAndCheck()),Buffer.from(exported));
 
     // An older JSON containing the historical library-only blocker can be
     // opened without re-import; the archived source remains authoritative.
@@ -96,7 +114,9 @@ function manifest(block) {
     const reopened = await save(ui);
     assert.equal(reopened.reverseImport.blockers.includes(libraryMessage), false);
     assert.equal(reopened.reverseImport.original, saved.reverseImport.original);
-    await exportAndCheck();
+    const oldUnchanged=ui.generate();
+    assert.ok(oldUnchanged,ui.status().text);
+    assert.deepEqual(Buffer.from(await ui.readBytes(oldUnchanged)),original);
 
     const corruptIndex = JSON.parse(JSON.stringify(reopened.reverseImport));
     corruptIndex.files.pop();
@@ -127,6 +147,6 @@ function manifest(block) {
     assert.equal(normal.tree.shared.externalLibraries.length, 0);
     assert.equal(normal.blocks[0].externalLibraryIds.length, 0);
     if (process.env.INO2UBI_LIBRARY_TEST_OUTPUT) fs.writeFileSync(process.env.INO2UBI_LIBRARY_TEST_OUTPUT, exported);
-    console.log('PASS embedded library transfer: original 7 files, Professional export from original Basic, JSON reopening, invalid index rejection, native Professional re-export, ordinary INO');
+    console.log('PASS embedded library transfer: original 7 files, unchanged Basic bytes, edited Professional export, stable identity, JSON reopening, invalid index rejection, native Professional re-export, ordinary INO');
   } finally { ui.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

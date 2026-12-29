@@ -73,6 +73,15 @@ const bytes=readUbl();
     if(value!==undefined)$('editDefault').value=value;
     $('modalSave').click();assert.equal($('modalEdit').hidden,true,$('modalEditBody').textContent);
   }
+  function denied(name,role){
+    const before=$('codeInput').value;
+    const row=[...$('varBody').rows].find(row=>row.dataset.key===name); assert.ok(row,name);
+    row.dispatchEvent(new win.MouseEvent('dblclick',{bubbles:true}));
+    const option=$('editRole').querySelector(`option[value="${role}"]`);
+    assert.ok(option.disabled,name); assert.match(option.title,/связана с нативными/);
+    $('editRole').value=role; $('modalSave').click(); assert.equal($('modalEdit').hidden,false);
+    assert.equal($('codeInput').value,before); $('modalCancel').click();
+  }
   function compile(code){
     const packages='D:/FLProg_9.8.7/ideV8/portable/packages';
     const core=packages+'/esp8266/hardware/esp8266/3.1.2';
@@ -92,6 +101,16 @@ const bytes=readUbl();
     const members=errors.map(line=>line.match(/'class RT_HW_BASE' has no member named '([^']+)'/)?.[1]);
     assert.ok(members.length && members.every(Boolean),compiled.stderr);
     return [...new Set(members)].sort();
+  }
+  function editIndependent() {
+    assert.equal($('btnFullAddVariable').hidden,false);
+    $('btnFullAddVariable').click();
+    $('editNativeName').value='temporaryEdit'; $('editAlias').value='temporaryEdit'; $('modalSave').click();
+    const row=[...$('varBody').rows].find(item=>item.dataset.key==='temporaryEdit');
+    assert.ok(row,ui.status().text);
+    row.dispatchEvent(new win.MouseEvent('dblclick',{bubbles:true})); $('editFullDelete').click();
+    assert.equal(win.parseArduinoCode($('codeInput').value).variables.temporaryEdit,undefined,ui.status().text);
+    ui.setMultiple(false);
   }
   try {
     const typed=[['byte','byteValue','7','SmallInteger','7'],['int','intValue','-2','SmallInteger','-2'],
@@ -139,7 +158,7 @@ const bytes=readUbl();
         'UserCodeMultiBlockUseInCodeInputOutputTag','UserCodeMultiBlockInputOutput']);
       assert.equal(prior.graph.nodes[forward[1].parent].name,'items');
     }
-    $('btnFullEditCopy').click(); assert.match($('codeInput').value,/INO2UBI_FULL_COPY/);
+    editIndependent(); assert.match($('codeInput').value,/INO2UBI_FULL_COPY/);
     assert.equal($('btnFullConfirmReview').hidden,true);
     const placementName='15.03.Вывод параметров контроллера (проверка FBD)';
     if(contactCorrection && outputPath) ui.setBlockName(placementName);
@@ -147,9 +166,9 @@ const bytes=readUbl();
     if(contactCorrection){
       checkStreamingGraph(result);
       checkNewIdentity(result,prior);
-      checkNewIdentity(result,reader.parse(await generate()));
+      assert.deepEqual(await generate(),generated);
       if(outputPath) assert.equal(result.blocks[0].name,placementName);
-      console.log('PASS fresh id, oldId and nodeId on independent exports');
+      console.log('PASS new id, oldId and nodeId, stable on repeated independent export');
     }
     assert.equal(result.blocks[0].parameters.filter(item=>item.dataType?.type==='CharDataType class').length,2);
     checkChar(result);
@@ -161,52 +180,56 @@ const bytes=readUbl();
     const model=win.parseArduinoCode($('codeInput').value);
     const [charName]=Object.entries(model.variables).find(([,value])=>value.type==='char');
     const [enable]=Object.entries(model.variables).find(([,value])=>value.role==='input');
-    if(contactCorrection){
-      const entries=Object.entries(model.variables).filter(([,value])=>value.role==='parameter' && value.type==='byte');
-      const [[first,firstInfo],[second,secondInfo]]=entries;
-      edit(first,'input'); const one=reader.parse(await generate()); checkStreamingGraph(one);
-      assert.ok(one.blocks[0].inputs.some(item=>item.name===first));
-      edit(second,'input'); const both=reader.parse(await generate()); checkStreamingGraph(both);
-      assert.ok([first,second].every(name=>both.blocks[0].inputs.some(item=>item.name===name)));
-      edit(first,'parameter',firstInfo.default);edit(second,'parameter',secondInfo.default);
-      const restored=reader.parse(await generate());checkStreamingGraph(restored);
-      assert.ok([firstInfo,secondInfo].every(info=>restored.blocks[0].parameters.some(item=>item.name===info.alias)));
-      console.log('PASS prior forward references reproduced, streaming graph fixed, single and multiple role conversions');
-    }
-    edit(charName,'input');edit(charName,'parameter',"'D'");
-    edit(enable,'parameter','true');
-    const roleCopy=reader.parse(await generate());
-    if(contactCorrection)checkStreamingGraph(roleCopy);
-    checkChar(roleCopy);
-    assert.ok(roleCopy.blocks[0].outputs.find(item=>item.label==='run').code.some(token=>token.tag?.kind==='parameter'));
-    edit(enable,'input');assert.ok(reader.parse(await generate()).blocks[0].outputs.find(item=>item.label==='run').code.some(token=>token.tag?.kind==='contact'));
-    $('btnReturnNative').click();assert.deepEqual(await generate(),native);
+    denied(charName,'input');
+    denied(enable,'parameter');
+    $('btnFullAddVariable').click(); $('editNativeName').value='roleProbe'; $('editAlias').value='roleProbe'; $('modalSave').click();
+    assert.equal(win.parseArduinoCode($('codeInput').value).variables.roleProbe.role,'input');
+    edit('roleProbe','parameter','true');
+    const rolePlan=win.parseArduinoCode($('codeInput').value).nativeContainerPlan;
+    assert.equal(rolePlan.block.variables.roleProbe.role,'parameter');
+    assert.equal(rolePlan.block.variables.roleProbe.default,'true');
+    for (const field of ['conditions','codeParts','outputs']) assert.deepEqual(rolePlan.block[field],model.nativeContainerPlan.block[field]);
+    const roleBytes=await generate(), roleCopy=reader.parse(roleBytes);
+    checkStreamingGraph(roleCopy); checkChar(roleCopy);
+    assert.equal(roleCopy.blocks[0].logicalId.value,result.blocks[0].logicalId.value);
+    assert.equal(slot(roleCopy.graph,roleCopy.blocks[0].parameters.find(item=>item.name==='roleProbe').form.key,'isEnabledByDefault').type,'True');
+    assert.ok(roleCopy.blocks[0].outputs.find(item=>item.label==='run').code.some(token=>token.tag?.kind==='contact'));
+    const roleJson=await ui.readText(ui.saveProject()); $('btnClear').click();
+    await ui.openProjectFile('role-container.i2u.json',roleJson);
+    assert.equal(ui.status().error,false,ui.status().text); assert.deepEqual(await generate(),roleBytes);
+    edit('roleProbe','parameter','false');
+    const changedRole=reader.parse(await generate());
+    assert.equal(slot(changedRole.graph,changedRole.blocks[0].parameters.find(item=>item.name==='roleProbe').form.key,'isEnabledByDefault').type,'False');
+    const roleRow=[...$('varBody').rows].find(row=>row.dataset.key==='roleProbe');
+    roleRow.dispatchEvent(new win.MouseEvent('dblclick',{bubbles:true})); $('editFullDelete').click();
+    assert.equal(win.parseArduinoCode($('codeInput').value).variables.roleProbe,undefined);
+    assert.deepEqual(await generate(),generated);
+    await open(bytes,'ECOINS-7-blocks-test.ubl','15.03.');assert.deepEqual(await generate(),native);
     await open(generated,'Controller.ubi','');
     if(contactCorrection){
       const reexported=await generate();
       assert.deepEqual(reexported,generated);
       checkStreamingGraph(reader.parse(reexported));
     }
-    console.log('PASS char/input role roundtrip, native return and independent UBI reopen');
+    console.log('PASS protected native char and expression bindings, sequential input/parameter edits, deletion, JSON and original bytes');
     if(!contactCorrection){
-    const configured={};
-    configured[original.blocks[0].parameters.find(item=>item.name.includes('PROGMEM')).key]='1';
-    configured[original.blocks[0].parameters.find(item=>item.name.includes('сканируемых шин')).key]='1';
-    const baseline=preview(original,configured), exported=preview(result);
+    const configured=model=>Object.fromEntries(['PROGMEM','сканируемых шин'].map(name=>
+      [model.blocks[0].parameters.find(item=>item.name.includes(name)).key,'1']));
+    const baseline=preview(original,configured(original)), exported=preview(result,configured(result));
     const directives=code=>win.cppDirectives(code).filter(item=>item.kind!=='define' || !item.raw.includes('ubi_read_')).map(item=>item.raw.trim());
     assert.equal(JSON.stringify(directives(exported)),JSON.stringify(directives(baseline)));
     const includes=result=>[result.tree.shared,result.blocks[0]].flatMap(context=>context.code.fragments
       .filter(fragment=>fragment.tokens.some(token=>token.text?.includes('#include')))
       .map(fragment=>[fragment.scope,fragment.hostSection,fragment.conditionType,fragment.isNotViewInclude]));
     assert.equal(JSON.stringify(includes(original)),JSON.stringify([['package','declare','none',false]]));
-    assert.equal(JSON.stringify(includes(result)),JSON.stringify([['block-common','declare','none',false]]));
+    assert.deepEqual(includes(result),includes(original));
     assert.equal(JSON.stringify(result.tree.shared.externalLibraries),JSON.stringify(original.tree.shared.externalLibraries));
     const failures=compile(baseline);assert.deepEqual(compile(exported),failures);
     for(const member of ['consoleBegin','console','mess','consoleBoardGeneral','consoleFromPGM','i2cScanBus'])assert.ok(failures.includes(member),member);
     console.log('PASS same directives and real RT_HW_BASE missing-member diagnostics in both: '+failures.join(', '));
     }
 
-    await open(bytes,'ECOINS-7-blocks-test.ubl','15.04.');$('btnFullEditCopy').click();$('btnFullFixConfig').click();
+    await open(bytes,'ECOINS-7-blocks-test.ubl','15.04.');editIndependent();$('btnFullFixConfig').click();
     assert.equal($('btnFullConfirmReview').hidden,false);assert.equal(ui.generate(),null);
     $('btnFullConfirmReview').click();await generate();await generate();
     const saved=await ui.readText(ui.saveProject());$('status').textContent='';await ui.openProjectFile('review.i2u.json',saved);

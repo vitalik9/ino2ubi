@@ -36,6 +36,15 @@ const originals = fixtures.map(name => {
       assert.equal(ui.status().error,false,ui.status().text);
     };
     const checkRole = (key, wanted) => assert.equal(row(key).cells[2].textContent,wanted,key);
+    const denied = async (key, reason) => {
+      const before=await snapshot();
+      edit(key);
+      const option=$('editRole').querySelector('option[value="parameter"]');
+      assert.ok(option.disabled,key); assert.match(option.title,reason);
+      role('parameter'); $('modalSave').click();
+      assert.ok(!$('modalEdit').hidden); assert.match($('modalEditBody').querySelector('.status').textContent,reason);
+      $('modalCancel').click(); assert.deepEqual(await snapshot(),before);
+    };
     await open(originals[0]);variablesVisible();settingsAvailable();
     let generated = await generate(); assert.deepEqual(Buffer.from(await ui.readBytes(generated.file)),originals[0].bytes,'Unchanged Professional export');
     const before = await snapshot();
@@ -58,29 +67,34 @@ const originals = fixtures.map(name => {
     $('editDefault').value='bad';$('modalSave').click();assert.equal($('modalEdit').hidden,false);assert.match($('modalEditBody').querySelector('.status').textContent,/bool/);$('modalCancel').click();
     assert.deepEqual(await snapshot(),before,'Invalid edit must not commit');
     edit('CON');role('parameter');save();checkRole('CON','parameter');
-    edit('Broker');role('parameter');$('editDefault').value='test.example';save();checkRole('Broker','parameter');
+    await denied('Broker',/неизвестная сигнатура.*ссылке/i);
     edit('Port');role('parameter');$('editDefault').value='1883';save();checkRole('Port','parameter');
     generated=await generate();let ubi=parseUbi(win,generated.xml);
-    assert.equal(ubi.inputs.length,9);assert.equal(ubi.outputs.length,7);assert.equal(ubi.params.length,3);
-    for(const key of ['CON','Broker','Port'])assert.ok(ubi.section('loop','display').includes('<PAR:'+key+'>'),key);
+    assert.equal(ubi.inputs.length,10);assert.equal(ubi.outputs.length,7);assert.equal(ubi.params.length,2);
+    for(const key of ['CON','Port'])assert.ok(ubi.section('loop','display').includes('<PAR:'+key+'>'),key);
+    assert.ok(ubi.section('loop','display').includes('<IO:Broker>'));
     let saved=await snapshot();assert.equal(saved.package.roleReconstruction,true);assert.equal(saved.code,before.code);assert.equal(saved.package.reverseImport.original,before.package.reverseImport.original);
     $('btnClear').click();$('status').textContent='';await ui.openProjectFile('mqtt-roles.i2u.json',JSON.stringify(saved));
-    assert.equal(ui.status().error,false,ui.status().text);variablesVisible();settingsAvailable();checkRole('Broker','parameter');
+    assert.equal(ui.status().error,false,ui.status().text);variablesVisible();settingsAvailable();checkRole('Port','parameter');
     edit('CON');role('input');save();checkRole('CON','input');
-    generated=await generate();ubi=parseUbi(win,generated.xml);assert.equal(ubi.inputs.length,10);assert.equal(ubi.params.length,2);assert.ok(ubi.section('loop','display').includes('<IO:CON>'));
+    generated=await generate();ubi=parseUbi(win,generated.xml);assert.equal(ubi.inputs.length,11);assert.equal(ubi.params.length,1);assert.ok(ubi.section('loop','display').includes('<IO:CON>'));
     let count=ui.downloads.length;$('btnDownloadUbiSource').click();assert.equal(ui.downloads.length,count+1);assert.deepEqual(Buffer.from(await ui.readBytes(ui.downloads.at(-1))),originals[0].bytes);
-    console.log('PASS direct MQTT Core Professional: CON bool, Broker String, Port, JSON, reverse role, untouched original');
+    console.log('PASS MQTT Core Professional: CON bool, Port, protected Broker reference, JSON, reverse role and original bytes');
     await open(originals[1]);variablesVisible();settingsAvailable();
     const ntpMultiple = $('allowMultipleInstances').checked;
     $('allowMultipleInstances').click();assert.equal(ui.status().error,false,ui.status().text);
     generated=await generate();assert.equal(parseUbi(win,generated.xml).isUseItOnce,ntpMultiple);
-    for(const [key,value] of Object.entries({NET_KIND:'2',NET_NUM:'1',SERVER:'pool.ntp.org',PERIOD_S:'3600',TIMEOUT_MS:'3000',UTC_MIN:'120',DST_MODE:'0'})){
+    for (const key of ['NET_KIND','NET_NUM']) await denied(key,/альтернативной ветви/);
+    await denied('SERVER',/неизвестная сигнатура.*ссылке/i);
+    const values={PERIOD_S:'3600',TIMEOUT_MS:'3000',UTC_MIN:'120',DST_MODE:'0'};
+    for(const [key,value] of Object.entries(values)){
       edit(key);role('parameter');$('editDefault').value=value;save();checkRole(key,'parameter');
     }
-    generated=await generate();ubi=parseUbi(win,generated.xml);assert.equal(ubi.inputs.length,2);assert.equal(ubi.outputs.length,14);assert.equal(ubi.params.length,7);assert.equal(ubi.isUseItOnce,ntpMultiple);
-    for(const key of ['NET_KIND','NET_NUM','SERVER','PERIOD_S','TIMEOUT_MS','UTC_MIN','DST_MODE'])assert.ok(ubi.section('loop','display').includes('<PAR:'+key+'>'),key);
-    edit('SERVER');role('input');save();generated=await generate();ubi=parseUbi(win,generated.xml);assert.equal(ubi.inputs.length,3);assert.equal(ubi.params.length,6);assert.ok(ubi.section('loop','display').includes('<IO:SERVER>'));
-    console.log('PASS direct NTP Professional: 9 → 2 inputs + 7 parameters, reverse role');
+    generated=await generate();ubi=parseUbi(win,generated.xml);assert.equal(ubi.inputs.length,5);assert.equal(ubi.outputs.length,14);assert.equal(ubi.params.length,4);assert.equal(ubi.isUseItOnce,ntpMultiple);
+    for(const key of Object.keys(values))assert.ok(ubi.section('loop','display').includes('<PAR:'+key+'>'),key);
+    for(const key of ['NET_KIND','NET_NUM','SERVER'])assert.ok(ubi.section('loop','display').includes('<IO:'+key+'>'),key);
+    edit('PERIOD_S');role('input');save();generated=await generate();ubi=parseUbi(win,generated.xml);assert.equal(ubi.inputs.length,6);assert.equal(ubi.params.length,3);assert.ok(ubi.section('loop','display').includes('<IO:PERIOD_S>'));
+    console.log('PASS NTP Professional: 9 → 5 inputs + 4 parameters, reverse role and protected branches');
     await open(originals[2]);variablesVisible();settingsAvailable();edit('CON');role('parameter');$('editAlias').value='CON';$('editDefault').value='false';save();checkRole('CON','parameter');
     generated=await generate();ubi=parseUbi(win,generated.xml);assert.equal(ubi.inputs.length,11);assert.equal(ubi.params.length,1);
     console.log('PASS Basic existing flow');

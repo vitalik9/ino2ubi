@@ -1,0 +1,3251 @@
+[
+  {
+    "sample": "LCD_Custom_Char_InToJon_v1.2.ubi",
+    "blocks": [
+      {
+        "name": "LCD Custom Char InToJon",
+        "before": 2,
+        "after": 0,
+        "remaining": [],
+        "preview": [],
+        "conditions": [
+          {
+            "name": "Reload_Enabled",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "Use_Reload",
+                "operator": "==",
+                "value": true,
+                "not": false,
+                "nativeValueType": "BooleanDataType"
+              }
+            ],
+            "fromIno": true
+          }
+        ],
+        "visibility": [
+          {
+            "name": "in_reload",
+            "condition": "Reload_Enabled",
+            "mode": "true"
+          }
+        ],
+        "variants": [
+          {
+            "value": false,
+            "active": [],
+            "inactive": [
+              846
+            ],
+            "source": "// Реконструкция INO по выбранным нативным условиям FLProg\nchar out_char; // out: Char\nbyte Char_ID = 0; // par: Char_ID\nString Char_Bits = \"00000,01010,11111,11111,11111,01110,00100,00000\"; // par: Char_Bits\nbyte LCD_ID = 1; // par: LCD_ID\nbool Use_Reload = false; // par: Use_Reload\nuint8_t ITJ_data[8] = {0};\nbool ITJ_valid = false;\nbool ITJ_loaded = false;\nbool ITJ_pending = false;\nbool ITJ_parseChar(const char* bits, uint8_t* data)\n{\n    if (!bits || !data) return false;\n\n    for (uint8_t row = 0; row < 8; row++)\n    {\n        uint8_t value = 0;\n\n        for (uint8_t col = 0; col < 5; col++)\n        {\n            if (*bits != '0' && *bits != '1')\n                return false;\n\n            value = (value << 1) | (*bits - '0');\n            bits++;\n        }\n\n        data[row] = value;\n\n        if (row < 7)\n        {\n            if (*bits != ',') return false;\n            bits++;\n        }\n    }\n\n    return *bits == '\\0';\n}\nvoid setup() {\nITJ_valid = ITJ_parseChar(\n    Char_Bits,\n    ITJ_data\n);\n\nITJ_loaded = false;\n}\nvoid loop() {\n{\n    uint8_t lcd = LCD_ID;\n    uint8_t slot = Char_ID;\n    uint8_t activeLCD = 0;\n\n    static uint8_t lastActive = 0;\n    static uint32_t activeSince = 0;\n\n    out_char = ' ';\n\n    if (RT_HW_lcd44780.checkNum(lcd))\n    {\n        auto* base = RT_HW_lcd44780.ptr[lcd];\n        uint8_t lcdDir = base->dir;\n\n        if (lcdDir != 90 && lcdDir != 60)\n        {\n            ITJ_loaded = false;\n        }\n\n        if (lcdDir == 90 && base->extEN)\n        {\n            activeLCD = lcd;\n        }\n        else if (lcdDir == 60 &&\n                 (base->mi == 'I' || base->mi == 'i'))\n        {\n            for (uint8_t n = 1; n <= 15; n++)\n            {\n                if (!RT_HW_lcd44780.checkNum(n))\n                    continue;\n\n                auto* dev = RT_HW_lcd44780.ptr[n];\n\n                if (dev->mi == base->mi &&\n                    dev->dvI.addr == base->dvI.addr &&\n                    dev->dvI.bus == base->dvI.bus &&\n                    dev->dvI.expander == base->dvI.expander &&\n                    dev->dvI.channel == base->dvI.channel &&\n                    dev->dir == 90 &&\n                    dev->extEN)\n                {\n                    activeLCD = n;\n                    break;\n                }\n            }\n        }\n\n        if (activeLCD != lastActive)\n        {\n            lastActive = activeLCD;\n            activeSince = millis();\n        }\n\n        if (ITJ_valid && slot < 8)\n        {\n            if (activeLCD != 0 &&\n                (uint32_t)(millis() - activeSince) >= 5 &&\n                (!ITJ_loaded ||\n                  ITJ_pending) &&\n                RT_HW_lcd44780.getBusy(activeLCD))\n            {\n                bool ok = RT_HW_lcd44780.deviceSend(\n                    activeLCD, 1,\n                    0x40 | (slot << 3), 'I', 50\n                );\n\n                for (uint8_t i = 0; i < 8 && ok; i++)\n                {\n                    ok = RT_HW_lcd44780.deviceSend(\n                        activeLCD, 1,\n                        ITJ_data[i],\n                        'D', 50\n                    );\n\n                    if (RT_HW_lcd44780.ptr[activeLCD]->codeErr)\n                        ok = false;\n                }\n\n                bool restored = RT_HW_lcd44780.deviceSend(\n                    activeLCD, 1, 0x80, 'I', 50\n                );\n\n                ITJ_loaded =\n                    ok && restored &&\n                    !RT_HW_lcd44780.ptr[activeLCD]->codeErr;\n\n                if (ITJ_loaded)\n                {\n                    ITJ_pending = false;\n                }\n\n                RT_HW_lcd44780.clearBusy(activeLCD);\n            }\n\n            if (ITJ_loaded)\n            {\n                out_char = (char)slot;\n            }\n        }\n    }\n    else\n    {\n        ITJ_loaded = false;\n        lastActive = 0;\n    }\n}\n}"
+          },
+          {
+            "value": true,
+            "active": [
+              846
+            ],
+            "inactive": [],
+            "source": "// Реконструкция INO по выбранным нативным условиям FLProg\nbool in_reload; // in: Reload\nchar out_char; // out: Char\nbyte Char_ID = 0; // par: Char_ID\nString Char_Bits = \"00000,01010,11111,11111,11111,01110,00100,00000\"; // par: Char_Bits\nbyte LCD_ID = 1; // par: LCD_ID\nbool Use_Reload = true; // par: Use_Reload\nuint8_t ITJ_data[8] = {0};\nbool ITJ_valid = false;\nbool ITJ_loaded = false;\nbool ITJ_pending = false;\nbool ITJ_parseChar(const char* bits, uint8_t* data)\n{\n    if (!bits || !data) return false;\n\n    for (uint8_t row = 0; row < 8; row++)\n    {\n        uint8_t value = 0;\n\n        for (uint8_t col = 0; col < 5; col++)\n        {\n            if (*bits != '0' && *bits != '1')\n                return false;\n\n            value = (value << 1) | (*bits - '0');\n            bits++;\n        }\n\n        data[row] = value;\n\n        if (row < 7)\n        {\n            if (*bits != ',') return false;\n            bits++;\n        }\n    }\n\n    return *bits == '\\0';\n}\nvoid setup() {\nITJ_valid = ITJ_parseChar(\n    Char_Bits,\n    ITJ_data\n);\n\nITJ_loaded = false;\n}\nvoid loop() {\n{\n    static bool ITJ_prevReload = false;\n\n    bool reloadNow = in_reload;\n\n    if (reloadNow && !ITJ_prevReload)\n    {\n        ITJ_pending = true;\n    }\n\n    ITJ_prevReload = reloadNow;\n}\n{\n    uint8_t lcd = LCD_ID;\n    uint8_t slot = Char_ID;\n    uint8_t activeLCD = 0;\n\n    static uint8_t lastActive = 0;\n    static uint32_t activeSince = 0;\n\n    out_char = ' ';\n\n    if (RT_HW_lcd44780.checkNum(lcd))\n    {\n        auto* base = RT_HW_lcd44780.ptr[lcd];\n        uint8_t lcdDir = base->dir;\n\n        if (lcdDir != 90 && lcdDir != 60)\n        {\n            ITJ_loaded = false;\n        }\n\n        if (lcdDir == 90 && base->extEN)\n        {\n            activeLCD = lcd;\n        }\n        else if (lcdDir == 60 &&\n                 (base->mi == 'I' || base->mi == 'i'))\n        {\n            for (uint8_t n = 1; n <= 15; n++)\n            {\n                if (!RT_HW_lcd44780.checkNum(n))\n                    continue;\n\n                auto* dev = RT_HW_lcd44780.ptr[n];\n\n                if (dev->mi == base->mi &&\n                    dev->dvI.addr == base->dvI.addr &&\n                    dev->dvI.bus == base->dvI.bus &&\n                    dev->dvI.expander == base->dvI.expander &&\n                    dev->dvI.channel == base->dvI.channel &&\n                    dev->dir == 90 &&\n                    dev->extEN)\n                {\n                    activeLCD = n;\n                    break;\n                }\n            }\n        }\n\n        if (activeLCD != lastActive)\n        {\n            lastActive = activeLCD;\n            activeSince = millis();\n        }\n\n        if (ITJ_valid && slot < 8)\n        {\n            if (activeLCD != 0 &&\n                (uint32_t)(millis() - activeSince) >= 5 &&\n                (!ITJ_loaded ||\n                  ITJ_pending) &&\n                RT_HW_lcd44780.getBusy(activeLCD))\n            {\n                bool ok = RT_HW_lcd44780.deviceSend(\n                    activeLCD, 1,\n                    0x40 | (slot << 3), 'I', 50\n                );\n\n                for (uint8_t i = 0; i < 8 && ok; i++)\n                {\n                    ok = RT_HW_lcd44780.deviceSend(\n                        activeLCD, 1,\n                        ITJ_data[i],\n                        'D', 50\n                    );\n\n                    if (RT_HW_lcd44780.ptr[activeLCD]->codeErr)\n                        ok = false;\n                }\n\n                bool restored = RT_HW_lcd44780.deviceSend(\n                    activeLCD, 1, 0x80, 'I', 50\n                );\n\n                ITJ_loaded =\n                    ok && restored &&\n                    !RT_HW_lcd44780.ptr[activeLCD]->codeErr;\n\n                if (ITJ_loaded)\n                {\n                    ITJ_pending = false;\n                }\n\n                RT_HW_lcd44780.clearBusy(activeLCD);\n            }\n\n            if (ITJ_loaded)\n            {\n                out_char = (char)slot;\n            }\n        }\n    }\n    else\n    {\n        ITJ_loaded = false;\n        lastActive = 0;\n    }\n}\n}"
+          }
+        ],
+        "deferredReconstruction": [],
+        "deferredPreview": [],
+        "portableFragments": [
+          {
+            "name": "CharReload",
+            "section": "loop",
+            "position": "insert",
+            "conditionType": "true",
+            "nativeKey": 846
+          },
+          {
+            "name": "CharLoop",
+            "section": "loop",
+            "position": "insert",
+            "conditionType": "none",
+            "nativeKey": 1037
+          }
+        ]
+      }
+    ],
+    "parserDiagnostics": [],
+    "nativeExport": "PASS"
+  },
+  {
+    "sample": "ESP-NOW_v1.3_(Code_-_Professional).ubi",
+    "blocks": [
+      {
+        "name": "SendNOW",
+        "before": 26,
+        "after": 25,
+        "remaining": [
+          "Фрагмент «Упаковка bool» восстановлен не полностью. Исходные теги доступны при нативном экспорте.",
+          "Фрагмент «Упаковка byte» восстановлен не полностью. Исходные теги доступны при нативном экспорте.",
+          "Фрагмент «Упаковка char» восстановлен не полностью. Исходные теги доступны при нативном экспорте.",
+          "Фрагмент «Упаковка int» восстановлен не полностью. Исходные теги доступны при нативном экспорте.",
+          "Фрагмент «Упаковка long» восстановлен не полностью. Исходные теги доступны при нативном экспорте.",
+          "Фрагмент «Упаковка ulong» восстановлен не полностью. Исходные теги доступны при нативном экспорте.",
+          "Фрагмент «Упаковка float» восстановлен не полностью. Исходные теги доступны при нативном экспорте.",
+          "Фрагмент «Упаковка string» восстановлен не полностью. Исходные теги доступны при нативном экспорте.",
+          "Фрагмент «Проверка фронта SND» восстановлен не полностью. Исходные теги доступны при нативном экспорте.",
+          "Фрагмент «Регистрация пира SendNOW» (setup/stop) сохранён отдельно.",
+          "Фрагмент «Подготовка пакета SendNOW» (loop/insert) сохранён отдельно.",
+          "Фрагмент «Упаковка bool» (loop/insert, условие генерации) сохранён отдельно.",
+          "Фрагмент «Упаковка byte» (loop/insert, условие генерации) сохранён отдельно.",
+          "Фрагмент «Упаковка char» (loop/insert, условие генерации) сохранён отдельно.",
+          "Фрагмент «Упаковка int» (loop/insert, условие генерации) сохранён отдельно.",
+          "Фрагмент «Упаковка long» (loop/insert, условие генерации) сохранён отдельно.",
+          "Фрагмент «Упаковка ulong» (loop/insert, условие генерации) сохранён отдельно.",
+          "Фрагмент «Упаковка float» (loop/insert, условие генерации) сохранён отдельно.",
+          "Фрагмент «Упаковка string» (loop/insert, условие генерации) сохранён отдельно.",
+          "Фрагмент «Инициализация флага триггера» (loop/insert) сохранён отдельно.",
+          "Фрагмент «Проверка фронта SND» (loop/insert, условие генерации) сохранён отдельно.",
+          "Фрагмент «Проверка изменения IN» (loop/insert, условие генерации) сохранён отдельно.",
+          "Фрагмент «Постановка пакета в очередь TX» (loop/insert) сохранён отдельно.",
+          "Общий код контейнера сохранён отдельно.",
+          "Параметры или условия общего контейнера требуют нативного контекста."
+        ],
+        "preview": [
+          "Подключение библиотек ESP-NOW · особое размещение нативного фрагмента · SIXX 19",
+          "Очереди RX/TX с критическими секциями и колбэки ESP-NOW · не все нативные ссылки разрешены · SIXX 84",
+          "Инициализация стека ESP-NOW · порядок выполнения общей секции требует контекста FLProg · SIXX 3513",
+          "Упаковка float · не все нативные ссылки разрешены · SIXX 4780",
+          "Проверка фронта SND · не все нативные ссылки разрешены · SIXX 5054",
+          "SIXX 84, тег 129, объект — · UUID: неподтверждённое имя макроса в директиве #define",
+          "SIXX 84, тег 129, объект — · UUID: неподтверждённое имя макроса в директиве #define",
+          "SIXX 4780, тег 4784, объект — · специальный или неизвестный нативный тег",
+          "SIXX 4780, тег 4784, объект — · специальный или неизвестный нативный тег",
+          "SIXX 5054, тег 4183, объект — · специальный или неизвестный нативный тег",
+          "SIXX 5054, тег 4183, объект — · специальный или неизвестный нативный тег",
+          "SIXX 5054, тег 4183, объект — · специальный или неизвестный нативный тег",
+          "SIXX 2234, тег 129 · нет подтверждённого объявления UUID «espnow_apStartedByUs» в активной области",
+          "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_inited» в активной области",
+          "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «ESPNOW_RX_QSIZE» в активной области",
+          "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_rxQ» в активной области",
+          "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «ESPNOW_TX_QSIZE» в активной области",
+          "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_txQ» в активной области",
+          "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_applyRadioCfg» в активной области",
+          "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_onRecv» в активной области",
+          "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_onSent» в активной области",
+          "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_processTx» в активной области",
+          "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «ESPNOW_LOCK» в активной области",
+          "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «ESPNOW_UNLOCK» в активной области",
+          "SIXX 3599, тег 129 · нет подтверждённого объявления UUID «espnow_msg_t» в активной области",
+          "SIXX 3599, тег 129 · нет подтверждённого объявления UUID «espnow_inited» в активной области",
+          "SIXX 3948, тег 129 · нет подтверждённого объявления UUID «espnow_parseMac» в активной области",
+          "SIXX 5272, тег 129 · нет подтверждённого объявления UUID «espnow_enqueueTx» в активной области",
+          "SIXX 5272, тег 129 · нет подтверждённого объявления UUID «espnow_processTx» в активной области",
+          "SIXX 4034, тег 129 · нет подтверждённого объявления UUID «espnow_maintain» в активной области",
+          "SIXX 4034, тег 3610 · нет подтверждённого объявления UUID «instDone» в активной области",
+          "SIXX 4034, тег 3610 · нет подтверждённого объявления UUID «instOk» в активной области",
+          "SIXX 4034, тег 3610 · нет подтверждённого объявления UUID «txMsg» в активной области"
+        ],
+        "conditions": [
+          {
+            "name": "Тип данных: bool",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_15",
+                "operator": "==",
+                "value": "bool",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Тип данных: byte",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_15",
+                "operator": "==",
+                "value": "byte",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Тип данных: char",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_15",
+                "operator": "==",
+                "value": "char",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Тип данных: int",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_15",
+                "operator": "==",
+                "value": "int",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Тип данных: long",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_15",
+                "operator": "==",
+                "value": "long",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Тип данных: ulong",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_15",
+                "operator": "==",
+                "value": "ulong",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Тип данных: float",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_15",
+                "operator": "==",
+                "value": "float",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Тип данных: string",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_15",
+                "operator": "==",
+                "value": "string",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Нужен вход SND",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_14",
+                "operator": "!=",
+                "value": "CHANGE",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Триггер по изменению",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_14",
+                "operator": "!=",
+                "value": "EDGE",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          }
+        ],
+        "visibility": [
+          {
+            "name": "Send",
+            "condition": "Нужен вход SND",
+            "mode": "true"
+          },
+          {
+            "name": "Data_bool",
+            "condition": "Тип данных: bool",
+            "mode": "true"
+          },
+          {
+            "name": "Data_byte",
+            "condition": "Тип данных: byte",
+            "mode": "true"
+          },
+          {
+            "name": "Data_char",
+            "condition": "Тип данных: char",
+            "mode": "true"
+          },
+          {
+            "name": "Data_int",
+            "condition": "Тип данных: int",
+            "mode": "true"
+          },
+          {
+            "name": "Data_long",
+            "condition": "Тип данных: long",
+            "mode": "true"
+          },
+          {
+            "name": "Data_ulong",
+            "condition": "Тип данных: ulong",
+            "mode": "true"
+          },
+          {
+            "name": "Data_float",
+            "condition": "Тип данных: float",
+            "mode": "true"
+          },
+          {
+            "name": "Data_string",
+            "condition": "Тип данных: string",
+            "mode": "true"
+          }
+        ],
+        "variants": [
+          {
+            "value": "bool",
+            "visibility": [
+              {
+                "key": 4096,
+                "name": "AP только при сети",
+                "active": true
+              },
+              {
+                "key": 3184,
+                "name": "Ключ шифрования",
+                "active": false
+              },
+              {
+                "key": 9491,
+                "name": "SND",
+                "active": true
+              },
+              {
+                "key": 7825,
+                "name": "IN",
+                "active": true
+              },
+              {
+                "key": 8049,
+                "name": "IN",
+                "active": false
+              },
+              {
+                "key": 8197,
+                "name": "IN",
+                "active": false
+              },
+              {
+                "key": 8351,
+                "name": "IN",
+                "active": false
+              },
+              {
+                "key": 8551,
+                "name": "IN",
+                "active": false
+              },
+              {
+                "key": 8751,
+                "name": "IN",
+                "active": false
+              },
+              {
+                "key": 8951,
+                "name": "IN",
+                "active": false
+              },
+              {
+                "key": 9143,
+                "name": "IN",
+                "active": false
+              }
+            ],
+            "unresolved": [
+              20,
+              115,
+              6481,
+              7803,
+              9471,
+              3988,
+              5426,
+              6654,
+              7343,
+              9905,
+              7524
+            ]
+          },
+          {
+            "value": "float",
+            "visibility": [
+              {
+                "key": 4096,
+                "name": "AP только при сети",
+                "active": true
+              },
+              {
+                "key": 3184,
+                "name": "Ключ шифрования",
+                "active": false
+              },
+              {
+                "key": 9491,
+                "name": "SND",
+                "active": true
+              },
+              {
+                "key": 7825,
+                "name": "IN",
+                "active": false
+              },
+              {
+                "key": 8049,
+                "name": "IN",
+                "active": false
+              },
+              {
+                "key": 8197,
+                "name": "IN",
+                "active": false
+              },
+              {
+                "key": 8351,
+                "name": "IN",
+                "active": false
+              },
+              {
+                "key": 8551,
+                "name": "IN",
+                "active": false
+              },
+              {
+                "key": 8751,
+                "name": "IN",
+                "active": false
+              },
+              {
+                "key": 8951,
+                "name": "IN",
+                "active": true
+              },
+              {
+                "key": 9143,
+                "name": "IN",
+                "active": false
+              }
+            ],
+            "unresolved": [
+              20,
+              115,
+              6481,
+              8927,
+              9471,
+              3988,
+              5426,
+              6654,
+              7343,
+              9905,
+              7524
+            ]
+          },
+          {
+            "value": "string",
+            "visibility": [
+              {
+                "key": 4096,
+                "name": "AP только при сети",
+                "active": true
+              },
+              {
+                "key": 3184,
+                "name": "Ключ шифрования",
+                "active": false
+              },
+              {
+                "key": 9491,
+                "name": "SND",
+                "active": true
+              },
+              {
+                "key": 7825,
+                "name": "IN",
+                "active": false
+              },
+              {
+                "key": 8049,
+                "name": "IN",
+                "active": false
+              },
+              {
+                "key": 8197,
+                "name": "IN",
+                "active": false
+              },
+              {
+                "key": 8351,
+                "name": "IN",
+                "active": false
+              },
+              {
+                "key": 8551,
+                "name": "IN",
+                "active": false
+              },
+              {
+                "key": 8751,
+                "name": "IN",
+                "active": false
+              },
+              {
+                "key": 8951,
+                "name": "IN",
+                "active": false
+              },
+              {
+                "key": 9143,
+                "name": "IN",
+                "active": true
+              }
+            ],
+            "unresolved": [
+              20,
+              115,
+              6481,
+              9121,
+              9471,
+              3988,
+              5426,
+              6654,
+              7343,
+              9905,
+              7524
+            ]
+          }
+        ],
+        "deferredReconstruction": [
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Упаковка bool» восстановлен не полностью. Исходные теги доступны при нативном экспорте."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Упаковка byte» восстановлен не полностью. Исходные теги доступны при нативном экспорте."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Упаковка char» восстановлен не полностью. Исходные теги доступны при нативном экспорте."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Упаковка int» восстановлен не полностью. Исходные теги доступны при нативном экспорте."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Упаковка long» восстановлен не полностью. Исходные теги доступны при нативном экспорте."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Упаковка ulong» восстановлен не полностью. Исходные теги доступны при нативном экспорте."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Упаковка float» восстановлен не полностью. Исходные теги доступны при нативном экспорте."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Упаковка string» восстановлен не полностью. Исходные теги доступны при нативном экспорте."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Проверка фронта SND» восстановлен не полностью. Исходные теги доступны при нативном экспорте."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Регистрация пира SendNOW» (setup/stop) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Подготовка пакета SendNOW» (loop/insert) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Упаковка bool» (loop/insert, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Упаковка byte» (loop/insert, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Упаковка char» (loop/insert, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Упаковка int» (loop/insert, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Упаковка long» (loop/insert, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Упаковка ulong» (loop/insert, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Упаковка float» (loop/insert, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Упаковка string» (loop/insert, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Инициализация флага триггера» (loop/insert) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Проверка фронта SND» (loop/insert, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Проверка изменения IN» (loop/insert, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Постановка пакета в очередь TX» (loop/insert) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Общий код контейнера сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Параметры или условия общего контейнера требуют нативного контекста."
+          }
+        ],
+        "deferredPreview": [
+          {
+            "stage": "33.1.3",
+            "message": "Подключение библиотек ESP-NOW · особое размещение нативного фрагмента · SIXX 19"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Очереди RX/TX с критическими секциями и колбэки ESP-NOW · не все нативные ссылки разрешены · SIXX 84"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Инициализация стека ESP-NOW · порядок выполнения общей секции требует контекста FLProg · SIXX 3513"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Упаковка float · не все нативные ссылки разрешены · SIXX 4780"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Проверка фронта SND · не все нативные ссылки разрешены · SIXX 5054"
+          },
+          {
+            "stage": "33.1.4",
+            "message": "SIXX 84, тег 129, объект — · UUID: неподтверждённое имя макроса в директиве #define"
+          },
+          {
+            "stage": "33.1.4",
+            "message": "SIXX 84, тег 129, объект — · UUID: неподтверждённое имя макроса в директиве #define"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 4780, тег 4784, объект — · специальный или неизвестный нативный тег"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 4780, тег 4784, объект — · специальный или неизвестный нативный тег"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 5054, тег 4183, объект — · специальный или неизвестный нативный тег"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 5054, тег 4183, объект — · специальный или неизвестный нативный тег"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 5054, тег 4183, объект — · специальный или неизвестный нативный тег"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 2234, тег 129 · нет подтверждённого объявления UUID «espnow_apStartedByUs» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_inited» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «ESPNOW_RX_QSIZE» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_rxQ» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «ESPNOW_TX_QSIZE» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_txQ» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_applyRadioCfg» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_onRecv» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_onSent» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_processTx» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «ESPNOW_LOCK» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «ESPNOW_UNLOCK» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 3599, тег 129 · нет подтверждённого объявления UUID «espnow_msg_t» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 3599, тег 129 · нет подтверждённого объявления UUID «espnow_inited» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 3948, тег 129 · нет подтверждённого объявления UUID «espnow_parseMac» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 5272, тег 129 · нет подтверждённого объявления UUID «espnow_enqueueTx» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 5272, тег 129 · нет подтверждённого объявления UUID «espnow_processTx» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 4034, тег 129 · нет подтверждённого объявления UUID «espnow_maintain» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 4034, тег 3610 · нет подтверждённого объявления UUID «instDone» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 4034, тег 3610 · нет подтверждённого объявления UUID «instOk» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 4034, тег 3610 · нет подтверждённого объявления UUID «txMsg» в активной области"
+          }
+        ],
+        "portableFragments": []
+      },
+      {
+        "name": "RecNOW",
+        "before": 21,
+        "after": 17,
+        "remaining": [
+          "Фрагмент «Переменные экземпляра RecNOW» (declare/stop) сохранён отдельно.",
+          "Фрагмент «Обслуживание стека и регистрация пира RecNOW» (loop/insert) сохранён отдельно.",
+          "Фрагмент «Обновление своего MAC в цикле» (loop/insert, условие генерации) сохранён отдельно.",
+          "Фрагмент «Атомарное извлечение пакета из очереди RX» (loop/insert) сохранён отдельно.",
+          "Фрагмент «Распаковка bool» (loop/insert, условие генерации) сохранён отдельно.",
+          "Фрагмент «Распаковка byte» (loop/insert, условие генерации) сохранён отдельно.",
+          "Фрагмент «Распаковка char» (loop/insert, условие генерации) сохранён отдельно.",
+          "Фрагмент «Распаковка int» (loop/insert, условие генерации) сохранён отдельно.",
+          "Фрагмент «Распаковка long» (loop/insert, условие генерации) сохранён отдельно.",
+          "Фрагмент «Распаковка ulong» (loop/insert, условие генерации) сохранён отдельно.",
+          "Фрагмент «Распаковка float» (loop/insert, условие генерации) сохранён отдельно.",
+          "Фрагмент «Распаковка string» (loop/insert, условие генерации) сохранён отдельно.",
+          "Фрагмент «Обновление диагностики MAC, RSSI и PacketID» (loop/insert, условие генерации) сохранён отдельно.",
+          "Фрагмент «Освобождение слота и завершение приёма» (loop/insert) сохранён отдельно.",
+          "Фрагмент «Обновление выхода Online по таймауту» (loop/insert, условие генерации) сохранён отдельно.",
+          "Общий код контейнера сохранён отдельно.",
+          "Параметры или условия общего контейнера требуют нативного контекста."
+        ],
+        "preview": [
+          "Подключение библиотек ESP-NOW · особое размещение нативного фрагмента · SIXX 19",
+          "Очереди RX/TX с критическими секциями и колбэки ESP-NOW · не все нативные ссылки разрешены · SIXX 84",
+          "Инициализация стека ESP-NOW · порядок выполнения общей секции требует контекста FLProg · SIXX 3513",
+          "SIXX 84, тег 129, объект — · UUID: неподтверждённое имя макроса в директиве #define",
+          "SIXX 84, тег 129, объект — · UUID: неподтверждённое имя макроса в директиве #define",
+          "SIXX 2234, тег 129 · нет подтверждённого объявления UUID «espnow_apStartedByUs» в активной области",
+          "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_inited» в активной области",
+          "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «ESPNOW_RX_QSIZE» в активной области",
+          "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_rxQ» в активной области",
+          "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «ESPNOW_TX_QSIZE» в активной области",
+          "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_txQ» в активной области",
+          "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_applyRadioCfg» в активной области",
+          "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_onRecv» в активной области",
+          "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_onSent» в активной области",
+          "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_processTx» в активной области",
+          "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «ESPNOW_LOCK» в активной области",
+          "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «ESPNOW_UNLOCK» в активной области",
+          "SIXX 5525, тег 129 · нет подтверждённого объявления UUID «espnow_msg_t» в активной области",
+          "SIXX 5866, тег 129 · нет подтверждённого объявления UUID «espnow_inited» в активной области",
+          "SIXX 6036, тег 129 · нет подтверждённого объявления UUID «ESPNOW_RX_QSIZE» в активной области",
+          "SIXX 6036, тег 129 · нет подтверждённого объявления UUID «ESPNOW_LOCK» в активной области",
+          "SIXX 6036, тег 129 · нет подтверждённого объявления UUID «espnow_rxQ» в активной области",
+          "SIXX 6036, тег 129 · нет подтверждённого объявления UUID «espnow_msg_t» в активной области",
+          "SIXX 6036, тег 129 · нет подтверждённого объявления UUID «ESPNOW_UNLOCK» в активной области",
+          "SIXX 7569, тег 129 · нет подтверждённого объявления UUID «ESPNOW_LOCK» в активной области",
+          "SIXX 7569, тег 129 · нет подтверждённого объявления UUID «espnow_rxQ» в активной области",
+          "SIXX 7569, тег 129 · нет подтверждённого объявления UUID «ESPNOW_UNLOCK» в активной области",
+          "SIXX 5702, тег 129 · нет подтверждённого объявления UUID «espnow_initStack» в активной области",
+          "SIXX 7160, тег 5536 · нет подтверждённого объявления UUID «rxCopy» в активной области",
+          "SIXX 7160, тег 5536 · нет подтверждённого объявления UUID «matched» в активной области"
+        ],
+        "conditions": [
+          {
+            "name": "Включён фильтр MAC",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_15",
+                "operator": "==",
+                "value": true,
+                "not": false,
+                "nativeValueType": "BooleanDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Включён контроль связи",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_20",
+                "operator": "==",
+                "value": true,
+                "not": false,
+                "nativeValueType": "BooleanDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Показать диагностику",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_22",
+                "operator": "==",
+                "value": true,
+                "not": false,
+                "nativeValueType": "BooleanDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Показать свой MAC",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_23",
+                "operator": "==",
+                "value": true,
+                "not": false,
+                "nativeValueType": "BooleanDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Приём типа: bool",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_18",
+                "operator": "==",
+                "value": "bool",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Приём типа: byte",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_18",
+                "operator": "==",
+                "value": "byte",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Приём типа: char",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_18",
+                "operator": "==",
+                "value": "char",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Приём типа: int",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_18",
+                "operator": "==",
+                "value": "int",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Приём типа: long",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_18",
+                "operator": "==",
+                "value": "long",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Приём типа: ulong",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_18",
+                "operator": "==",
+                "value": "ulong",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Приём типа: float",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_18",
+                "operator": "==",
+                "value": "float",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Приём типа: string",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_18",
+                "operator": "==",
+                "value": "string",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          }
+        ],
+        "visibility": [
+          {
+            "name": "ubi_output_2",
+            "condition": "Приём типа: bool",
+            "mode": "true"
+          },
+          {
+            "name": "byte",
+            "condition": "Приём типа: byte",
+            "mode": "true"
+          },
+          {
+            "name": "ubi_output_4",
+            "condition": "Приём типа: char",
+            "mode": "true"
+          },
+          {
+            "name": "ubi_output_5",
+            "condition": "Приём типа: int",
+            "mode": "true"
+          },
+          {
+            "name": "ubi_output_6",
+            "condition": "Приём типа: long",
+            "mode": "true"
+          },
+          {
+            "name": "ulong",
+            "condition": "Приём типа: ulong",
+            "mode": "true"
+          },
+          {
+            "name": "ubi_output_8",
+            "condition": "Приём типа: float",
+            "mode": "true"
+          },
+          {
+            "name": "string",
+            "condition": "Приём типа: string",
+            "mode": "true"
+          },
+          {
+            "name": "Online",
+            "condition": "Включён контроль связи",
+            "mode": "true"
+          },
+          {
+            "name": "SenderMAC",
+            "condition": "Показать диагностику",
+            "mode": "true"
+          },
+          {
+            "name": "RSSI",
+            "condition": "Показать диагностику",
+            "mode": "true"
+          },
+          {
+            "name": "RxPacketID",
+            "condition": "Показать диагностику",
+            "mode": "true"
+          },
+          {
+            "name": "OwnMAC",
+            "condition": "Показать свой MAC",
+            "mode": "true"
+          },
+          {
+            "name": "ubi_parameter_16",
+            "condition": "Включён фильтр MAC",
+            "mode": "true"
+          },
+          {
+            "name": "ubi_parameter_21",
+            "condition": "Включён контроль связи",
+            "mode": "true"
+          }
+        ],
+        "deferredReconstruction": [
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Переменные экземпляра RecNOW» (declare/stop) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Обслуживание стека и регистрация пира RecNOW» (loop/insert) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Обновление своего MAC в цикле» (loop/insert, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Атомарное извлечение пакета из очереди RX» (loop/insert) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Распаковка bool» (loop/insert, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Распаковка byte» (loop/insert, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Распаковка char» (loop/insert, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Распаковка int» (loop/insert, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Распаковка long» (loop/insert, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Распаковка ulong» (loop/insert, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Распаковка float» (loop/insert, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Распаковка string» (loop/insert, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Обновление диагностики MAC, RSSI и PacketID» (loop/insert, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Освобождение слота и завершение приёма» (loop/insert) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Обновление выхода Online по таймауту» (loop/insert, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Общий код контейнера сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Параметры или условия общего контейнера требуют нативного контекста."
+          }
+        ],
+        "deferredPreview": [
+          {
+            "stage": "33.1.3",
+            "message": "Подключение библиотек ESP-NOW · особое размещение нативного фрагмента · SIXX 19"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Очереди RX/TX с критическими секциями и колбэки ESP-NOW · не все нативные ссылки разрешены · SIXX 84"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Инициализация стека ESP-NOW · порядок выполнения общей секции требует контекста FLProg · SIXX 3513"
+          },
+          {
+            "stage": "33.1.4",
+            "message": "SIXX 84, тег 129, объект — · UUID: неподтверждённое имя макроса в директиве #define"
+          },
+          {
+            "stage": "33.1.4",
+            "message": "SIXX 84, тег 129, объект — · UUID: неподтверждённое имя макроса в директиве #define"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 2234, тег 129 · нет подтверждённого объявления UUID «espnow_apStartedByUs» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_inited» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «ESPNOW_RX_QSIZE» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_rxQ» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «ESPNOW_TX_QSIZE» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_txQ» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_applyRadioCfg» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_onRecv» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_onSent» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «espnow_processTx» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «ESPNOW_LOCK» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 2984, тег 129 · нет подтверждённого объявления UUID «ESPNOW_UNLOCK» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 5525, тег 129 · нет подтверждённого объявления UUID «espnow_msg_t» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 5866, тег 129 · нет подтверждённого объявления UUID «espnow_inited» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 6036, тег 129 · нет подтверждённого объявления UUID «ESPNOW_RX_QSIZE» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 6036, тег 129 · нет подтверждённого объявления UUID «ESPNOW_LOCK» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 6036, тег 129 · нет подтверждённого объявления UUID «espnow_rxQ» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 6036, тег 129 · нет подтверждённого объявления UUID «espnow_msg_t» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 6036, тег 129 · нет подтверждённого объявления UUID «ESPNOW_UNLOCK» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 7569, тег 129 · нет подтверждённого объявления UUID «ESPNOW_LOCK» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 7569, тег 129 · нет подтверждённого объявления UUID «espnow_rxQ» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 7569, тег 129 · нет подтверждённого объявления UUID «ESPNOW_UNLOCK» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 5702, тег 129 · нет подтверждённого объявления UUID «espnow_initStack» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 7160, тег 5536 · нет подтверждённого объявления UUID «rxCopy» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 7160, тег 5536 · нет подтверждённого объявления UUID «matched» в активной области"
+          }
+        ],
+        "portableFragments": [
+          {
+            "name": "Инициализация стека ESP-NOW в RecNOW",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "none",
+            "nativeKey": 10772
+          },
+          {
+            "name": "Инициализация фильтра MAC RecNOW",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "true",
+            "nativeKey": 10805
+          },
+          {
+            "name": "Чтение реального MAC устройства",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "true",
+            "nativeKey": 10965
+          }
+        ]
+      }
+    ],
+    "parserDiagnostics": [
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodeTemporaryVariablesTag",
+        "key": 7807,
+        "sixxId": "4183",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[3548]/items[3550]/UserCodeMultiBlockBlockInstance[3551]/codeData[3589]/loopSection[4023]/inseptPart[4031]/items[4033]/UserCodeMultiBlockCodePartsInstance[4179]/codeText[4181]/UserCodeMultiBlockEditorCodeObject[4182]/value[4183]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodeTemporaryVariablesTag",
+        "key": 7807,
+        "sixxId": "4183",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[3548]/items[3550]/UserCodeMultiBlockBlockInstance[3551]/codeData[3589]/loopSection[4023]/inseptPart[4031]/items[4033]/UserCodeMultiBlockCodePartsInstance[4179]/codeText[4181]/UserCodeMultiBlockEditorCodeObject[4182]/value[4183]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodeTemporaryVariablesTag",
+        "key": 8031,
+        "sixxId": "4314",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[3548]/items[3550]/UserCodeMultiBlockBlockInstance[3551]/codeData[3589]/loopSection[4023]/inseptPart[4031]/items[4033]/UserCodeMultiBlockCodePartsInstance[4310]/codeText[4312]/UserCodeMultiBlockEditorCodeObject[4313]/value[4314]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodeTemporaryVariablesTag",
+        "key": 8031,
+        "sixxId": "4314",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[3548]/items[3550]/UserCodeMultiBlockBlockInstance[3551]/codeData[3589]/loopSection[4023]/inseptPart[4031]/items[4033]/UserCodeMultiBlockCodePartsInstance[4310]/codeText[4312]/UserCodeMultiBlockEditorCodeObject[4313]/value[4314]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodeTemporaryVariablesTag",
+        "key": 8177,
+        "sixxId": "4388",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[3548]/items[3550]/UserCodeMultiBlockBlockInstance[3551]/codeData[3589]/loopSection[4023]/inseptPart[4031]/items[4033]/UserCodeMultiBlockCodePartsInstance[4384]/codeText[4386]/UserCodeMultiBlockEditorCodeObject[4387]/value[4388]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodeTemporaryVariablesTag",
+        "key": 8177,
+        "sixxId": "4388",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[3548]/items[3550]/UserCodeMultiBlockBlockInstance[3551]/codeData[3589]/loopSection[4023]/inseptPart[4031]/items[4033]/UserCodeMultiBlockCodePartsInstance[4384]/codeText[4386]/UserCodeMultiBlockEditorCodeObject[4387]/value[4388]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodeTemporaryVariablesTag",
+        "key": 8331,
+        "sixxId": "4469",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[3548]/items[3550]/UserCodeMultiBlockBlockInstance[3551]/codeData[3589]/loopSection[4023]/inseptPart[4031]/items[4033]/UserCodeMultiBlockCodePartsInstance[4465]/codeText[4467]/UserCodeMultiBlockEditorCodeObject[4468]/value[4469]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodeTemporaryVariablesTag",
+        "key": 8331,
+        "sixxId": "4469",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[3548]/items[3550]/UserCodeMultiBlockBlockInstance[3551]/codeData[3589]/loopSection[4023]/inseptPart[4031]/items[4033]/UserCodeMultiBlockCodePartsInstance[4465]/codeText[4467]/UserCodeMultiBlockEditorCodeObject[4468]/value[4469]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodeTemporaryVariablesTag",
+        "key": 8531,
+        "sixxId": "4574",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[3548]/items[3550]/UserCodeMultiBlockBlockInstance[3551]/codeData[3589]/loopSection[4023]/inseptPart[4031]/items[4033]/UserCodeMultiBlockCodePartsInstance[4570]/codeText[4572]/UserCodeMultiBlockEditorCodeObject[4573]/value[4574]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodeTemporaryVariablesTag",
+        "key": 8531,
+        "sixxId": "4574",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[3548]/items[3550]/UserCodeMultiBlockBlockInstance[3551]/codeData[3589]/loopSection[4023]/inseptPart[4031]/items[4033]/UserCodeMultiBlockCodePartsInstance[4570]/codeText[4572]/UserCodeMultiBlockEditorCodeObject[4573]/value[4574]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodeTemporaryVariablesTag",
+        "key": 8731,
+        "sixxId": "4679",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[3548]/items[3550]/UserCodeMultiBlockBlockInstance[3551]/codeData[3589]/loopSection[4023]/inseptPart[4031]/items[4033]/UserCodeMultiBlockCodePartsInstance[4675]/codeText[4677]/UserCodeMultiBlockEditorCodeObject[4678]/value[4679]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodeTemporaryVariablesTag",
+        "key": 8731,
+        "sixxId": "4679",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[3548]/items[3550]/UserCodeMultiBlockBlockInstance[3551]/codeData[3589]/loopSection[4023]/inseptPart[4031]/items[4033]/UserCodeMultiBlockCodePartsInstance[4675]/codeText[4677]/UserCodeMultiBlockEditorCodeObject[4678]/value[4679]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodeTemporaryVariablesTag",
+        "key": 8931,
+        "sixxId": "4784",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[3548]/items[3550]/UserCodeMultiBlockBlockInstance[3551]/codeData[3589]/loopSection[4023]/inseptPart[4031]/items[4033]/UserCodeMultiBlockCodePartsInstance[4780]/codeText[4782]/UserCodeMultiBlockEditorCodeObject[4783]/value[4784]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodeTemporaryVariablesTag",
+        "key": 8931,
+        "sixxId": "4784",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[3548]/items[3550]/UserCodeMultiBlockBlockInstance[3551]/codeData[3589]/loopSection[4023]/inseptPart[4031]/items[4033]/UserCodeMultiBlockCodePartsInstance[4780]/codeText[4782]/UserCodeMultiBlockEditorCodeObject[4783]/value[4784]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodeTemporaryVariablesTag",
+        "key": 9125,
+        "sixxId": "4885",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[3548]/items[3550]/UserCodeMultiBlockBlockInstance[3551]/codeData[3589]/loopSection[4023]/inseptPart[4031]/items[4033]/UserCodeMultiBlockCodePartsInstance[4881]/codeText[4883]/UserCodeMultiBlockEditorCodeObject[4884]/value[4885]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodeTemporaryVariablesTag",
+        "key": 9125,
+        "sixxId": "4885",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[3548]/items[3550]/UserCodeMultiBlockBlockInstance[3551]/codeData[3589]/loopSection[4023]/inseptPart[4031]/items[4033]/UserCodeMultiBlockCodePartsInstance[4881]/codeText[4883]/UserCodeMultiBlockEditorCodeObject[4884]/value[4885]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodeTemporaryVariablesTag",
+        "key": 9125,
+        "sixxId": "4885",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[3548]/items[3550]/UserCodeMultiBlockBlockInstance[3551]/codeData[3589]/loopSection[4023]/inseptPart[4031]/items[4033]/UserCodeMultiBlockCodePartsInstance[4881]/codeText[4883]/UserCodeMultiBlockEditorCodeObject[4884]/value[4885]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodeTemporaryVariablesTag",
+        "key": 7807,
+        "sixxId": "4183",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[3548]/items[3550]/UserCodeMultiBlockBlockInstance[3551]/codeData[3589]/loopSection[4023]/inseptPart[4031]/items[4033]/UserCodeMultiBlockCodePartsInstance[4179]/codeText[4181]/UserCodeMultiBlockEditorCodeObject[4182]/value[4183]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodeTemporaryVariablesTag",
+        "key": 7807,
+        "sixxId": "4183",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[3548]/items[3550]/UserCodeMultiBlockBlockInstance[3551]/codeData[3589]/loopSection[4023]/inseptPart[4031]/items[4033]/UserCodeMultiBlockCodePartsInstance[4179]/codeText[4181]/UserCodeMultiBlockEditorCodeObject[4182]/value[4183]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodeTemporaryVariablesTag",
+        "key": 7807,
+        "sixxId": "4183",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[3548]/items[3550]/UserCodeMultiBlockBlockInstance[3551]/codeData[3589]/loopSection[4023]/inseptPart[4031]/items[4033]/UserCodeMultiBlockCodePartsInstance[4179]/codeText[4181]/UserCodeMultiBlockEditorCodeObject[4182]/value[4183]"
+      }
+    ],
+    "nativeExport": "LEGACY-FAIL"
+  },
+  {
+    "sample": "FastPinMode_8266_v2.1_(Code_-_Professional).ubi",
+    "blocks": [
+      {
+        "name": "in_8266",
+        "before": 6,
+        "after": 6,
+        "remaining": [
+          "Фрагмент «320» восстановлен не полностью. Исходные теги доступны при нативном экспорте.",
+          "Фрагмент «452» восстановлен не полностью. Исходные теги доступны при нативном экспорте.",
+          "Фрагмент «Фрагмент UBI 187» (setup/start) сохранён отдельно.",
+          "Фрагмент «Фрагмент UBI 320» (setup/start) сохранён отдельно.",
+          "Фрагмент «Фрагмент UBI 452» (loop/insert) сохранён отдельно.",
+          "Общий код контейнера сохранён отдельно."
+        ],
+        "preview": [
+          "Фрагмент · особое размещение нативного фрагмента · SIXX 14",
+          "Фрагмент · порядок выполнения общей секции требует контекста FLProg · SIXX 69",
+          "Фрагмент · порядок выполнения общей секции требует контекста FLProg · SIXX 114",
+          "Фрагмент · не все нативные ссылки разрешены · SIXX 175",
+          "Фрагмент · не все нативные ссылки разрешены · SIXX 246",
+          "SIXX 175, тег 184, объект 186 · специальный или неизвестный нативный тег",
+          "SIXX 246, тег 263, объект 186 · специальный или неизвестный нативный тег"
+        ],
+        "conditions": [],
+        "visibility": [],
+        "deferredReconstruction": [
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «320» восстановлен не полностью. Исходные теги доступны при нативном экспорте."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «452» восстановлен не полностью. Исходные теги доступны при нативном экспорте."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Фрагмент UBI 187» (setup/start) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Фрагмент UBI 320» (setup/start) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Фрагмент UBI 452» (loop/insert) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Общий код контейнера сохранён отдельно."
+          }
+        ],
+        "deferredPreview": [
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент · особое размещение нативного фрагмента · SIXX 14"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент · порядок выполнения общей секции требует контекста FLProg · SIXX 69"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент · порядок выполнения общей секции требует контекста FLProg · SIXX 114"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент · не все нативные ссылки разрешены · SIXX 175"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент · не все нативные ссылки разрешены · SIXX 246"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 175, тег 184, объект 186 · специальный или неизвестный нативный тег"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 246, тег 263, объект 186 · специальный или неизвестный нативный тег"
+          }
+        ],
+        "portableFragments": []
+      },
+      {
+        "name": "Out_8266",
+        "before": 3,
+        "after": 3,
+        "remaining": [
+          "Фрагмент «729» восстановлен не полностью. Исходные теги доступны при нативном экспорте.",
+          "Фрагмент «Фрагмент UBI 729» (declare/stop) сохранён отдельно.",
+          "Общий код контейнера сохранён отдельно."
+        ],
+        "preview": [
+          "Фрагмент · особое размещение нативного фрагмента · SIXX 14",
+          "Фрагмент · порядок выполнения общей секции требует контекста FLProg · SIXX 69",
+          "Фрагмент · не все нативные ссылки разрешены · SIXX 389",
+          "SIXX 389, тег 398, объект 400 · специальный или неизвестный нативный тег",
+          "SIXX 429, тег 438 · нет подтверждённого объявления UUID «ubi_uuid_635_out» в активной области",
+          "SIXX 501, тег 510 · нет подтверждённого объявления UUID «ubi_uuid_635_out» в активной области"
+        ],
+        "conditions": [],
+        "visibility": [],
+        "deferredReconstruction": [
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «729» восстановлен не полностью. Исходные теги доступны при нативном экспорте."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Фрагмент UBI 729» (declare/stop) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Общий код контейнера сохранён отдельно."
+          }
+        ],
+        "deferredPreview": [
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент · особое размещение нативного фрагмента · SIXX 14"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент · порядок выполнения общей секции требует контекста FLProg · SIXX 69"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент · не все нативные ссылки разрешены · SIXX 389"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 389, тег 398, объект 400 · специальный или неизвестный нативный тег"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 429, тег 438 · нет подтверждённого объявления UUID «ubi_uuid_635_out» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 501, тег 510 · нет подтверждённого объявления UUID «ubi_uuid_635_out» в активной области"
+          }
+        ],
+        "portableFragments": []
+      },
+      {
+        "name": "Group_Out_8266",
+        "before": 23,
+        "after": 23,
+        "remaining": [
+          "Фрагмент «1165» восстановлен не полностью. Исходные теги доступны при нативном экспорте.",
+          "Фрагмент «2» восстановлен не полностью. Исходные теги доступны при нативном экспорте.",
+          "Фрагмент «3» восстановлен не полностью. Исходные теги доступны при нативном экспорте.",
+          "Фрагмент «4» восстановлен не полностью. Исходные теги доступны при нативном экспорте.",
+          "Фрагмент «5» восстановлен не полностью. Исходные теги доступны при нативном экспорте.",
+          "Фрагмент «6» восстановлен не полностью. Исходные теги доступны при нативном экспорте.",
+          "Фрагмент «7» восстановлен не полностью. Исходные теги доступны при нативном экспорте.",
+          "Фрагмент «8» восстановлен не полностью. Исходные теги доступны при нативном экспорте.",
+          "Фрагмент «9» восстановлен не полностью. Исходные теги доступны при нативном экспорте.",
+          "Фрагмент «10» восстановлен не полностью. Исходные теги доступны при нативном экспорте.",
+          "Фрагмент «Фрагмент UBI 1165» (declare/stop) сохранён отдельно.",
+          "Фрагмент «2» (declare/stop, условие генерации) сохранён отдельно.",
+          "Фрагмент «3» (declare/stop, условие генерации) сохранён отдельно.",
+          "Фрагмент «4» (declare/stop, условие генерации) сохранён отдельно.",
+          "Фрагмент «5» (declare/stop, условие генерации) сохранён отдельно.",
+          "Фрагмент «6» (declare/stop, условие генерации) сохранён отдельно.",
+          "Фрагмент «7» (declare/stop, условие генерации) сохранён отдельно.",
+          "Фрагмент «8» (declare/stop, условие генерации) сохранён отдельно.",
+          "Фрагмент «9» (declare/stop, условие генерации) сохранён отдельно.",
+          "Фрагмент «10» (declare/stop, условие генерации) сохранён отдельно.",
+          "Фрагмент «Фрагмент UBI 1891» (declare/stop) сохранён отдельно.",
+          "Общий код контейнера сохранён отдельно.",
+          "Условия генерации или видимости контактов и параметров требуют нативного контекста."
+        ],
+        "preview": [
+          "Фрагмент · особое размещение нативного фрагмента · SIXX 14",
+          "Фрагмент · порядок выполнения общей секции требует контекста FLProg · SIXX 69",
+          "Фрагмент · не все нативные ссылки разрешены · SIXX 613",
+          "SIXX 613, тег 655, объект 657 · специальный или неизвестный нативный тег",
+          "SIXX 993, тег 1024 · нет подтверждённого объявления UUID «ubi_uuid_1071_p» в активной области",
+          "SIXX 993, тег 1024 · нет подтверждённого объявления UUID «ubi_uuid_1071_grp» в активной области",
+          "SIXX 1106, тег 1115 · нет подтверждённого объявления UUID «ubi_uuid_1071_grp» в активной области",
+          "Выбранные фрагменты образуют незавершённую секцию C++. Используйте нативный просмотр."
+        ],
+        "conditions": [
+          {
+            "name": "_2",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_3",
+                "operator": "==",
+                "value": true,
+                "not": false,
+                "nativeValueType": "BooleanDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "_3",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_4",
+                "operator": "==",
+                "value": true,
+                "not": false,
+                "nativeValueType": "BooleanDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "_4",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_5",
+                "operator": "==",
+                "value": true,
+                "not": false,
+                "nativeValueType": "BooleanDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "_5",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_6",
+                "operator": "==",
+                "value": true,
+                "not": false,
+                "nativeValueType": "BooleanDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "_6",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_7",
+                "operator": "==",
+                "value": true,
+                "not": false,
+                "nativeValueType": "BooleanDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "_7",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_8",
+                "operator": "==",
+                "value": true,
+                "not": false,
+                "nativeValueType": "BooleanDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "_8",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_9",
+                "operator": "==",
+                "value": true,
+                "not": false,
+                "nativeValueType": "BooleanDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "_9",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_10",
+                "operator": "==",
+                "value": true,
+                "not": false,
+                "nativeValueType": "BooleanDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "_10",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_11",
+                "operator": "==",
+                "value": true,
+                "not": false,
+                "nativeValueType": "BooleanDataType"
+              }
+            ],
+            "fromIno": true
+          }
+        ],
+        "visibility": [],
+        "variants": [
+          {
+            "value": false,
+            "visibility": [
+              {
+                "key": 1276,
+                "name": "Выбрать пин_2",
+                "active": false
+              },
+              {
+                "key": 1346,
+                "name": "Выбрать пин_3",
+                "active": false
+              },
+              {
+                "key": 1416,
+                "name": "Выбрать пин_4",
+                "active": false
+              },
+              {
+                "key": 1486,
+                "name": "Выбрать пин_5",
+                "active": false
+              },
+              {
+                "key": 1556,
+                "name": "Выбрать пин_6",
+                "active": false
+              },
+              {
+                "key": 1626,
+                "name": "Выбрать пин_7",
+                "active": false
+              },
+              {
+                "key": 1696,
+                "name": "Выбрать пин_8",
+                "active": false
+              },
+              {
+                "key": 1766,
+                "name": "Выбрать пин_9",
+                "active": false
+              },
+              {
+                "key": 1836,
+                "name": "Выбрать пин_10",
+                "active": false
+              }
+            ],
+            "unresolved": [
+              14,
+              103,
+              1165,
+              1922,
+              2130,
+              1891
+            ]
+          },
+          {
+            "value": true,
+            "visibility": [
+              {
+                "key": 1276,
+                "name": "Выбрать пин_2",
+                "active": true
+              },
+              {
+                "key": 1346,
+                "name": "Выбрать пин_3",
+                "active": false
+              },
+              {
+                "key": 1416,
+                "name": "Выбрать пин_4",
+                "active": false
+              },
+              {
+                "key": 1486,
+                "name": "Выбрать пин_5",
+                "active": false
+              },
+              {
+                "key": 1556,
+                "name": "Выбрать пин_6",
+                "active": false
+              },
+              {
+                "key": 1626,
+                "name": "Выбрать пин_7",
+                "active": false
+              },
+              {
+                "key": 1696,
+                "name": "Выбрать пин_8",
+                "active": false
+              },
+              {
+                "key": 1766,
+                "name": "Выбрать пин_9",
+                "active": false
+              },
+              {
+                "key": 1836,
+                "name": "Выбрать пин_10",
+                "active": false
+              }
+            ],
+            "unresolved": [
+              14,
+              103,
+              1165,
+              1261,
+              1922,
+              2130,
+              1891
+            ]
+          }
+        ],
+        "deferredReconstruction": [
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «1165» восстановлен не полностью. Исходные теги доступны при нативном экспорте."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «2» восстановлен не полностью. Исходные теги доступны при нативном экспорте."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «3» восстановлен не полностью. Исходные теги доступны при нативном экспорте."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «4» восстановлен не полностью. Исходные теги доступны при нативном экспорте."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «5» восстановлен не полностью. Исходные теги доступны при нативном экспорте."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «6» восстановлен не полностью. Исходные теги доступны при нативном экспорте."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «7» восстановлен не полностью. Исходные теги доступны при нативном экспорте."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «8» восстановлен не полностью. Исходные теги доступны при нативном экспорте."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «9» восстановлен не полностью. Исходные теги доступны при нативном экспорте."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «10» восстановлен не полностью. Исходные теги доступны при нативном экспорте."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Фрагмент UBI 1165» (declare/stop) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «2» (declare/stop, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «3» (declare/stop, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «4» (declare/stop, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «5» (declare/stop, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «6» (declare/stop, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «7» (declare/stop, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «8» (declare/stop, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «9» (declare/stop, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «10» (declare/stop, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Фрагмент UBI 1891» (declare/stop) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Общий код контейнера сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Условия генерации или видимости контактов и параметров требуют нативного контекста."
+          }
+        ],
+        "deferredPreview": [
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент · особое размещение нативного фрагмента · SIXX 14"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент · порядок выполнения общей секции требует контекста FLProg · SIXX 69"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент · не все нативные ссылки разрешены · SIXX 613"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 613, тег 655, объект 657 · специальный или неизвестный нативный тег"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 993, тег 1024 · нет подтверждённого объявления UUID «ubi_uuid_1071_p» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 993, тег 1024 · нет подтверждённого объявления UUID «ubi_uuid_1071_grp» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 1106, тег 1115 · нет подтверждённого объявления UUID «ubi_uuid_1071_grp» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Выбранные фрагменты образуют незавершённую секцию C++. Используйте нативный просмотр."
+          }
+        ],
+        "portableFragments": []
+      }
+    ],
+    "parserDiagnostics": [
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodePhysicalPinParametrTag",
+        "key": 333,
+        "sixxId": "184",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[92]/items[94]/UserCodeMultiBlockBlockInstance[95]/codeData[141]/setupSection[170]/startPart[172]/items[174]/UserCodeMultiBlockCodePartsInstance[175]/codeText[177]/UserCodeMultiBlockEditorCodeObject[183]/value[184]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodePhysicalPinParametrTag",
+        "key": 481,
+        "sixxId": "263",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[92]/items[94]/UserCodeMultiBlockBlockInstance[95]/codeData[141]/loopSection[235]/inseptPart[243]/items[245]/UserCodeMultiBlockCodePartsInstance[246]/codeText[248]/UserCodeMultiBlockEditorCodeObject[262]/value[263]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (параметр Professional): UserCodeMultiBlockPhysicalPinParametr",
+        "key": 335,
+        "sixxId": "186",
+        "field": "object",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[92]/items[94]/UserCodeMultiBlockBlockInstance[95]/codeData[141]/setupSection[170]/startPart[172]/items[174]/UserCodeMultiBlockCodePartsInstance[175]/codeText[177]/UserCodeMultiBlockEditorCodeObject[183]/value[184]/object[186]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodePhysicalPinParametrTag",
+        "key": 742,
+        "sixxId": "398",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[92]/items[94]/UserCodeMultiBlockBlockInstance[341]/codeData[379]/declareSection[381]/stopPart[386]/items[388]/UserCodeMultiBlockCodePartsInstance[389]/codeText[391]/UserCodeMultiBlockEditorCodeObject[397]/value[398]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (параметр Professional): UserCodeMultiBlockPhysicalPinParametr",
+        "key": 744,
+        "sixxId": "400",
+        "field": "object",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[92]/items[94]/UserCodeMultiBlockBlockInstance[341]/codeData[379]/declareSection[381]/stopPart[386]/items[388]/UserCodeMultiBlockCodePartsInstance[389]/codeText[391]/UserCodeMultiBlockEditorCodeObject[397]/value[398]/object[400]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodePhysicalPinParametrTag",
+        "key": 1235,
+        "sixxId": "655",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[92]/items[94]/UserCodeMultiBlockBlockInstance[565]/codeData[603]/declareSection[605]/stopPart[610]/items[612]/UserCodeMultiBlockCodePartsInstance[613]/codeText[615]/UserCodeMultiBlockEditorCodeObject[654]/value[655]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodePhysicalPinParametrTag",
+        "key": 1274,
+        "sixxId": "672",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[92]/items[94]/UserCodeMultiBlockBlockInstance[565]/codeData[603]/declareSection[605]/stopPart[610]/items[612]/UserCodeMultiBlockCodePartsInstance[663]/codeText[665]/UserCodeMultiBlockEditorCodeObject[671]/value[672]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodePhysicalPinParametrTag",
+        "key": 1344,
+        "sixxId": "709",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[92]/items[94]/UserCodeMultiBlockBlockInstance[565]/codeData[603]/declareSection[605]/stopPart[610]/items[612]/UserCodeMultiBlockCodePartsInstance[700]/codeText[702]/UserCodeMultiBlockEditorCodeObject[708]/value[709]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodePhysicalPinParametrTag",
+        "key": 1414,
+        "sixxId": "744",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[92]/items[94]/UserCodeMultiBlockBlockInstance[565]/codeData[603]/declareSection[605]/stopPart[610]/items[612]/UserCodeMultiBlockCodePartsInstance[735]/codeText[737]/UserCodeMultiBlockEditorCodeObject[743]/value[744]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodePhysicalPinParametrTag",
+        "key": 1484,
+        "sixxId": "779",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[92]/items[94]/UserCodeMultiBlockBlockInstance[565]/codeData[603]/declareSection[605]/stopPart[610]/items[612]/UserCodeMultiBlockCodePartsInstance[770]/codeText[772]/UserCodeMultiBlockEditorCodeObject[778]/value[779]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodePhysicalPinParametrTag",
+        "key": 1554,
+        "sixxId": "814",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[92]/items[94]/UserCodeMultiBlockBlockInstance[565]/codeData[603]/declareSection[605]/stopPart[610]/items[612]/UserCodeMultiBlockCodePartsInstance[805]/codeText[807]/UserCodeMultiBlockEditorCodeObject[813]/value[814]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodePhysicalPinParametrTag",
+        "key": 1624,
+        "sixxId": "849",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[92]/items[94]/UserCodeMultiBlockBlockInstance[565]/codeData[603]/declareSection[605]/stopPart[610]/items[612]/UserCodeMultiBlockCodePartsInstance[840]/codeText[842]/UserCodeMultiBlockEditorCodeObject[848]/value[849]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodePhysicalPinParametrTag",
+        "key": 1694,
+        "sixxId": "884",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[92]/items[94]/UserCodeMultiBlockBlockInstance[565]/codeData[603]/declareSection[605]/stopPart[610]/items[612]/UserCodeMultiBlockCodePartsInstance[875]/codeText[877]/UserCodeMultiBlockEditorCodeObject[883]/value[884]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodePhysicalPinParametrTag",
+        "key": 1764,
+        "sixxId": "919",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[92]/items[94]/UserCodeMultiBlockBlockInstance[565]/codeData[603]/declareSection[605]/stopPart[610]/items[612]/UserCodeMultiBlockCodePartsInstance[910]/codeText[912]/UserCodeMultiBlockEditorCodeObject[918]/value[919]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (тег подстановки): UserCodeMultiBlockUseInCodePhysicalPinParametrTag",
+        "key": 1834,
+        "sixxId": "954",
+        "field": "value",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[92]/items[94]/UserCodeMultiBlockBlockInstance[565]/codeData[603]/declareSection[605]/stopPart[610]/items[612]/UserCodeMultiBlockCodePartsInstance[945]/codeText[947]/UserCodeMultiBlockEditorCodeObject[953]/value[954]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (параметр Professional): UserCodeMultiBlockPhysicalPinParametr",
+        "key": 1237,
+        "sixxId": "657",
+        "field": "object",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[92]/items[94]/UserCodeMultiBlockBlockInstance[565]/codeData[603]/declareSection[605]/stopPart[610]/items[612]/UserCodeMultiBlockCodePartsInstance[613]/codeText[615]/UserCodeMultiBlockEditorCodeObject[654]/value[655]/object[657]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (параметр Professional): UserCodeMultiBlockPhysicalPinParametr",
+        "key": 1276,
+        "sixxId": "674",
+        "field": "object",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[92]/items[94]/UserCodeMultiBlockBlockInstance[565]/codeData[603]/declareSection[605]/stopPart[610]/items[612]/UserCodeMultiBlockCodePartsInstance[663]/codeText[665]/UserCodeMultiBlockEditorCodeObject[671]/value[672]/object[674]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (параметр Professional): UserCodeMultiBlockPhysicalPinParametr",
+        "key": 1346,
+        "sixxId": "711",
+        "field": "object",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[92]/items[94]/UserCodeMultiBlockBlockInstance[565]/codeData[603]/declareSection[605]/stopPart[610]/items[612]/UserCodeMultiBlockCodePartsInstance[700]/codeText[702]/UserCodeMultiBlockEditorCodeObject[708]/value[709]/object[711]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (параметр Professional): UserCodeMultiBlockPhysicalPinParametr",
+        "key": 1416,
+        "sixxId": "746",
+        "field": "object",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[92]/items[94]/UserCodeMultiBlockBlockInstance[565]/codeData[603]/declareSection[605]/stopPart[610]/items[612]/UserCodeMultiBlockCodePartsInstance[735]/codeText[737]/UserCodeMultiBlockEditorCodeObject[743]/value[744]/object[746]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (параметр Professional): UserCodeMultiBlockPhysicalPinParametr",
+        "key": 1486,
+        "sixxId": "781",
+        "field": "object",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[92]/items[94]/UserCodeMultiBlockBlockInstance[565]/codeData[603]/declareSection[605]/stopPart[610]/items[612]/UserCodeMultiBlockCodePartsInstance[770]/codeText[772]/UserCodeMultiBlockEditorCodeObject[778]/value[779]/object[781]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (параметр Professional): UserCodeMultiBlockPhysicalPinParametr",
+        "key": 1556,
+        "sixxId": "816",
+        "field": "object",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[92]/items[94]/UserCodeMultiBlockBlockInstance[565]/codeData[603]/declareSection[605]/stopPart[610]/items[612]/UserCodeMultiBlockCodePartsInstance[805]/codeText[807]/UserCodeMultiBlockEditorCodeObject[813]/value[814]/object[816]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (параметр Professional): UserCodeMultiBlockPhysicalPinParametr",
+        "key": 1626,
+        "sixxId": "851",
+        "field": "object",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[92]/items[94]/UserCodeMultiBlockBlockInstance[565]/codeData[603]/declareSection[605]/stopPart[610]/items[612]/UserCodeMultiBlockCodePartsInstance[840]/codeText[842]/UserCodeMultiBlockEditorCodeObject[848]/value[849]/object[851]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (параметр Professional): UserCodeMultiBlockPhysicalPinParametr",
+        "key": 1696,
+        "sixxId": "886",
+        "field": "object",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[92]/items[94]/UserCodeMultiBlockBlockInstance[565]/codeData[603]/declareSection[605]/stopPart[610]/items[612]/UserCodeMultiBlockCodePartsInstance[875]/codeText[877]/UserCodeMultiBlockEditorCodeObject[883]/value[884]/object[886]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (параметр Professional): UserCodeMultiBlockPhysicalPinParametr",
+        "key": 1766,
+        "sixxId": "921",
+        "field": "object",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[92]/items[94]/UserCodeMultiBlockBlockInstance[565]/codeData[603]/declareSection[605]/stopPart[610]/items[612]/UserCodeMultiBlockCodePartsInstance[910]/codeText[912]/UserCodeMultiBlockEditorCodeObject[918]/value[919]/object[921]"
+      },
+      {
+        "severity": "warning",
+        "code": "UNSUPPORTED_CONSTRUCT",
+        "message": "Неподдерживаемая конструкция (параметр Professional): UserCodeMultiBlockPhysicalPinParametr",
+        "key": 1836,
+        "sixxId": "956",
+        "field": "object",
+        "path": "UserCodeMultiBlockBlockLibraryElement[0]/mainBlock[1]/blockInstancesLibrary[92]/items[94]/UserCodeMultiBlockBlockInstance[565]/codeData[603]/declareSection[605]/stopPart[610]/items[612]/UserCodeMultiBlockCodePartsInstance[945]/codeText[947]/UserCodeMultiBlockEditorCodeObject[953]/value[954]/object[956]"
+      }
+    ],
+    "nativeExport": "PASS"
+  },
+  {
+    "sample": "NTC_intojon_(Code_-_Professional).ubi",
+    "blocks": [
+      {
+        "name": "NTC_intojon",
+        "before": 2,
+        "after": 0,
+        "remaining": [],
+        "preview": [],
+        "conditions": [
+          {
+            "name": "DiagnosticsEnabled",
+            "scope": "common",
+            "parts": [
+              {
+                "parameter": "Diagnostics",
+                "operator": "==",
+                "value": true,
+                "not": false,
+                "nativeValueType": "BooleanDataType"
+              }
+            ],
+            "fromIno": true
+          }
+        ],
+        "visibility": [
+          {
+            "name": "out_C",
+            "condition": "DiagnosticsEnabled",
+            "mode": "true"
+          }
+        ],
+        "variants": [
+          {
+            "value": false,
+            "active": [],
+            "inactive": [
+              847
+            ],
+            "source": "// Реконструкция INO по выбранным нативным условиям FLProg\nint ana_in; // in: \nfloat out_T; // out: \nbool out_E; // out: Err\nfloat B = 4300.0; // par: B | description: B 25/100 из даташита\nfloat Ra = 9.53; // par: Ra | description: Сопротивление второго плеча делителя, кОм (см. схему)\nfloat R25 = 10.0; // par: R25 | description: Сопротивление при 25С, кОм, из даташита.\nint ADC_res = 1023; // par: ADC_res | description: Разрешение АЦП\nbool NTC_connection = false; // par: NTC_connection\nbool Diagnostics = false; // par: Diagnostics\nfloat temp_compute ( int in ){\n    float Rt;\n\n    if (NTC_connection) {\n        Rt = float(Ra) * float(in) / (float(ADC_res) - float(in));\n    }\n    else {\n        Rt = (float(Ra) * float(ADC_res) / float(in)) - float(Ra);\n    }\n\n    float ln = log(Rt / float(R25));\n    float T = (1.0 / ((ln / float(B)) + 0.003354016434)) - 273.15;\n\n    return T;\n}\nvoid setup() {\n\n}\nvoid loop() {\nbool ntcError = (ana_in <= (ADC_res * 0.01)) ||\n                (ana_in >= (ADC_res * 0.99));\n\nout_E = ntcError;\n\nif (!ntcError)\n{\n    out_T = temp_compute(ana_in);\n}\n}"
+          },
+          {
+            "value": true,
+            "active": [
+              847
+            ],
+            "inactive": [],
+            "source": "// Реконструкция INO по выбранным нативным условиям FLProg\nint ana_in; // in: \nfloat out_T; // out: \nbool out_E; // out: Err\nbyte out_C; // out: Code\nfloat B = 4300.0; // par: B | description: B 25/100 из даташита\nfloat Ra = 9.53; // par: Ra | description: Сопротивление второго плеча делителя, кОм (см. схему)\nfloat R25 = 10.0; // par: R25 | description: Сопротивление при 25С, кОм, из даташита.\nint ADC_res = 1023; // par: ADC_res | description: Разрешение АЦП\nbool NTC_connection = false; // par: NTC_connection\nbool Diagnostics = true; // par: Diagnostics\nfloat temp_compute ( int in ){\n    float Rt;\n\n    if (NTC_connection) {\n        Rt = float(Ra) * float(in) / (float(ADC_res) - float(in));\n    }\n    else {\n        Rt = (float(Ra) * float(ADC_res) / float(in)) - float(Ra);\n    }\n\n    float ln = log(Rt / float(R25));\n    float T = (1.0 / ((ln / float(B)) + 0.003354016434)) - 273.15;\n\n    return T;\n}\nvoid setup() {\n\n}\nvoid loop() {\nbool ntcError = (ana_in <= (ADC_res * 0.01)) ||\n                (ana_in >= (ADC_res * 0.99));\n\nout_E = ntcError;\n\nif (!ntcError)\n{\n    out_T = temp_compute(ana_in);\n}\nout_C = (ana_in <= (ADC_res * 0.01))\n          ? (NTC_connection ? 2 : 1)\n          : ((ana_in >= (ADC_res * 0.99))\n          ? (NTC_connection ? 1 : 2)\n          : 0);\n}"
+          }
+        ],
+        "deferredReconstruction": [],
+        "deferredPreview": [],
+        "portableFragments": [
+          {
+            "name": "Фрагмент UBI 627",
+            "section": "loop",
+            "position": "insert",
+            "conditionType": "none",
+            "nativeKey": 627
+          },
+          {
+            "name": "DiagnosticsCode",
+            "section": "loop",
+            "position": "insert",
+            "conditionType": "true",
+            "nativeKey": 847
+          }
+        ]
+      }
+    ],
+    "parserDiagnostics": [],
+    "nativeExport": "PASS"
+  },
+  {
+    "sample": "FLProgHA_V2.0b (Code - Professional).ubi",
+    "blocks": [
+      {
+        "name": "DeviceHA",
+        "before": 4,
+        "after": 4,
+        "remaining": [
+          "Фрагмент «Переподключение (стандартный порт 1883)» (loop/insert, условие генерации) сохранён отдельно.",
+          "Фрагмент «Переподключение (нестандартный порт)» (loop/insert, условие генерации) сохранён отдельно.",
+          "Общий код контейнера сохранён отдельно.",
+          "Параметры или условия общего контейнера требуют нативного контекста."
+        ],
+        "preview": [
+          "ArduinoHA · особое размещение нативного фрагмента · SIXX 19",
+          "Инициализация Device · порядок выполнения общей секции требует контекста FLProg · SIXX 151",
+          "Автоподстановка Configuration URL · порядок выполнения общей секции требует контекста FLProg · SIXX 280",
+          "Доступность и завещание Last Will · порядок выполнения общей секции требует контекста FLProg · SIXX 425",
+          "Включение Extended Unique IDs · порядок выполнения общей секции требует контекста FLProg · SIXX 434",
+          "Префиксы MQTT · порядок выполнения общей секции требует контекста FLProg · SIXX 520",
+          "Запуск MQTT (стандартный порт 1883) · порядок выполнения общей секции требует контекста FLProg · SIXX 569",
+          "MQTT Loop · порядок выполнения общей секции требует контекста FLProg · SIXX 733"
+        ],
+        "conditions": [],
+        "visibility": [],
+        "ports": [
+          {
+            "value": "1883",
+            "activeCondition": "Стандартный порт MQTT",
+            "unresolved": [
+              20,
+              227,
+              445,
+              713,
+              732,
+              867,
+              948,
+              1224
+            ]
+          },
+          {
+            "value": "1884",
+            "activeCondition": "Нестандартный порт MQTT",
+            "unresolved": [
+              20,
+              227,
+              445,
+              713,
+              732,
+              867,
+              1098,
+              1224
+            ]
+          }
+        ],
+        "deferredReconstruction": [
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Переподключение (стандартный порт 1883)» (loop/insert, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Фрагмент «Переподключение (нестандартный порт)» (loop/insert, условие генерации) сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Общий код контейнера сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Параметры или условия общего контейнера требуют нативного контекста."
+          }
+        ],
+        "deferredPreview": [
+          {
+            "stage": "33.1.3",
+            "message": "ArduinoHA · особое размещение нативного фрагмента · SIXX 19"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Инициализация Device · порядок выполнения общей секции требует контекста FLProg · SIXX 151"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Автоподстановка Configuration URL · порядок выполнения общей секции требует контекста FLProg · SIXX 280"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Доступность и завещание Last Will · порядок выполнения общей секции требует контекста FLProg · SIXX 425"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Включение Extended Unique IDs · порядок выполнения общей секции требует контекста FLProg · SIXX 434"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Префиксы MQTT · порядок выполнения общей секции требует контекста FLProg · SIXX 520"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Запуск MQTT (стандартный порт 1883) · порядок выполнения общей секции требует контекста FLProg · SIXX 569"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "MQTT Loop · порядок выполнения общей секции требует контекста FLProg · SIXX 733"
+          }
+        ],
+        "portableFragments": []
+      },
+      {
+        "name": "SwitchHA",
+        "before": 8,
+        "after": 2,
+        "remaining": [
+          "Общий код контейнера сохранён отдельно.",
+          "Параметры или условия общего контейнера требуют нативного контекста."
+        ],
+        "preview": [
+          "ArduinoHA · особое размещение нативного фрагмента · SIXX 19",
+          "Инициализация Device · порядок выполнения общей секции требует контекста FLProg · SIXX 151",
+          "Автоподстановка Configuration URL · порядок выполнения общей секции требует контекста FLProg · SIXX 280",
+          "Доступность и завещание Last Will · порядок выполнения общей секции требует контекста FLProg · SIXX 425",
+          "Включение Extended Unique IDs · порядок выполнения общей секции требует контекста FLProg · SIXX 434",
+          "Префиксы MQTT · порядок выполнения общей секции требует контекста FLProg · SIXX 520",
+          "Запуск MQTT (стандартный порт 1883) · порядок выполнения общей секции требует контекста FLProg · SIXX 569",
+          "MQTT Loop · порядок выполнения общей секции требует контекста FLProg · SIXX 733",
+          "SIXX 1822, тег 1174 · нет подтверждённого объявления UUID «_swVal» в активной области",
+          "SIXX 1822, тег 1174 · нет подтверждённого объявления UUID «_swPtr» в активной области",
+          "SIXX 1280, тег 1174 · нет подтверждённого объявления UUID «onSwitchCommand» в активной области"
+        ],
+        "conditions": [
+          {
+            "name": "Есть класс переключателя",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_18",
+                "operator": "!=",
+                "value": "",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Есть категория переключателя",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_19",
+                "operator": "!=",
+                "value": "",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Включен оптимистичный режим",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_20",
+                "operator": "==",
+                "value": true,
+                "not": false,
+                "nativeValueType": "BooleanDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Включен Retain переключателя",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_21",
+                "operator": "==",
+                "value": true,
+                "not": false,
+                "nativeValueType": "BooleanDataType"
+              }
+            ],
+            "fromIno": true
+          }
+        ],
+        "visibility": [],
+        "deferredReconstruction": [
+          {
+            "stage": "33.1.3",
+            "message": "Общий код контейнера сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Параметры или условия общего контейнера требуют нативного контекста."
+          }
+        ],
+        "deferredPreview": [
+          {
+            "stage": "33.1.3",
+            "message": "ArduinoHA · особое размещение нативного фрагмента · SIXX 19"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Инициализация Device · порядок выполнения общей секции требует контекста FLProg · SIXX 151"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Автоподстановка Configuration URL · порядок выполнения общей секции требует контекста FLProg · SIXX 280"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Доступность и завещание Last Will · порядок выполнения общей секции требует контекста FLProg · SIXX 425"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Включение Extended Unique IDs · порядок выполнения общей секции требует контекста FLProg · SIXX 434"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Префиксы MQTT · порядок выполнения общей секции требует контекста FLProg · SIXX 520"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Запуск MQTT (стандартный порт 1883) · порядок выполнения общей секции требует контекста FLProg · SIXX 569"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "MQTT Loop · порядок выполнения общей секции требует контекста FLProg · SIXX 733"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 1822, тег 1174 · нет подтверждённого объявления UUID «_swVal» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 1822, тег 1174 · нет подтверждённого объявления UUID «_swPtr» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 1280, тег 1174 · нет подтверждённого объявления UUID «onSwitchCommand» в активной области"
+          }
+        ],
+        "portableFragments": [
+          {
+            "name": "Настройка SwitchHA",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "none",
+            "nativeKey": 2310
+          },
+          {
+            "name": "Оптимистичный режим SwitchHA",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "true",
+            "nativeKey": 2447
+          },
+          {
+            "name": "Retain SwitchHA",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "true",
+            "nativeKey": 2521
+          },
+          {
+            "name": "Класс SwitchHA",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "true",
+            "nativeKey": 2595
+          },
+          {
+            "name": "Категория SwitchHA",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "true",
+            "nativeKey": 2704
+          }
+        ]
+      },
+      {
+        "name": "BinarySensorHA",
+        "before": 7,
+        "after": 2,
+        "remaining": [
+          "Общий код контейнера сохранён отдельно.",
+          "Параметры или условия общего контейнера требуют нативного контекста."
+        ],
+        "preview": [
+          "ArduinoHA · особое размещение нативного фрагмента · SIXX 19",
+          "Инициализация Device · порядок выполнения общей секции требует контекста FLProg · SIXX 151",
+          "Автоподстановка Configuration URL · порядок выполнения общей секции требует контекста FLProg · SIXX 280",
+          "Доступность и завещание Last Will · порядок выполнения общей секции требует контекста FLProg · SIXX 425",
+          "Включение Extended Unique IDs · порядок выполнения общей секции требует контекста FLProg · SIXX 434",
+          "Префиксы MQTT · порядок выполнения общей секции требует контекста FLProg · SIXX 520",
+          "Запуск MQTT (стандартный порт 1883) · порядок выполнения общей секции требует контекста FLProg · SIXX 569",
+          "MQTT Loop · порядок выполнения общей секции требует контекста FLProg · SIXX 733"
+        ],
+        "conditions": [
+          {
+            "name": "Есть класс бинарного датчика",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_18",
+                "operator": "!=",
+                "value": "",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Есть категория бинарного датчика",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_19",
+                "operator": "!=",
+                "value": "",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Есть таймаут бинарного датчика",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_20",
+                "operator": ">",
+                "value": "0",
+                "not": false,
+                "nativeValueType": "IntegerDataType"
+              }
+            ],
+            "fromIno": true
+          }
+        ],
+        "visibility": [],
+        "deferredReconstruction": [
+          {
+            "stage": "33.1.3",
+            "message": "Общий код контейнера сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Параметры или условия общего контейнера требуют нативного контекста."
+          }
+        ],
+        "deferredPreview": [
+          {
+            "stage": "33.1.3",
+            "message": "ArduinoHA · особое размещение нативного фрагмента · SIXX 19"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Инициализация Device · порядок выполнения общей секции требует контекста FLProg · SIXX 151"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Автоподстановка Configuration URL · порядок выполнения общей секции требует контекста FLProg · SIXX 280"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Доступность и завещание Last Will · порядок выполнения общей секции требует контекста FLProg · SIXX 425"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Включение Extended Unique IDs · порядок выполнения общей секции требует контекста FLProg · SIXX 434"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Префиксы MQTT · порядок выполнения общей секции требует контекста FLProg · SIXX 520"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Запуск MQTT (стандартный порт 1883) · порядок выполнения общей секции требует контекста FLProg · SIXX 569"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "MQTT Loop · порядок выполнения общей секции требует контекста FLProg · SIXX 733"
+          }
+        ],
+        "portableFragments": [
+          {
+            "name": "Базовая настройка BinarySensorHA",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "none",
+            "nativeKey": 3986
+          },
+          {
+            "name": "Установка класса BinarySensorHA",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "true",
+            "nativeKey": 4095
+          },
+          {
+            "name": "Категория BinarySensorHA",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "true",
+            "nativeKey": 4249
+          },
+          {
+            "name": "Установка таймаута BinarySensorHA",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "true",
+            "nativeKey": 4358
+          }
+        ]
+      },
+      {
+        "name": "ButtonHA",
+        "before": 7,
+        "after": 2,
+        "remaining": [
+          "Общий код контейнера сохранён отдельно.",
+          "Параметры или условия общего контейнера требуют нативного контекста."
+        ],
+        "preview": [
+          "ArduinoHA · особое размещение нативного фрагмента · SIXX 19",
+          "Инициализация Device · порядок выполнения общей секции требует контекста FLProg · SIXX 151",
+          "Автоподстановка Configuration URL · порядок выполнения общей секции требует контекста FLProg · SIXX 280",
+          "Доступность и завещание Last Will · порядок выполнения общей секции требует контекста FLProg · SIXX 425",
+          "Включение Extended Unique IDs · порядок выполнения общей секции требует контекста FLProg · SIXX 434",
+          "Префиксы MQTT · порядок выполнения общей секции требует контекста FLProg · SIXX 520",
+          "Запуск MQTT (стандартный порт 1883) · порядок выполнения общей секции требует контекста FLProg · SIXX 569",
+          "MQTT Loop · порядок выполнения общей секции требует контекста FLProg · SIXX 733",
+          "SIXX 3444, тег 2956 · нет подтверждённого объявления UUID «_btnPtr» в активной области",
+          "SIXX 3038, тег 2956 · нет подтверждённого объявления UUID «onButtonCommand» в активной области"
+        ],
+        "conditions": [
+          {
+            "name": "Есть класс кнопки",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_18",
+                "operator": "!=",
+                "value": "",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Есть категория кнопки",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_19",
+                "operator": "!=",
+                "value": "",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Включен Retain кнопки",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_20",
+                "operator": "==",
+                "value": true,
+                "not": false,
+                "nativeValueType": "BooleanDataType"
+              }
+            ],
+            "fromIno": true
+          }
+        ],
+        "visibility": [],
+        "deferredReconstruction": [
+          {
+            "stage": "33.1.3",
+            "message": "Общий код контейнера сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Параметры или условия общего контейнера требуют нативного контекста."
+          }
+        ],
+        "deferredPreview": [
+          {
+            "stage": "33.1.3",
+            "message": "ArduinoHA · особое размещение нативного фрагмента · SIXX 19"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Инициализация Device · порядок выполнения общей секции требует контекста FLProg · SIXX 151"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Автоподстановка Configuration URL · порядок выполнения общей секции требует контекста FLProg · SIXX 280"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Доступность и завещание Last Will · порядок выполнения общей секции требует контекста FLProg · SIXX 425"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Включение Extended Unique IDs · порядок выполнения общей секции требует контекста FLProg · SIXX 434"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Префиксы MQTT · порядок выполнения общей секции требует контекста FLProg · SIXX 520"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Запуск MQTT (стандартный порт 1883) · порядок выполнения общей секции требует контекста FLProg · SIXX 569"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "MQTT Loop · порядок выполнения общей секции требует контекста FLProg · SIXX 733"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 3444, тег 2956 · нет подтверждённого объявления UUID «_btnPtr» в активной области"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "SIXX 3038, тег 2956 · нет подтверждённого объявления UUID «onButtonCommand» в активной области"
+          }
+        ],
+        "portableFragments": [
+          {
+            "name": "Настройка ButtonHA",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "none",
+            "nativeKey": 5696
+          },
+          {
+            "name": "Retain ButtonHA",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "true",
+            "nativeKey": 5833
+          },
+          {
+            "name": "Установка класса ButtonHA",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "true",
+            "nativeKey": 5907
+          },
+          {
+            "name": "Категория ButtonHA",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "true",
+            "nativeKey": 6021
+          }
+        ]
+      },
+      {
+        "name": "SensorNumHA",
+        "before": 9,
+        "after": 2,
+        "remaining": [
+          "Общий код контейнера сохранён отдельно.",
+          "Параметры или условия общего контейнера требуют нативного контекста."
+        ],
+        "preview": [
+          "ArduinoHA · особое размещение нативного фрагмента · SIXX 19",
+          "Инициализация Device · порядок выполнения общей секции требует контекста FLProg · SIXX 151",
+          "Автоподстановка Configuration URL · порядок выполнения общей секции требует контекста FLProg · SIXX 280",
+          "Доступность и завещание Last Will · порядок выполнения общей секции требует контекста FLProg · SIXX 425",
+          "Включение Extended Unique IDs · порядок выполнения общей секции требует контекста FLProg · SIXX 434",
+          "Префиксы MQTT · порядок выполнения общей секции требует контекста FLProg · SIXX 520",
+          "Запуск MQTT (стандартный порт 1883) · порядок выполнения общей секции требует контекста FLProg · SIXX 569",
+          "MQTT Loop · порядок выполнения общей секции требует контекста FLProg · SIXX 733"
+        ],
+        "conditions": [
+          {
+            "name": "Есть единица измерения",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_18",
+                "operator": "!=",
+                "value": "",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Есть класс числового сенсора",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_19",
+                "operator": "!=",
+                "value": "",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Есть State Class",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_20",
+                "operator": "!=",
+                "value": "",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Есть категория числового сенсора",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_21",
+                "operator": "!=",
+                "value": "",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Включен Force Update (числовой)",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_25",
+                "operator": "==",
+                "value": true,
+                "not": false,
+                "nativeValueType": "BooleanDataType"
+              }
+            ],
+            "fromIno": true
+          }
+        ],
+        "visibility": [],
+        "deferredReconstruction": [
+          {
+            "stage": "33.1.3",
+            "message": "Общий код контейнера сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Параметры или условия общего контейнера требуют нативного контекста."
+          }
+        ],
+        "deferredPreview": [
+          {
+            "stage": "33.1.3",
+            "message": "ArduinoHA · особое размещение нативного фрагмента · SIXX 19"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Инициализация Device · порядок выполнения общей секции требует контекста FLProg · SIXX 151"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Автоподстановка Configuration URL · порядок выполнения общей секции требует контекста FLProg · SIXX 280"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Доступность и завещание Last Will · порядок выполнения общей секции требует контекста FLProg · SIXX 425"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Включение Extended Unique IDs · порядок выполнения общей секции требует контекста FLProg · SIXX 434"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Префиксы MQTT · порядок выполнения общей секции требует контекста FLProg · SIXX 520"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Запуск MQTT (стандартный порт 1883) · порядок выполнения общей секции требует контекста FLProg · SIXX 569"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "MQTT Loop · порядок выполнения общей секции требует контекста FLProg · SIXX 733"
+          }
+        ],
+        "portableFragments": [
+          {
+            "name": "Базовая настройка SensorNumHA",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "none",
+            "nativeKey": 7096
+          },
+          {
+            "name": "Force Update SensorNumHA",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "true",
+            "nativeKey": 7205
+          },
+          {
+            "name": "Единица измерения SensorNumHA",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "true",
+            "nativeKey": 7279
+          },
+          {
+            "name": "Класс SensorNumHA",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "true",
+            "nativeKey": 7362
+          },
+          {
+            "name": "State Class SensorNumHA",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "true",
+            "nativeKey": 7511
+          },
+          {
+            "name": "Категория SensorNumHA",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "true",
+            "nativeKey": 7625
+          }
+        ]
+      },
+      {
+        "name": "SensorTextHA",
+        "before": 7,
+        "after": 2,
+        "remaining": [
+          "Общий код контейнера сохранён отдельно.",
+          "Параметры или условия общего контейнера требуют нативного контекста."
+        ],
+        "preview": [
+          "ArduinoHA · особое размещение нативного фрагмента · SIXX 19",
+          "Инициализация Device · порядок выполнения общей секции требует контекста FLProg · SIXX 151",
+          "Автоподстановка Configuration URL · порядок выполнения общей секции требует контекста FLProg · SIXX 280",
+          "Доступность и завещание Last Will · порядок выполнения общей секции требует контекста FLProg · SIXX 425",
+          "Включение Extended Unique IDs · порядок выполнения общей секции требует контекста FLProg · SIXX 434",
+          "Префиксы MQTT · порядок выполнения общей секции требует контекста FLProg · SIXX 520",
+          "Запуск MQTT (стандартный порт 1883) · порядок выполнения общей секции требует контекста FLProg · SIXX 569",
+          "MQTT Loop · порядок выполнения общей секции требует контекста FLProg · SIXX 733"
+        ],
+        "conditions": [
+          {
+            "name": "Есть категория текстового сенсора",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_18",
+                "operator": "!=",
+                "value": "",
+                "not": false,
+                "nativeValueType": "StringDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Есть таймаут текстового сенсора",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_19",
+                "operator": ">",
+                "value": "0",
+                "not": false,
+                "nativeValueType": "IntegerDataType"
+              }
+            ],
+            "fromIno": true
+          },
+          {
+            "name": "Включен Force Update (текстовый)",
+            "scope": "instance",
+            "parts": [
+              {
+                "parameter": "ubi_parameter_20",
+                "operator": "==",
+                "value": true,
+                "not": false,
+                "nativeValueType": "BooleanDataType"
+              }
+            ],
+            "fromIno": true
+          }
+        ],
+        "visibility": [],
+        "deferredReconstruction": [
+          {
+            "stage": "33.1.3",
+            "message": "Общий код контейнера сохранён отдельно."
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Параметры или условия общего контейнера требуют нативного контекста."
+          }
+        ],
+        "deferredPreview": [
+          {
+            "stage": "33.1.3",
+            "message": "ArduinoHA · особое размещение нативного фрагмента · SIXX 19"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Инициализация Device · порядок выполнения общей секции требует контекста FLProg · SIXX 151"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Автоподстановка Configuration URL · порядок выполнения общей секции требует контекста FLProg · SIXX 280"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Доступность и завещание Last Will · порядок выполнения общей секции требует контекста FLProg · SIXX 425"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Включение Extended Unique IDs · порядок выполнения общей секции требует контекста FLProg · SIXX 434"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Префиксы MQTT · порядок выполнения общей секции требует контекста FLProg · SIXX 520"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "Запуск MQTT (стандартный порт 1883) · порядок выполнения общей секции требует контекста FLProg · SIXX 569"
+          },
+          {
+            "stage": "33.1.3",
+            "message": "MQTT Loop · порядок выполнения общей секции требует контекста FLProg · SIXX 733"
+          }
+        ],
+        "portableFragments": [
+          {
+            "name": "Настройка SensorTextHA",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "none",
+            "nativeKey": 9027
+          },
+          {
+            "name": "Force Update SensorTextHA",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "true",
+            "nativeKey": 9136
+          },
+          {
+            "name": "Категория SensorTextHA",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "true",
+            "nativeKey": 9210
+          },
+          {
+            "name": "Таймаут SensorTextHA",
+            "section": "setup",
+            "position": "stop",
+            "conditionType": "true",
+            "nativeKey": 9319
+          }
+        ]
+      }
+    ],
+    "parserDiagnostics": [],
+    "nativeExport": "PASS"
+  }
+]

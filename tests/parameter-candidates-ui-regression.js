@@ -59,7 +59,10 @@ async function checkProperties(ui) {
   addChoice('4', 'Low');
   addChoice('6', 'High');
   select('parameterType', 'byte');
-  assert.deepEqual(forms(), ['input', 'radio']);
+  assert.deepEqual(forms(), ['input', 'select', 'radio']);
+  assert.equal($('parameterForm').value, 'select');
+  assert.ok(!$('parameterChoices').hidden && $('parameterBounds').hidden);
+  select('parameterForm', 'input');
   assert.ok($('parameterChoices').hidden && !$('parameterBounds').hidden);
   $('parameterName').value = 'Порог <A>';
   $('parameterDefault').value = '5';
@@ -132,6 +135,15 @@ async function checkProperties(ui) {
   assert.equal(field(radio, 'maximumValue'), undefined);
   const selected = Array.from(field(radio, 'choices').children).find(item => type(field(item, 'isDefault')) === 'True');
   assert.equal(field(selected, 'value').textContent, '6');
+  edit('varBody', 'threshold');
+  select('parameterForm', 'select');
+  save();
+  assert.ok($('modalEdit').hidden);
+  const byteSelect = field(exportParam(await exportBlock(), 'Порог <A>'), 'parametrSpecies');
+  assert.equal(type(byteSelect), 'UserCodeMultiBlockComboBoxParametrSpecies');
+  assert.deepEqual(Array.from(field(byteSelect,'choices').children, choice=>[
+    type(field(choice,'value')),field(choice,'value').textContent,field(choice,'text').textContent,type(field(choice,'isDefault'))
+  ]), [['SmallInteger','5','Средний','False'],['SmallInteger','6','Высокий','True']]);
 
   edit('varBody', 'debugEnabled');
   select('parameterForm', 'checkbox');

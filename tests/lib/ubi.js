@@ -29,6 +29,20 @@ function stableXmlHash(win, xml) {
   return createHash('sha256').update(new win.XMLSerializer().serializeToString(doc)).digest('hex');
 }
 
+function assertHistoricalFixture(win, historical, current, label) {
+  const doc = new win.DOMParser().parseFromString(historical, 'application/xml');
+  assert.equal(doc.getElementsByTagName('parsererror').length, 0, label);
+  // Historical writers set this flag even on unconditional contacts. The
+  // current writer follows the native layout for none, with no condition link.
+  for (const node of doc.getElementsByTagName('sixx.object')) {
+    if (node.getAttribute('sixx.type') !== 'UserCodeMultiBlockInputOutput' ||
+        child(node, 'conditionType')?.textContent !== 'none' || child(node, 'condition')) continue;
+    const flag = child(node, 'conditionIsAvalible');
+    if (flag?.getAttribute('sixx.type') === 'True') flag.setAttribute('sixx.type', 'False');
+  }
+  assert.equal(stableXmlHash(win, new win.XMLSerializer().serializeToString(doc)), stableXmlHash(win, current), label);
+}
+
 function parseUbi(win, xml) {
   const doc = new win.DOMParser().parseFromString(xml, 'application/xml');
   if (doc.getElementsByTagName('parsererror').length) throw new Error('XML is not well-formed');
@@ -46,6 +60,18 @@ function parseUbi(win, xml) {
   const params = [];
   for (const e of all) if (e.getAttribute('sixx.type') === 'UserCodeMultiBlockStandartParametr')
     params.push({ name: text(e, 'name'), type: typeName(e) });
+  const names = new Set(all.map(e => text(e, 'name')));
+  const syntheticNames = new Map();
+  function cppName(target) {
+    const name = text(target, 'name');
+    if (/^[a-zA-Z_0-9]+$/.test(name)) return name;
+    if (!syntheticNames.has(target)) {
+      let symbol = 'fixture_tag_' + all.indexOf(target);
+      while (names.has(symbol)) symbol += '_';
+      syntheticNames.set(target, symbol);
+    }
+    return syntheticNames.get(target);
+  }
 
   function render(codeText, mode, instanceSuffix) {
     let out = '';
@@ -57,8 +83,8 @@ function parseUbi(win, xml) {
       const target = resolve(child(tag, 'object'));
       if (/MultiBlockUUIDTag$/.test(tagType)) out += mode === 'display' ? '<MULTIBLOCK_UID>' : '_BLOCK_ID';
       else if (/UUIDTag$/.test(tagType)) out += mode === 'display' ? '<UID>' : (instanceSuffix ?? '_UID');
-      else if (/InputOutputTag$/.test(tagType)) out += mode === 'display' ? '<IO:' + text(target, 'name') + '>' : 'io_' + text(target, 'name') + (instanceSuffix ?? '');
-      else if (/ParametrTag$/.test(tagType)) out += mode === 'display' ? '<PAR:' + text(target, 'name') + '>' : 'par_' + text(target, 'name') + (instanceSuffix ?? '');
+      else if (/InputOutputTag$/.test(tagType)) out += mode === 'display' ? '<IO:' + text(target, 'name') + '>' : 'io_' + cppName(target) + (instanceSuffix ?? '');
+      else if (/ParametrTag$/.test(tagType)) out += mode === 'display' ? '<PAR:' + text(target, 'name') + '>' : 'par_' + cppName(target) + (instanceSuffix ?? '');
       else throw new Error('Unknown code tag ' + tagType);
     }
     return out;
@@ -145,4 +171,4 @@ async function topLevelNames(source) {
   for (const n of tree.rootNode.namedChildren) for (const name of declaredIn(n)) names.add(name);
   return names;
 }
-module.exports = { parseUbi, translationUnit, stripArduinoAttributes, cppSyntax, topLevelNames, stableXmlHash };
+module.exports = { parseUbi, translationUnit, stripArduinoAttributes, cppSyntax, topLevelNames, stableXmlHash, assertHistoricalFixture };

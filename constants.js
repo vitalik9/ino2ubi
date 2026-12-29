@@ -1,8 +1,8 @@
 /**
  * Константы ino2ubi — конвертер Arduino в блоки FLProg
  */
-const VERSION = '2.25';
-const LAST_UPDATED = '2026-12-27';
+const VERSION = '2.26';
+const LAST_UPDATED = '2026-12-29';
 const LAST_UPDATED_LABEL = new Intl.DateTimeFormat('ru-RU', {
   year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC'
 }).format(new Date(LAST_UPDATED));
@@ -52,7 +52,9 @@ function getTypeClassName(varType) {
 function normalizeCppIntegerDefault(raw, parameterName) {
   const source = String(raw == null ? '' : raw).trim();
   if (source.includes("'") && typeof window !== 'undefined' && window.ino2ubiNumberLiterals) {
-    const value = window.ino2ubiNumberLiterals.parseInteger(source);
+    let value;
+    try { value = window.ino2ubiNumberLiterals.parseInteger(source); }
+    catch (error) { throw new Error('Некорректное целочисленное значение параметра ' + parameterName + ': ' + error.message); }
     if (value > BigInt(Number.MAX_SAFE_INTEGER) || value < BigInt(Number.MIN_SAFE_INTEGER))
       throw new Error('Числовое значение параметра вне диапазона: ' + parameterName);
     return value.toString();

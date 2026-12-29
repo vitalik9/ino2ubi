@@ -30,7 +30,16 @@
     for (const g of state.visibilityGroups||[]) names.add(g.selector);
     return names;
   }
-  function collect(tree,source,proof) {
+  // FLProg_Network 9.9.0, src/flprog{Mqtt,Ntp}UserBlocks.h. Only the
+  // exact control overloads and by-value scalar slots are evidence here.
+  const controlSignatures = [
+    {header:'flprogMqttUserBlocks.h', factory:'flpMqttBlocks', type:'FLProgMqttUserBlocks', args:11,
+      values:{1:'bool',2:'bool',3:'bool',5:'long',9:'long',10:'long'}},
+    {header:'flprogNtpUserBlocks.h', type:'FLProgNtpUserBlock', args:8,
+      values:{1:'bool',2:'bool',4:'long',5:'long',6:'long',7:'long'}}
+  ];
+
+  function collect(tree,source,parsed) {
     const global={bindings:new Map(),kind:'global'};
     const symbols=[], uses=[], declared=new Set(), functions=new Map(), referenceReturns=new Set(), recordScopes=new Map();
     const macros=cppDirectives(source).filter(d=>d.kind==='define').map(d=>cppMacroDefinition(d.raw)).filter(Boolean);
@@ -39,8 +48,6 @@
     const prototypes=new Set();
     const lines=[0];
     for (let i=source.indexOf('\n');i>=0;i=source.indexOf('\n',i+1)) lines.push(i+1);
-    const provenReads=new Map([...proof].map(([name,candidate])=>[name,new Set(
-      candidate.uses.map(use=>lines[use.line-1]+use.column-1))]));
     function walk(node,parent,fn) {
       const scoped=scopes.has(node.type)&&!(node.type==='function_declarator'&&parent.kind==='function_definition');
       const scope=scoped?{parent,bindings:new Map(),kind:node.type}:parent;
@@ -112,6 +119,64 @@
       }
       return null;
     }
+    const directives=cppDirectives(source);
+    const directHeaders=new Map();
+    let depth=0;
+    for (const directive of directives) {
+      if (['if','ifdef','ifndef'].includes(directive.kind)) depth++;
+      if (directive.kind==='endif') depth--;
+      const header=depth===0 && /^\s*#\s*include\s*<([^>]+)>\s*$/.exec(directive.raw)?.[1];
+      if (header && !directHeaders.has(header)) directHeaders.set(header,directive.position);
+    }
+    const activeSignatures=controlSignatures.filter(entry=>directHeaders.has(entry.header));
+    const sourceTokens=activeSignatures.length ? cppTokens(source) : [];
+    const verifiedRoleReads=new Map();
+    const changedMacros=new Set([...macroNames,...directives.filter(d=>d.kind==='undef')
+      .map(d=>/^\s*#\s*undef\s+(\w+)/.exec(d.raw)?.[1]).filter(Boolean)]);
+    const ntpType='FLProgNtpUserBlock';
+    const ntpObject=(node,scope)=>{
+      if (node?.type!=='identifier' || changedMacros.has(node.text) || changedMacros.has(ntpType) || recordScopes.has(ntpType)) return false;
+      const receiver=binding(scope,node);
+      return receiver && receiver.type===ntpType && receiver.shape.length===0 && receiver.scope!=='parameter' &&
+        sourceTokens.filter(token=>token.text===ntpType).length===1;
+    };
+    if (activeSignatures.length && !sourceTokens.some(token=>['using','##'].includes(token.text))) for (const {node,scope} of uses) {
+      const arg=node.parent;
+      if (node.type!=='identifier' || changedMacros.has(node.text)) continue;
+      const actual=binding(scope,node);
+      if (actual?.scope!=='global') continue;
+      // FLProgNtpUserBlock::ntp is FLProgNetworkNtp, whose busy() const
+      // returns bool. Both operands of this logical operator are scalars.
+      if (actual.type==='bool' && arg?.type==='binary_expression' && /^(?:&&|\|\|)$/.test(field(arg,'operator')?.text) &&
+          directHeaders.get('flprogNtpUserBlocks.h')<node.startIndex && !changedMacros.has('ntp') && !changedMacros.has('busy')) {
+        const other=same(field(arg,'left'),node) ? field(arg,'right') : field(arg,'left');
+        const method=field(other,'function'), member=field(method,'argument');
+        if (other?.type==='call_expression' && field(other,'arguments')?.namedChildren.length===0 &&
+            field(method,'field')?.text==='busy' && field(method,'operator')?.text==='.' &&
+            field(member,'field')?.text==='ntp' && field(member,'operator')?.text==='.' && ntpObject(field(member,'argument'),scope))
+          verifiedRoleReads.set(node.startIndex,actual.type);
+      }
+      if (arg?.type!=='argument_list') continue;
+      const callee=field(arg.parent,'function');
+      if (field(callee,'field')?.text!=='control' || field(callee,'operator')?.text!=='.' || changedMacros.has('control')) continue;
+      const receiver=field(callee,'argument');
+      const index=arg.namedChildren.findIndex(item=>same(item,node));
+      for (const {header,type,factory,args,values} of activeSignatures) {
+        if (directHeaders.get(header)>=node.startIndex || arg.namedChildren.length!==args || values[index]!==actual.type ||
+            changedMacros.has(type) || recordScopes.has(type)) continue;
+        const calleeFactory=field(receiver,'function');
+        const resolved=factory ? receiver?.type==='call_expression' && calleeFactory?.type==='identifier' &&
+          calleeFactory.text===factory && field(receiver,'arguments')?.namedChildren.length===0 &&
+          !binding(scope,calleeFactory) && !functions.has(factory) && !prototypes.has(factory) && !changedMacros.has(factory) :
+          ntpObject(receiver,scope);
+        if (resolved) verifiedRoleReads.set(node.startIndex,actual.type);
+      }
+    }
+    let proof=new Map();
+    try { proof=new Map(root.ino2ubiProfessional.analyzeParameterSubstitution(source,parsed,verifiedRoleReads).map(p=>[p.name,p])); }
+    catch (_) { /* No substitution proof means no transfer to parameter. */ }
+    const provenReads=new Map([...proof].map(([name,candidate])=>[name,new Set(
+      candidate.uses.map(use=>lines[use.line-1]+use.column-1))]));
     function uncertain(s,reason) { if (!s.uncertainties.includes(reason)) s.uncertainties.push(reason); }
     function access(node,s,fn,scope) {
       let read=true,write=false,alias=false,current=node.type==='field_identifier'&&node.parent?.type==='field_expression'?node.parent:node;
@@ -213,7 +278,7 @@
     if (macros.some(m=>cppTokens(m.value).some(t=>t.text==='##')||/##/.test(maskNonCode(m.value))))
       globals.forEach(s=>uncertain(s,'Склейка токенов макроса может создавать обращения к именам переменных.'));
     const branches=[];
-    for (const directive of cppDirectives(source)) {
+    for (const directive of directives) {
       if (directive.kind==='include') continue;
       const tokens=new Set(cppTokens(directive.raw).map(t=>t.text));
       for (const s of globals) if (tokens.has(s.name)) uncertain(s,'Препроцессор: имя используется в директиве.');
@@ -242,7 +307,7 @@
       s.line=lineAt(s.position);
       for (const use of s.uses) use.line=lineAt(use.position);
     }
-    return symbols;
+    return {symbols,proof};
   }
   function safeInitializer(name,type,value) {
     try { return root.ino2ubiProfessional.normalizeRoleDefault(name,type,String(value))!==null; }
@@ -265,13 +330,11 @@
     catch (error) { return unavailable(state,mode,'Ошибка разбора INO: '+error.message); }
     state=state||parsed;
     const controls=new Set([...controllers(state),...controllers(parsed)]);
-    let proof=new Map();
-    try { proof=new Map(root.ino2ubiProfessional.analyzeParameterSubstitution(source,parsed).map(p=>[p.name,p])); }
-    catch (_) { /* Absence of the existing safety proof denies parameter transfer. */ }
-    let symbols;
-    try { symbols=root.ino2ubiSyntax.withTree(source,tree=>collect(tree,source,proof)); }
+    let analysis;
+    try { analysis=root.ino2ubiSyntax.withTree(source,tree=>collect(tree,source,parsed)); }
     catch (error) { return unavailable(state,mode,'Не удалось проанализировать C++: '+error.message); }
-    if (!symbols) return unavailable(state,mode,'Синтаксическое дерево C++ недоступно или содержит ошибки.');
+    if (!analysis) return unavailable(state,mode,'Синтаксическое дерево C++ недоступно или содержит ошибки.');
+    const {symbols,proof}=analysis;
     const editedFunctions=Object.keys(state.functions||{}).length!==Object.keys(parsed.functions).length||
       Object.entries(state.functions||{}).some(([key,fn])=>
         parsed.functions[key]?.body!==fn.body||parsed.functions[key]?.params!==fn.params);

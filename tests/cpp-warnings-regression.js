@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { openApp } = require('./lib/ui');
 const { root } = require('./lib/load');
+const { normalizeIndependentIds } = require('./lib/native-graph');
 
 const inputDir = path.join(root, 'examples', 'stage18.8.3.2');
 const outputDir = path.join(root, 'examples', 'stage18.8.3.3');
@@ -179,13 +180,15 @@ async function espNow(ui, version, name, variable) {
   altered.source += '\ndelay(1);';
   assert.throws(() => ui.win.ino2ubiNativePackage.build(saved.package), /только проверенное локальное подавление/);
   const after = await exportAndRead(ui, '.ubi', variable ? 'Stage18833_ESP_NOW_ESP32.ubi' : 'Stage18833_ESP_NOW_ESP8266.ubi');
-  const graph = plain(after.graph.nodes), expected = plain(before.graph.nodes);
+  const graph = normalizeIndependentIds(before, after), expected = plain(before.graph.nodes);
   const edited = graph.filter((entry, i) => entry.text !== expected[i]?.text);
   assert.equal(edited.length, 1);
   assert.match(edited[0].text, variable ? /\(void\)result;/ : /\(void\)mac_addr;\s*\(void\)sendStatus;/);
   if (variable) assert.match(after.source.xml, /esp_err_t result = esp_now_send/);
   graph[edited[0].key].text = expected[edited[0].key].text;
   assert.deepEqual(graph, expected);
+  await saveAndReopen(ui);
+  assert.deepEqual(Buffer.from((await exportAndRead(ui, '.ubi')).source.bytes), Buffer.from(after.source.bytes));
 }
 
 async function mqtt(ui) {

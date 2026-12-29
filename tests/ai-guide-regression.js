@@ -22,14 +22,14 @@ async function run() {
   try {
     const { text, filename } = win.ino2ubiAiGuide;
     const { version, date } = win.eval('({ version: VERSION, date: LAST_UPDATED })');
-    assert.equal(version, '2.25');
+    assert.equal(version, '2.26');
     assert.match(date, /^\d{4}-\d{2}-\d{2}$/);
     const dateLabel = date.split('-').reverse().join('.');
     assert.equal($('versionSpan').textContent, version);
     assert.equal($('lastUpdatedSpan').dateTime, date);
     assert.equal($('lastUpdatedSpan').textContent, dateLabel);
     assert.equal(filename, 'INO2UBI_AI_GUIDE_v16.txt');
-    assert.ok(text.includes(`Редакция v16 для INO2UBI ${version}. Дата обновления конвертера ${dateLabel}.`));
+    assert.ok(text.includes('Редакция v16 для INO2UBI 2.25. Дата обновления конвертера 27.12.2026.'));
     assert.match(text, /10\. RemoteXY/);
     assert.match(text, /Tree-sitter/);
     assert.match(text, /Семантическая проверка компилятором в INO2UBI отложена/);

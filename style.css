@@ -286,3 +286,6 @@ body {
 #btnParse:hover:not(:disabled), .btn-primary:hover:not(:disabled) { background:linear-gradient(180deg,#1c9e58,#14713d); box-shadow:0 0 10px #32c87845; }
 #btnAdaptCode:hover:not(:disabled), .btn-accent:hover:not(:disabled) { background:linear-gradient(180deg,#438fec,#2864c1); }
 @media(max-width:560px) { .editor-gutter{flex-basis:45px;} .editor-tools select{flex:1;min-width:0;} .editor-tools #editorLocation{flex-basis:100%;} }
+
+#ubiAttachment { width: 100%; max-width: 100%; color-scheme: dark; }
+#ubiAttachment option { color: var(--text, #e9eef5); background: var(--bg, #18222f); }

@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { root } = require('./lib/load.js');
 const { openApp } = require('./lib/ui.js');
+const { normalizeIndependentIds } = require('./lib/native-graph');
 
 const fixture = name => fs.readFileSync(path.join(root, 'examples', name));
 
@@ -111,15 +112,16 @@ async function professional(ui) {
 
   await openBlock(ui, 'stage11_package.ubi', fixture('stage11/stage11_package.ubi'), 'Пакет');
   assert.equal(ui.$('blockName').value, 'Counter');
-  assert.equal(ui.$('enableInput').checked, true);
+  // The old block has an explicit En contact and an existing guard in its native Loop.
+  assert.equal(ui.$('enableInput').checked, false);
   assert.match(ui.$('codeInput').value, /bool En; \/\/ in/);
-  assert.doesNotMatch(ui.$('codeInput').value, /if\s*\(En\)/);
+  assert.equal((ui.win.maskComments(ui.$('codeInput').value).match(/if\s*\(En\)/g) || []).length, 1);
   const pkg = await save(ui);
   assert.equal(pkg.project.package.layout, 'tree');
   assert.ok(pkg.project.package.shared.variables.rootLimit);
   assert.deepEqual(pkg.project.package.reverseImport.blockers, []);
   await reopen(ui, pkg.text);
-  assert.equal(ui.$('enableInput').checked, true);
+  assert.equal(ui.$('enableInput').checked, false);
   const rebuilt = ui.generate();
   assert.ok(rebuilt, ui.status().text);
   const parsed = ui.win.ino2ubiReverseParser.parse(await ui.readBytes(rebuilt));
@@ -182,13 +184,13 @@ async function mqtt(ui) {
   assert.equal(ui.downloads.at(-1).name, 'library.properties');
   const native = ui.win.ino2ubiReverseParser.parse(bytes);
   assert.deepEqual(Buffer.from(await ui.readBytes(ui.downloads.at(-1))), Buffer.from(native.graph.nodes[downloaded.key].text, 'hex'));
-  async function exportMqtt() {
+  async function exportMqtt(modified = false) {
     const download = ui.generate();
     assert.equal(download?.name, 'MQTT.ubl', ui.status().text);
     const exported = await ui.readBytes(download);
     const parsed = ui.win.ino2ubiReverseParser.parse(exported);
     assert.deepEqual(Array.from(parsed.diagnostics), []);
-    const signature = value => JSON.stringify({
+    const signature = (value, graph = value.graph.nodes) => JSON.stringify({
       blocks: value.blocks.map(block => [block.sixxId, block.logicalId, block.settings,
         ...[block.inputs, block.outputs, block.parameters].map(items => items.map(item =>
           [item.sixxId, item.logicalId, item.name, item.dataType, item.owner]))]),
@@ -196,8 +198,10 @@ async function mqtt(ui) {
       ids: [...value.graph.byId],
       references: value.graph.nodes.filter(node => node.ref).map(node => [node.key, node.ref, node.target]),
       links: value.dependencies.map(link => [link.from, link.symbol, link.target])
-    });
-    assert.equal(signature(parsed), signature(native));
+    }, (key, item)=>item && typeof item==='object' && Object.hasOwn(item,'value') &&
+      ['id','oldId','nodeId'].includes(graph[item.key]?.name) ? {...item,value:graph[item.key].text} : item);
+    const graph=modified ? normalizeIndependentIds(native,parsed) : parsed.graph.nodes;
+    assert.equal(signature(parsed,graph), signature(native));
     for (const file of pkg.reverseImport.files) {
       assert.equal(parsed.graph.nodes[file.key].text, native.graph.nodes[file.key].text, file.path);
     }
@@ -215,14 +219,14 @@ async function mqtt(ui) {
   const edited = await save(ui);
   assert.equal(edited.project.package.blocks[0].workspace.source, edited.project.package.blocks[0].workspace.parsedSource);
   assert.match(edited.project.package.blocks[0].workspace.source, /\/\/ правка/);
-  const patched = await exportMqtt();
+  const patched = await exportMqtt(true);
   assert.match(patched.parsed.blocks[0].code.loop.text, /\/\/ правка/);
   await openBlock(ui, 'MQTT.ubl', patched.exported, 'Пакет');
   assert.match(ui.$('codeInput').value, /\/\/ правка/);
   await reopen(ui, edited.text);
   assert.match(ui.$('codeInput').value, /\/\/ правка/);
   assert.deepEqual((await save(ui)).project.package.reverseImport, pkg.reverseImport);
-  assert.deepEqual((await exportMqtt()).exported, patched.exported);
+  assert.deepEqual((await exportMqtt(true)).exported, patched.exported);
   const invalid = structuredClone(edited.project);
   invalid.package.blocks.pop();
   ui.$('status').textContent = '';
@@ -259,17 +263,28 @@ async function mqtt(ui) {
   assert.match(mainNative.code.functions.find(fn => fn.name === 'onWifiConnect').body.text, /сохранено из редактора функций/);
   assert.equal(mainNative.parameters.find(item => item.name === 'reconnectTime').defaultValue, '7');
 
-  await openBlock(ui, 'MQTT.ubl', bytes, 'Sub v6.8');
+  await openBlock(ui, 'MQTT.ubl', bytes, 'MQTT_ESP_Sub_6_8 (со связанными блоками)');
   const selected = (await save(ui)).project.package;
   assert.deepEqual(selected.blocks.map(block => block.name), ['MQTT_ESP_Sub_6_8', 'MQTT_ESP_Main_6_8']);
   assert.equal(selected.reverseImport.links[0].symbol, 'sub');
-  assert.equal(ui.generate(), null);
-  assert.match(ui.status().text, /Экспорт реконструкции недоступен/);
-  await openBlock(ui, 'MQTT.ubl', bytes, 'Main v6.8');
-  const individual = (await save(ui)).project;
-  assert.equal(individual.package, undefined);
-  assert.equal(individual.settings.allowMultipleInstances, false);
+  assert.equal(ui.$('btnFullAddVariable').disabled, true);
+  assert.match(ui.$('btnFullAddVariable').title, /связан с другими блоками/);
+  const linked = ui.generate();
+  assert.ok(linked?.name.endsWith('.ubl'), ui.status().text);
+  const linkedBytes = Buffer.from(await ui.readBytes(linked));
+  assert.deepEqual(linkedBytes, Buffer.from(selected.reverseImport.original, 'base64'));
+  const scoped = ui.win.ino2ubiReverseParser.parse(linkedBytes);
+  assert.deepEqual(Array.from(scoped.blocks, block=>block.name), selected.blocks.map(block=>block.name));
+  assert.equal(scoped.dependencies.length, 1);
+  await openBlock(ui, 'MQTT.ubl', bytes, 'MQTT_ESP_Main_6_8');
+  const individual = (await save(ui)).project.package;
+  assert.deepEqual(individual.blocks.map(block=>block.name), ['MQTT_ESP_Main_6_8']);
+  assert.equal(individual.blocks[0].workspace.multiple, false);
+  assert.equal(individual.reverseImport.links.length, 0);
   assert.equal(individual.reverseImport.files.length, 78);
+  const standalone = ui.generate();
+  assert.ok(standalone?.name.endsWith('.ubi'),ui.status().text);
+  assert.deepEqual(Buffer.from(await ui.readBytes(standalone)),Buffer.from(individual.reverseImport.original,'base64'));
   assert.match(ui.$('codeInput').value, /#include <AsyncMqttClient\.h>/);
   const code = ui.$('codeInput').value;
   await openBlock(ui, 'broken.ubl', Buffer.from('<sixx.object>'));

@@ -26,10 +26,20 @@ const samples=fixtures.map(name=>{
     const role=value=>{$('editRole').value=value;$('editRole').dispatchEvent(new win.Event('change',{bubbles:true}));};
     const commit=()=>{$('modalSave').click();assert.ok($('modalEdit').hidden,$('modalEditBody').textContent);};
     const save=async()=>JSON.parse(await ui.readText(ui.saveProject()));
+    const denied=async (key,reason)=>{
+      const before=await save(); edit(key);
+      const option=$('editRole').querySelector('option[value="parameter"]');
+      assert.ok(option.disabled,key); assert.match(option.title,reason);
+      role('parameter'); $('modalSave').click(); assert.ok(!$('modalEdit').hidden);
+      assert.match($('modalEditBody').querySelector('.status').textContent,reason);
+      $('modalCancel').click(); assert.deepEqual(await save(),before);
+    };
     const generate=async()=>{const file=ui.generate();assert.ok(file,ui.status().text+' '+ui.diagnostics());return parseUbi(win,await ui.readUbi(file));};
     ui.code=samples[0].source;ui.parse();assert.equal(ui.status().error,false,ui.status().text);
     const before=await save();assert.equal(Object.keys(before.parsed.variables).length,23);
-    const defaults={NET_KIND:'2',NET_NUM:'1',SERVER:'pool.ntp.org',PERIOD_S:'3600',TIMEOUT_MS:'3000',UTC_MIN:'120',DST_MODE:'0'};
+    const defaults={PERIOD_S:'3600',TIMEOUT_MS:'3000',UTC_MIN:'120',DST_MODE:'0'};
+    for (const key of ['NET_KIND','NET_NUM']) await denied(key,/альтернативной ветви/);
+    await denied('SERVER',/неизвестная сигнатура.*ссылке/i);
     // Reject invalid default without committing any changes.
     edit('PERIOD_S');role('parameter');$('editDefault').value='not-a-number';$('modalSave').click();assert.ok(!$('modalEdit').hidden);assert.deepEqual(await save(),before);$('modalCancel').click();
     // Reject duplicate display names before mutating the draft.
@@ -42,25 +52,27 @@ const samples=fixtures.map(name=>{
     for(const [key,value] of Object.entries(defaults)){
       edit(key);role('parameter');assert.equal($('editAlias').value,key);$('editDefault').value=value;commit();assert.equal(row(key).cells[2].textContent,'parameter');
     }
-    let p=await save();assert.equal(p.code,samples[0].source);
+    let p=await save();
+    assert.equal(win.extractFunctionBody(p.code,'loop'),win.extractFunctionBody(samples[0].source,'loop'));
+    assert.equal(win.extractFunctionBody(p.code,'setup'),win.extractFunctionBody(samples[0].source,'setup'));
     for(const [key,value] of Object.entries(defaults)){assert.equal(p.parsed.variables[key].type,before.parsed.variables[key].type);assert.equal(p.parsed.variables[key].default,value);}
-    let ubi=await generate();assert.equal(ubi.inputs.length,2);assert.equal(ubi.outputs.length,14);assert.equal(ubi.params.length,7);
+    let ubi=await generate();assert.equal(ubi.inputs.length,5);assert.equal(ubi.outputs.length,14);assert.equal(ubi.params.length,4);
     for(const key of Object.keys(defaults)){assert.ok(ubi.params.some(x=>x.name===key),key);assert.ok(ubi.section('loop','display').includes('<PAR:'+key+'>'),key);assert.ok(!ubi.section('loop','display').includes('<IO:'+key+'>'),key);}
-    // JSON round trip preserves explicit role overrides even though the INO is unchanged.
+    // JSON round trip preserves the new annotations and the original algorithm.
     $('btnClear').click();$('status').textContent='';await ui.openProjectFile('ntp-roles.i2u.json',JSON.stringify(p));
-    assert.equal(row('SERVER').cells[2].textContent,'parameter');
+    assert.equal(row('TIMEOUT_MS').cells[2].textContent,'parameter');
     // Set a parameter-only field through the existing properties editor.
     $('varBody').querySelector('button[aria-label="Свойства параметра PERIOD_S"]').click();
     $('parameterMinimum').value='1';$('parameterMaximum').value='7200';commit();
     edit('PERIOD_S');role('input');commit();
     p=await save();assert.equal(p.parsed.variables.PERIOD_S.role,'input');assert.equal(p.parsed.variables.PERIOD_S.minimumValue,undefined);assert.equal(p.parsed.variables.PERIOD_S.maximumValue,undefined);assert.equal(p.parsed.variables.PERIOD_S.species,undefined);
-    ubi=await generate();assert.equal(ubi.inputs.length,3);assert.equal(ubi.params.length,6);assert.ok(ubi.section('loop','display').includes('<IO:PERIOD_S>'));assert.ok(!ubi.section('loop','display').includes('<PAR:PERIOD_S>'));
-    console.log('PASS NTP Professional: 9 inputs → 2 inputs + 7 parameters, JSON, defaults, reverse role, native tags');
+    ubi=await generate();assert.equal(ubi.inputs.length,6);assert.equal(ubi.params.length,3);assert.ok(ubi.section('loop','display').includes('<IO:PERIOD_S>'));assert.ok(!ubi.section('loop','display').includes('<PAR:PERIOD_S>'));
+    console.log('PASS NTP Professional: 9 inputs → 5 inputs + 4 parameters, JSON, defaults, reverse role, native tags');
     $('btnClear').click();ui.code=samples[1].source;ui.parse();assert.equal(ui.status().error,false,ui.status().text);
     const mqtt=await save();const key=Object.keys(mqtt.parsed.variables).find(k=>mqtt.parsed.variables[k].role==='input'&&mqtt.parsed.variables[k].type==='String');
-    assert.ok(key,JSON.stringify(mqtt.parsed.variables));edit(key);role('parameter');$('editDefault').value='test/topic';commit();ubi=await generate();assert.equal(ubi.inputs.length,1);assert.equal(ubi.params.length,1);assert.ok(ubi.section('loop','display').includes('<PAR:'+key+'>'));
-    edit(key);role('input');commit();ubi=await generate();assert.equal(ubi.inputs.length,2);assert.equal(ubi.params.length,0);assert.ok(ubi.section('loop','display').includes('<IO:'+key+'>'));
-    console.log('PASS MQTT Subscribe Professional: String input ↔ parameter');
+    assert.ok(key,JSON.stringify(mqtt.parsed.variables));await denied(key,/Вызов метода или функционального объекта/);
+    ubi=await generate();assert.equal(ubi.inputs.length,2);assert.equal(ubi.params.length,0);assert.ok(ubi.section('loop','display').includes('<IO:'+key+'>'));
+    console.log('PASS MQTT Subscribe Professional: unproven String method keeps its input');
     for(const sample of samples)assert.deepEqual(fs.readFileSync(path.join(directory,sample.filename)),sample.bytes);
   }finally{ui.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

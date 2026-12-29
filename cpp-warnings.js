@@ -33,7 +33,7 @@
   }
 
   function inspect(source, { definite = source, section, suffix, macroSource = '', relatedSource = '',
-    optionalSource = '', allowRemoval = false, parameterTypes } = {}) {
+    optionalSource = '', allowRemoval = false, parameterTypes, requiredCallbacks = [] } = {}) {
     const directives = cppDirectives(source);
     const macros = [...directives, ...cppDirectives(macroSource), ...cppDirectives(relatedSource), ...cppDirectives(optionalSource)];
     const definitions = macros.filter(directive => directive.kind === 'define');
@@ -145,6 +145,19 @@
           return opaqueMacro || macroNames.has(word) || related.has(word) ||
             uses(name, at(body), Math.min(source.length, end(body))) ? [] : [{ name, canCast: safelyCast(entry, declarator, true) }];
         });
+        if (!found.length) return;
+        const functionName = field(field(node, 'declarator'), 'declarator');
+        const types = parseFunctionParams(slice(list).slice(1, -1)).map(item => item.type.replace(/\s+/g, ''));
+        const mandatory = node.parent?.id === tree.id && functionName?.type === 'identifier' && slice(field(node, 'type')) === 'void' &&
+          functions.filter(fn => field(field(fn, 'declarator'), 'declarator')?.text === functionName.text).length === 1 &&
+          requiredCallbacks.some(callback => callback.name === functionName.text &&
+            JSON.stringify(callback.types) === JSON.stringify(types));
+        if (mandatory) {
+          for (const { name } of found) lint.push({ code: parameter, offset: at(name), endOffset: end(name), severity: 'info',
+            message: 'Параметр «' + slice(name) + '» не используется, но входит в обязательную сигнатуру зарегистрированного обработчика.',
+            advice: 'Сохраните сигнатуру callback-функции.' });
+          return;
+        }
         const suppress = found.filter(item => item.canCast);
         const firstLine = body.namedChildren[0];
         const indent = (firstLine && inSource(firstLine) && lineIndent(source, at(firstLine))) ||

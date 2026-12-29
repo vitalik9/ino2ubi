@@ -34,7 +34,7 @@
       return {kind:'number',operators};
     }
     const kind={BooleanDataType:'boolean',StringDataType:'string',CharDataType:'char'}[operandType];
-    return kind?{kind,operators:['==']}:null;
+    return kind?{kind,operators:kind==='string'?['==','!=']:['==']}:null;
   }
   function codePartPositions(scope,section) {
     if (!CODE_PART_SECTIONS.includes(section)) return [];
@@ -57,7 +57,7 @@
     if (RECOGNIZED.has(info.type)) {
       if (boolean) forms.checkbox={};
       else forms.input={limits:!['StringDataType','CharDataType'].includes(type)};
-      if (['BooleanDataType','IntegerDataType','StringDataType'].includes(type)) forms.select={choices:true};
+      if (['BooleanDataType','ByteDataType','IntegerDataType','StringDataType'].includes(type)) forms.select={choices:true};
       forms.radio={choices:true};
     }
     return {forms, boolean, booleanChoices:boolean?BOOLEAN_CHOICES:[],
@@ -247,6 +247,7 @@
 
   const physicalPinType = 'UserCodeMultiBlockPhysicalPinParametr';
   const digitalInputCharacteristic = 'UserCodeMultiBlockPhysicalPinDigitalInputCharacteristic class';
+  const digitalOutputCharacteristic = 'UserCodeMultiBlockPhysicalPinDigitalOutputCharacteristic class';
   const arrayParamType = 'UserCodeMultiBlockArrayParametr';
   const arraySelectors = Object.freeze(['name', 'size', 'type']);
   const arrayFilters = new Map([
@@ -262,7 +263,8 @@
   function validatePhysicalPins(pins = []) {
     if (!Array.isArray(pins) || pins.some(pin => !pin || !physicalPinName(pin.name) ||
         typeof pin.binding !== 'string' || pin.binding !== pin.binding.trim() || !/^ino2ubi_pin_[A-Za-z_]\w*$/.test(pin.binding) ||
-        pin.characteristic !== 'digital-input') || new Set(pins.map(pin => pin.binding)).size !== pins.length ||
+        (pin.characteristic !== 'digital-input' && !(pin.native===true && pin.characteristic==='digital-output')) ||
+        (pin.native && !validConditionBinding(pin.conditionType ?? 'none',pin.condition))) || new Set(pins.map(pin => pin.binding)).size !== pins.length ||
         new Set(pins.map(pin => pin.name)).size !== pins.length)
       throw new Error('Повреждены настройки физических пинов: нужны уникальные названия, явные C++-ключи и характеристика «Цифровой вход».');
     return pins;
@@ -297,11 +299,11 @@
     return { parameter, filters };
   }
 
-  function appendPhysicalPin(items, viewItems, name, writer) {
+  function appendPhysicalPin(items, viewItems, name, writer, output=false) {
     const {parameter: pin, filters}=appendResourceParameter(items,viewItems,name,physicalPinType,writer);
     const {ard,linked,digitalInput}=writer;
     if (digitalInput) linked(filters,null,digitalInput);
-    return {pin,characteristic:digitalInput || ard(filters,null,digitalInputCharacteristic)};
+    return {pin,characteristic:digitalInput || ard(filters,null,output?digitalOutputCharacteristic:digitalInputCharacteristic)};
   }
 
   // JeeUI2 uses a data-type class in usedFilters. The bound array, including
@@ -459,7 +461,7 @@
     const comparatorClasses=new Map();
     const logicalOperatorSymbols=new Map();
     const movable=new Set();
-    let digitalInput;
+    let digitalInput, digitalOutput;
     const sharedSymbolOwners=new Map();
     function createScope(owner,parent=null) {
       const mainScope=owner.getAttribute('sixx.type')==='UserCodeMultiBlock';
@@ -487,7 +489,7 @@
         sharedSymbolOwners.set(name,owner);
         commonSymbols.add(name);
       }
-      function inputOutput(instance, name, info, expression, nativeTokens) {
+      function inputOutput(instance, name, info, expression, nativeTokens, nativeName, nativeStoredOutputCode) {
         checkInheritedName(name);
         if (!safeIdentifier(name)) throw new Error('Неверное имя контакта C++: ' + name);
         const inputs = info.role === 'input';
@@ -500,12 +502,20 @@
         const io=ard(items,null,'UserCodeMultiBlockInputOutput');
         logicalId(io);
         bool(io,'isInput',inputs);
-        core(io,'name','String',name);
+        if (nativeName!==undefined && (typeof nativeName!=='string' || !nativeName || /[\u0000-\u001f]/u.test(nativeName)))
+          throw new Error('Некорректное исходное имя нативного контакта.');
+        core(io,'name','String',nativeName ?? name);
         dataType(io,info.type);
         bool(io,'hasVariable',expression===undefined);
         if (!inputs) {
           const code=core(io,'code','OrderedCollection');
-          if (expression===undefined) code.appendChild(plain(''));
+          if (expression===undefined) {
+            if (nativeStoredOutputCode) {
+              if (!Array.isArray(nativeStoredOutputCode) || nativeStoredOutputCode.some(token=>typeof token?.text!=='string'))
+                throw new Error('Некорректное сохранённое выражение контакта '+name+'.');
+              writeNativeTokens(nativeStoredOutputCode,code,instance,false,name);
+            } else code.appendChild(plain(''));
+          }
           else expressionOutputs.set(io,{name,expression,code,nativeTokens});
         }
         core(io,'useInCodeTags','OrderedCollection');
@@ -644,6 +654,13 @@
         if (conditionType!=='none') bool(p,'conditionIsAvalible',true);
         dataType(p,info.type);
         let value=validateParameterDefault(name,info);
+        if (info.nativeQuotedString===true) {
+          if (type!=='StringDataType' || speciesName!=='input' || !isInsertWithoutBrackets)
+            throw new Error('Изменён формат нативного строкового параметра '+name+'.');
+          value=root.ino2ubiReverseProject.decodeNativeStringDefault(info.default);
+        }
+        if (info.nativeSelectedString===true && type==='StringDataType')
+          value=root.ino2ubiReverseProject.decodeNativeStringDefault(info.default);
         if (info.nativeCharChoices===true) {
           if (type!=='CharDataType' || !['radio','select'].includes(speciesName) || !Array.isArray(info.choices) ||
               !info.choices.every(choice=>/^[\x20-\x7e]$/.test(choice.value)) || Number(value)<32 || Number(value)>126)
@@ -670,7 +687,7 @@
           core(view,'altName','String','');
         }
         userParams.set(name,p);
-        parameterInfo.set(name,{type:info.type,common,conditionType,condition,owner});
+        parameterInfo.set(name,{type:info.type,common,conditionType,condition,owner,nativeLiteralString:info.nativeLiteralString===true});
         movable.add(p);
       }
       function ensureTypeIsDefinedBeforeUse(target) {
@@ -754,6 +771,27 @@
         bool(edit,'isComment',false);bool(edit,'isTextConstant',false);
         return edit;
       }
+      const temporaryTags=new Map();
+      function temporaryTag(token,common) {
+        if (common || !Number.isInteger(token.key) || token.key<0 || !RECOGNIZED.has(token.type))
+          throw new Error('Некорректный нативный тег временной переменной.');
+        const edit=ard(null,null,'UserCodeMultiBlockEditorCodeObject');
+        const existing=temporaryTags.get(token.key);
+        if (existing) {
+          if (existing.type!==token.type) throw new Error('Тип временной переменной изменён.');
+          linked(edit,'value',existing.node);
+        } else {
+          const node=ard(edit,'value','UserCodeMultiBlockUseInCodeTemporaryVariablesTag');
+          logicalId(node);
+          dataType(node,token.type);
+          ensureTypeIsDefinedBeforeUse(node);
+          temporaryTags.set(token.key,{node,type:token.type});
+          movable.add(node);
+        }
+        core(edit,'type','Symbol','codeTag');
+        bool(edit,'isComment',false);bool(edit,'isTextConstant',false);
+        return edit;
+      }
       function writeNativeTokens(tokens,code,instance,common,name,checkVisibility) {
         for (const token of tokens) {
           if (typeof token.text==='string') {
@@ -761,13 +799,23 @@
             if (token.isComment) required(object,'isComment').setAttribute('sixx.type','True');
             if (token.isTextConstant) required(object,'isTextConstant').setAttribute('sixx.type','True');
             code.appendChild(object);
-          } else if (token.kind==='instance-uuid' && !common) code.appendChild(uuidTag(instance));
-          else {
-            const contact=token.kind==='contact', target=(contact?userIO:userParams).get(token.name);
-            if (common || !['contact','parameter'].includes(token.kind) || !target)
-              throw new Error('Нативный фрагмент '+name+': отсутствует ссылка '+token.name+'.');
-            checkVisibility?.(token.name);
-            code.appendChild(newTag(target,contact,token.name));
+          } else {
+            let edit;
+            if (token.kind==='instance-uuid' && !common) edit=uuidTag(instance);
+            else if (token.kind==='multiblock-uuid') edit=uuidTag(null);
+            else if (token.kind==='temporary') edit=temporaryTag(token,common);
+            else {
+              const contact=token.kind==='contact', target=(contact?userIO:userParams).get(token.name);
+              const info=parameterInfo.get(token.name);
+              if ((common && (contact || !info?.common)) || !['contact','parameter','physical-pin'].includes(token.kind) ||
+                  !target || (token.kind==='physical-pin' && !info?.physicalPin))
+                throw new Error('Нативный фрагмент '+name+': отсутствует ссылка '+token.name+'.');
+              checkVisibility?.(token.name);
+              edit=newTag(target,contact,token.name);
+            }
+            if (token.isComment) required(edit,'isComment').setAttribute('sixx.type','True');
+            if (token.isTextConstant) required(edit,'isTextConstant').setAttribute('sixx.type','True');
+            code.appendChild(edit);
           }
         }
       }
@@ -815,7 +863,9 @@
           }
           if (macro) {
             if (!ownMacro && symbols.has(key) && cppNameAccess(tokens,i,isValueName)!=='member') checkVisibility?.(key);
-            continue;
+            // The safety check has confirmed direct expansion of such a
+            // replacement against an ordinary instance global.
+            if (ownMacro || !macro.allowGlobalReplacement || !userVars.has(key)) continue;
           }
           if (!symbols.has(key) && !isolateLocals) continue;
           let access=cppNameAccess(tokens,i,isValueName,userTypes.has(key)||commonTypes.has(key));
@@ -833,6 +883,11 @@
           const instanceSymbol=!binding && (userFunctions.has(key) || userVars.has(key) || userTypes.has(key));
           const contact=!binding && userIO.has(key);
           const parameter=!binding && userParams.has(key);
+          if (parameter && parameterInfo.get(key)?.nativeLiteralString &&
+              (['.','->','=','+=','-=','*=','/=','%=','&=','|=','^=','<<=','>>=','++','--'].includes(tokens[i+1]?.text) ||
+                ['++','--'].includes(tokens[i-1]?.text)))
+            throw new Error('Code Professional: нативный строковый параметр '+key+
+              ' подставляется как неизменяемый литерал. Для операций Arduino String создайте явный объект.');
           if (common && (instanceSymbol || contact || (parameter && !parameterInfo.get(key).common))) {
             throw new Error('Code Professional: общий код ссылается на имя экземпляра: '+key);
           }
@@ -882,7 +937,7 @@
         }
       }
       function codePart(instance, sectionName, position, codeName, source,
-                        {common=false, isolateLocals=false, verbatim=false, conditionType='none', condition, chunks, blockLocals, diagnosticTarget,nativeTokens}={}) {
+                        {common=false, isolateLocals=false, verbatim=false, conditionType='none', condition, chunks, blockLocals, diagnosticTarget,nativeTokens,nativeHiddenInclude=false}={}) {
         if (!String(source || '').trim() && !nativeTokens) return;
         // FIX29: FLProg concatenates code fragments from adjacent instances
         // verbatim. A terminal newline prevents `}NextStatement` and, more
@@ -903,14 +958,15 @@
         core(part,'position','Symbol',position);
         core(part,'section','Symbol',sectionName);
         if (conditionType!=='none') bool(part,'conditionIsAvalible',true);
-        bool(part,'isNotViewInclude',false);
+        bool(part,'isNotViewInclude',nativeHiddenInclude);
         pendingParts.set(part,{source,common,isolateLocals,verbatim,conditionType,condition,chunks,blockLocals,diagnosticTarget,nativeTokens});
       }
       function conditionSpecs(definitions) {
         const specs=new Map(parent?.conditions);
         for (const definition of definitions) {
-          const {name,scope=mainScope?'common':'instance',parts}=definition || {};
+          const {name,nativeName,scope=mainScope?'common':'instance',parts}=definition || {};
           if (typeof name!=='string' || !name.trim() || specs.has(name) ||
+              (nativeName!==undefined && (typeof nativeName!=='string' || /[\u0000-\u001f]/u.test(nativeName))) ||
               !['common','instance'].includes(scope) || (mainScope && scope!=='common') ||
               !Array.isArray(parts) || parts.length%2!==1) {
             throw atSetting(new Error('Code Professional: неверное или повторное определение условия: '+name),
@@ -919,7 +975,7 @@
           const common=scope==='common';
           const dependencies=new Set();
           function parseComparison(item) {
-            const {parameter,operator='==',value,not=false}=item || {};
+            const {parameter,operator='==',value,not=false,nativeValueType}=item || {};
             const info=parameterInfo.get(parameter);
             if (!info || info.physicalPin || info.specialArray || (common && !info.common))
               throw new Error('Code Professional: условию недоступен параметр: '+parameter);
@@ -934,8 +990,17 @@
               throw new Error('Code Professional: условию требуется один печатный символ ASCII: '+name);
             const text=['string','char'].includes(options.kind);
             const scalar=text?value:validateParameterDefault(parameter,{type:info.type,default:value});
+            let literalType=options.kind==='number'?'int':info.type;
+            if (nativeValueType !== undefined) {
+              const nativeType=Object.keys(TYPE).find(type=>TYPE[type]===nativeValueType);
+              const nativeOptions=conditionOperandOptions(nativeType);
+              if (!nativeOptions || nativeOptions.kind!==options.kind)
+                throw new Error('Code Professional: неподдерживаемый нативный тип значения условия');
+              if (!text) validateParameterDefault(parameter,{type:nativeType,default:value});
+              literalType=nativeType;
+            }
             dependencies.add(parameter);
-            return {parameter,operator,scalar,not,literalType:options.kind==='number'?'int':info.type,text};
+            return {parameter,operator,scalar,not,literalType,text};
           }
           function parseParts(items,insideGroup=false) {
             return Array.from(items,(item,index)=>{
@@ -956,7 +1021,7 @@
           try { tokens=parseParts(parts); }
           catch (error) { throw atSetting(error, 'FLPROG-CONDITION', { kind:'condition', name },
             'Выберите доступный параметр, оператор и значение соответствующего типа.'); }
-          specs.set(name,{name,common,tokens,dependencies,node:null,owner});
+          specs.set(name,{name,nativeName,common,tokens,dependencies,node:null,owner});
         }
         return specs;
       }
@@ -1045,7 +1110,7 @@
           spec.node=condition;
           movable.add(condition);
           logicalId(condition);
-          core(condition,'name','String',spec.name);
+          core(condition,'name','String',spec.nativeName ?? spec.name);
           writeParts(condition,spec.tokens);
           return condition;
         }
@@ -1097,7 +1162,7 @@
             warnings.add(message+behavior);
           } : undefined;
           if (nativeTokens) {
-            writeNativeTokens(nativeTokens,code,instance,common,codeName.textContent);
+            writeNativeTokens(nativeTokens,code,instance,common,codeName.textContent,checkVisibility);
           } else if (verbatim) code.appendChild(plain(source));
           else if (chunks) {
             for (const chunk of chunks)
@@ -1133,12 +1198,69 @@
         checkInheritedName(config.binding);
         const items=required(required(instance,'instanceParametrsLibrary'),'items');
         const view=required(required(instance,'userDataParametrsView'),'items');
-        const { pin, characteristic }=appendPhysicalPin(items,view,config.name,{ard,core,logicalId,linked,digitalInput});
-        digitalInput=characteristic;
+        const output=config.characteristic==='digital-output';
+        const { pin, characteristic }=appendPhysicalPin(items,view,config.name,
+          {ard,core,logicalId,linked,digitalInput:output?digitalOutput:digitalInput},output);
+        if (output) digitalOutput=characteristic; else digitalInput=characteristic;
+        if (config.native) {
+          if (config.description) {
+            required(pin,'description').remove();
+            parameterDescription(pin,config.description,config.descriptionFormat || 'string');
+          }
+          if ((config.conditionType ?? 'none')!=='none') {
+            required(pin,'conditionType').textContent=config.conditionType;
+            bool(pin,'conditionIsAvalible',true);
+          }
+        }
         movable.add(characteristic);
         physicalPinFilters.set(pin,characteristic);
         userParams.set(config.binding,pin);
-        parameterInfo.set(config.binding,{physicalPin:true,common:false,conditionType:'none',owner});
+        parameterInfo.set(config.binding,{physicalPin:true,common:false,conditionType:config.conditionType ?? 'none',condition:config.condition,owner});
+      }
+      function reorderNativeParameters(instance, order) {
+        if (!order) return;
+        const ownNames=[...parameterInfo].filter(([,info])=>info.owner===owner).map(([name])=>name);
+        const expected=new Set(ownNames);
+        const complete=names=>Array.isArray(names) && names.length===expected.size &&
+          new Set(names).size===expected.size && names.every(name=>expected.has(name));
+        const fail=()=>{throw new Error('Code Professional: не подтверждён порядок нативных параметров.');};
+        function validView(items) {
+          return Array.isArray(items) && items.every(item=>item &&
+            (Object.hasOwn(item,'folder') ? typeof item.folder==='string' && typeof item.blockName==='boolean' && validView(item.items) :
+              userParams.has(item.name) && typeof item.altName==='string'));
+        }
+        if (!validView(order.view)) fail();
+        if (order.library!==undefined) {
+          if (!complete(order.library)) fail();
+          const libraries=['commonParametrsLibrary','instanceParametrsLibrary'].map(name=>required(required(instance,name),'items'));
+          const parameters=order.library.map(name=>userParams.get(name));
+          if (parameters.some(node=>!node || !libraries.includes(node.parentNode)) ||
+              libraries.reduce((count,items)=>count+items.children.length,0)!==parameters.length) fail();
+          // Reorder the existing objects before rendering native code tags.
+          for (const parameter of parameters) parameter.parentNode.appendChild(parameter);
+        }
+        const view=required(required(instance,'userDataParametrsView'),'items');
+        // These editor entries were generated in this new block. Rebuild them
+        // using the same parameter objects, including inherited shared ones.
+        function writeView(parent,items) {
+          for (const item of items) {
+            if (Object.hasOwn(item,'folder')) {
+              const folder=ard(parent,null,'UserCodeMultiBlockEditorUserDataViewTreeFolder');
+              logicalId(folder);
+              const contents=core(folder,'items','OrderedCollection');
+              if (item.blockName) linked(folder,'name',required(instance,'name'));
+              else core(folder,'name','String',item.folder);
+              writeView(contents,item.items);
+            } else {
+              const element=ard(parent,null,'UserCodeMultiBlockEditorUserDataViewTreeElement');
+              logicalId(element);
+              linked(element,'object',userParams.get(item.name));
+              core(element,'altName','String',item.altName);
+            }
+          }
+        }
+        view.replaceChildren();
+        writeView(view,order.view);
       }
       function specialArray(instance, config) {
         const items=required(required(instance,'instanceParametrsLibrary'),'items');
@@ -1158,7 +1280,7 @@
           parameterInfo.set(key,{specialArray:true,common:false,conditionType:'none',owner});
         }
       }
-      return {parameter,physicalPin,specialArray,inputOutput,codePart,renderCode,updateDescription,addCommonSymbol,checkInheritedName,validateForeignNames,
+      return {parameter,physicalPin,reorderNativeParameters,specialArray,inputOutput,codePart,renderCode,updateDescription,addCommonSymbol,checkInheritedName,validateForeignNames,
         visibleNames:()=>[...watchedNames(),...userMacros.keys()],
         get conditions(){return conditions;},userParams,parameterInfo,commonSymbols,analyzeLocals,
         promoteDeclaration(name,isType) {
@@ -1257,7 +1379,8 @@
   }
   function collectStringParameters(state) {
     const raw=new Set(Object.entries(state.variables||{})
-      .filter(([,info])=>info.role==='parameter' && info.isInsertWithoutBrackets===true).map(([name])=>name));
+      .filter(([,info])=>info.role==='parameter' &&
+        (info.isInsertWithoutBrackets===true || info.nativeLiteralString===true)).map(([name])=>name));
     for (const define of state.defines||[]) {
       if (define.role==='parameter' && define.isInsertWithoutBrackets===true) raw.add(define.name);
     }
@@ -1438,6 +1561,18 @@
       const {scope=mainScope?'common':'instance',section,position=section==='function'?'neitral':'stop',
         name,source,conditionType='none',condition,blockLocals}=fragment || {};
       const common=scope==='common';
+      if (options.nativeContainerLayout) {
+        if (!Array.isArray(fragment.nativeTokens) || !codePartPositions(scope,section).includes(position) ||
+            !validConditionBinding(conditionType,condition) || typeof fragment.nativeName!=='string' ||
+            (fragment.nativePosition!==position && !(section==='function' && ['start','stop'].includes(fragment.nativePosition))))
+          throw new Error('Некорректный нативный фрагмент контейнера.');
+        b.codePart(inst,section,fragment.nativePosition,fragment.nativeName,source,{common,conditionType,condition,
+          // The verified native token stream supplies ownership directly.
+          // A plain identifier such as byte can be a C++ type even if a
+          // sibling contact happens to have that name.
+          nativeTokens:fragment.nativeTokens,verbatim:true,nativeHiddenInclude:fragment.nativeHiddenInclude===true});
+        continue;
+      }
       if (!['common','instance'].includes(scope) || (mainScope && !common) ||
           !codePartPositions(scope,section).includes(position) || typeof name!=='string' || !name.trim() || typeof source!=='string' || !source.trim() ||
           !validConditionBinding(conditionType,condition)) {
@@ -1448,7 +1583,7 @@
       b.codePart(inst,section,position,name,source,{common,isolateLocals,conditionType,condition,blockLocals,
         diagnosticTarget:{kind:'fragment',name,section}});
     }
-    return b.renderCode(inst,conditions,Boolean(options.state?.visibilityGroups?.length || conditions.some(condition=>condition.fromIno)));
+    return b.renderCode(inst,conditions,Boolean(options.state?.nativeGenerationProjection || options.state?.visibilityGroups?.length || conditions.some(condition=>condition.fromIno)));
   }
   function emitNativeArrayParts(b,inst,plan,common) {
     for (const fragment of plan.fragments.filter(part=>part.common===common)) {
@@ -1558,10 +1693,30 @@
     const state=options.state || {};
     if (state.nativeOutputBindings?.length && options.conditions===undefined) options={...options,conditions:state.conditions};
     const parameterState={...state,variables:{...inheritedParameters,...state.variables}};
+    if (Object.values(inheritedParameters).some(info=>info.nativeLiteralString===true))
+      throw new Error('Code Professional: нативная строковая подстановка общего параметра требует сохранённого контейнера.');
     // FIX14: FLProg parameter tags can expand to string literals, not String objects.
     const stringParams=collectStringParameters(parameterState);
     const numericParams=window.ino2ubiStringParams.collectNumeric(parameterState.variables,state.defines);
     const source=String(options.source||'');
+    const literalNames=variables=>Object.entries(variables || {}).filter(([,info])=>info.nativeLiteralString===true).map(([name])=>name).sort();
+    if (state.nativeGenerationProjection || literalNames(state.variables).length || source.includes('INO2UBI_GENERATION_REQUIRED') || source.includes('INO2UBI_GENERATION_V1')) {
+      const fresh = root.parseArduinoCode(source);
+      if (Boolean(state.nativeGenerationProjection)!==Boolean(fresh.nativeGenerationProjection))
+        throw new Error('INO: изменены метаданные генерации, повторите разбор');
+      const literals=literalNames(fresh.variables);
+      if (JSON.stringify(literals)!==JSON.stringify(literalNames(state.variables)) || literals.some(name=>
+        state.variables[name].role!=='parameter' || state.variables[name].type!=='String' || state.variables[name].isInsertWithoutBrackets!==false))
+        throw new Error('INO: изменена нативная строковая подстановка, повторите разбор');
+      if (fresh.nativeGenerationProjection && (fresh.conditions.some(condition=>
+          !(options.conditions || state.conditions || []).some(current=>current.name===condition.name)) ||
+          fresh.codeParts.some(part=>!(options.codeParts || state.codeParts || []).some(current=>
+            current.name===part.name && current.section===part.section && current.position===part.position && current.scope===part.scope))))
+        throw new Error('INO: отсутствуют фрагменты или определения условий генерации');
+      if (fresh.nativeGenerationProjection && JSON.stringify(state.codeParts || [])===JSON.stringify(fresh.codeParts || []) &&
+          root.ino2ubiReverseProject.reconstructionIssues(source).length)
+        throw new Error('INO: условная реконструкция неполная');
+    }
     const outputBindings=state.nativeOutputBindings || [];
     const arrayPlan=state.nativeArrayPlan;
     const nativeSource=outputBindings.length || arrayPlan || source.includes('INO2UBI_NATIVE_OUTPUTS_V1') || source.includes('INO2UBI_FULL_OUTPUT') || source.includes('FLProg: выражение при чтении') || source.includes('// FLProg: выход ');
@@ -1628,7 +1783,11 @@
     }
     for (const [n,v] of Object.entries(variables)) {
       if (v.role==='variable') b.addVar(n);
-      if (['input','output'].includes(v.role)) b.inputOutput(inst,n,v,outputExpressions.get(n),arrayPlan?.outputTokens?.[n]);
+      if (['input','output'].includes(v.role)) {
+        const nativeOutput=options.nativeContainerOutputs?.[n];
+        b.inputOutput(inst,n,v,nativeOutput?.expression ?? outputExpressions.get(n),nativeOutput?.nativeTokens ?? arrayPlan?.outputTokens?.[n],
+          options.nativeContainerLayout ? v.nativeName : undefined, options.nativeContainerLayout ? v.nativeStoredOutputCode : undefined);
+      }
       if (v.role==='parameter') b.parameter(inst,n,v);
     }
     if (arrayPlan) {
@@ -1638,6 +1797,13 @@
         {includes:[],groups:{},warnings:[]};
       return {hpp:false,headerName:null,dependencies:[...new Set(externalIncludes(state).map(line=>line.match(/"([^"]+)"/)[1]))],
         libraryGroups:libraryAudit.groups,libraryAudit:libraryAudit.includes,warnings:[...libraryAudit.warnings,...visibilityWarnings],filename:sanitizeName(name)};
+    }
+    if (options.nativeContainerLayout) {
+      for (const pin of validatePhysicalPins(state.physicalPins)) b.physicalPin(inst,pin);
+      b.reorderNativeParameters(inst,options.nativeParameterOrder);
+      const visibilityWarnings=configureCodeParts(b,inst,options,false);
+      return {hpp:'',headerName:null,dependencies:[],libraryGroups:{flprog:[],rt_hw:[],other:[]},
+        libraryAudit:[],warnings:visibilityWarnings,filename:sanitizeName(name)};
     }
     const pins=validatePhysicalPins(state.physicalPins);
     const arrays=validateSpecialArrays(state.specialArrays);
@@ -1692,8 +1858,9 @@
       const fresh=editedMacros.length || state.global_declarations_raw===undefined
         ? parseArduinoCode(effectiveSource) : state;
       const issue=window.ino2ubiConversionSafety.professionalSource(effectiveSource,
-        {...fresh,defines:state.defines===undefined?fresh.defines:defines})[0];
+        {...fresh,codeParts:options.codeParts??fresh.codeParts,defines:state.defines===undefined?fresh.defines:defines})[0];
       if (issue) throw new Error(issue.message);
+      for (const entry of macroDeclarations) entry.macro.allowGlobalReplacement=true;
     }
     for (const p of defines) if (p.role==='parameter') b.parameter(inst,p.name,p);
     // Keep ordinary helper functions inside UBI: a separate header is NOT required.
@@ -2258,7 +2425,77 @@
     }
   }
 
+  function containerBlockOptions(entry,plan) {
+    return {...entry,source:'',setupCode:'',loopCode:'',nativeContainerLayout:true,
+      allowMultipleInstances:entry.allowMultipleInstances===false?false:plan.multiple,
+      state:{variables:root.ino2ubiReverseProject.selectedContainerVariables(plan,plan.block),physicalPins:plan.block.physicalPins},
+      commonCode:{},conditions:plan.block.conditions,codeParts:plan.block.codeParts,nativeContainerOutputs:plan.block.outputs,
+      nativeParameterOrder:plan.block.parameterOrder};
+  }
+
+  // Recreate a graph from an already verified plan so edits use the same
+  // condition evaluator and UUID projection as a regular UBI import.
+  function buildContainerProjection(plan) {
+    return build({template:root.ino2ubiProfessionalTemplate,nativeContainerLayout:true,
+      parameters:root.ino2ubiReverseProject.selectedContainerVariables(plan,plan.shared),
+      conditions:plan.shared.conditions,codeParts:plan.shared.codeParts,commonCode:{},
+      blocks:[containerBlockOptions({name:'Professional'},plan)]});
+  }
+
+  // Native-container INO metadata reuses package generation. Shared code and
+  // its parameter/condition library are emitted once, even with several blocks.
+  function nativeContainerOptions(options) {
+    const leaves = entries=>entries.flatMap(entry=>entry.blocks ? leaves(entry.blocks) : [entry]);
+    const entries=options.blocks===undefined?[options]:leaves(options.blocks);
+    const plans=entries.map(entry=>entry.state?.nativeContainerPlan);
+    if (!plans.some(Boolean) && !entries.some(entry=>String(entry.source || '').includes('// INO2UBI_CONTAINER_REQUIRED'))) return options;
+    if (plans.some(plan=>!plan?.complete)) throw new Error('Реконструкция нативного контейнера неполная.');
+    const shared=plans[0].shared;
+    const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    if (plans.some(plan=>!same(plan.shared,shared)) ||
+        (Object.keys(options.parameters || {}).length && !same(options.parameters,shared.variables)) ||
+        (options.blocks!==undefined && ((options.conditions?.length && !same(options.conditions,shared.conditions)) ||
+          (options.codeParts?.length && !same(options.codeParts,shared.codeParts)) ||
+          Object.keys(options.commonCode || {}).length)))
+      throw new Error('Нельзя объединить разные общие контейнеры.');
+    function convert(entry) {
+      if (entry.blocks) return {...entry,blocks:entry.blocks.map(convert)};
+      const plan=entry.state.nativeContainerPlan, source=String(entry.source || '');
+      const fresh=root.parseArduinoCode(source);
+      if (!same(fresh.nativeContainerPlan,plan) || root.ino2ubiReverseProject.reconstructionIssues(source).length ||
+          entry.enableInput || entry.embeddedLibraries?.length || entry.additionalHeader ||
+          (entry.allowMultipleInstances===true && !plan.multiple))
+        throw new Error('Изменён исходник или ограничения экземпляров нативного контейнера.');
+      const outputErrors=root.ino2ubiReverseProject.portableOutputErrors(entry.state,fresh,source);
+      if (outputErrors.length) throw new Error(outputErrors.join('\n'));
+      for (const [name,output] of Object.entries(plan.block.outputs || {})) {
+        if (!fresh.nativeOutputBindings?.some(binding=>binding.name===name && binding.status==='active' &&
+            binding.expression===output.expression)) throw new Error('Изменена привязка нативного выхода '+name+'.');
+      }
+      for (const field of ['functions','defines','conditions','codeParts','commonCode','physicalPins','specialArrays','nativeOutputBindings']) {
+        if (!same(entry.state[field] ?? null,fresh[field] ?? null) ||
+            (entry[field] !== undefined && !same(entry[field],fresh[field] ?? (field==='commonCode'?{}:[]))))
+          throw new Error('Изменены настройки нативного контейнера: '+field);
+      }
+      if (!same(Object.keys(entry.state.variables).sort(),Object.keys(fresh.variables).sort()))
+        throw new Error('Изменён интерфейс нативного контейнера.');
+      for (const [name,info] of Object.entries(plan.block.variables)) {
+        const current=entry.state.variables[name];
+        if (!current || Object.keys(info).some(field=>!same(current[field],info[field])))
+          throw new Error('Изменён интерфейс нативного контейнера: '+name);
+      }
+      return containerBlockOptions(entry,plan);
+    }
+    const sharedVariables=root.ino2ubiReverseProject.selectedContainerVariables(plans[0],shared);
+    if (plans.some(plan=>!same(sharedVariables,root.ino2ubiReverseProject.selectedContainerVariables(plan,plan.shared))))
+      throw new Error('Выбраны разные значения общих параметров контейнера.');
+    return {...options,nativeContainerLayout:true,parameters:sharedVariables,
+      conditions:shared.conditions,codeParts:shared.codeParts,commonCode:{},
+      blocks:(options.blocks || [options]).map(convert)};
+  }
+
   function build(options) {
+    options=nativeContainerOptions(options);
     const b=createBuilder(options.template);
     const main=required(b.doc.documentElement,'mainBlock');
     const library=required(main,'blockInstancesLibrary');
@@ -2380,6 +2617,18 @@
       dependencies:[...new Set(results.flatMap(result=>result.dependencies))].filter(name=>!headers.has(name)),
       warnings:[...new Set(results.flatMap(result=>result.warnings))]};
   }
+  function freshLogicalId(used) {
+    // FLProg uses SmallInteger logical IDs in this range.
+    let id;
+    do {
+      const r = root.crypto && root.crypto.getRandomValues ?
+        root.crypto.getRandomValues(new Uint32Array(1))[0]%150000000 : Math.floor(Math.random()*150000000);
+      id=String(100000000+r);
+    } while (used.has(id));
+    used.add(id);
+    return id;
+  }
+
   function serialize(b) {
     b.finalizeReferences();
     // FLProg uses *logical* SmallInteger IDs to identify library blocks and their
@@ -2392,23 +2641,10 @@
       logicalFields.includes(el.getAttribute(nameAttr)) && el.getAttribute('sixx.type')==='SmallInteger');
     const used=new Set();
     const map=new Map();
-    function freshLogicalId() {
-      // A-12: cryptographically random where available (Math.random is only a fallback).
-      // The numeric range is unchanged: FLProg stores these as SmallInteger logical IDs.
-      let id;
-      do {
-        let r;
-        if (root.crypto && root.crypto.getRandomValues) r=root.crypto.getRandomValues(new Uint32Array(1))[0]%150000000;
-        else r=Math.floor(Math.random()*150000000);
-        id=String(100000000+r);
-      } while (used.has(id));
-      used.add(id);
-      return id;
-    }
     for (const el of logicalNodes) {
       const oldId=el.textContent.trim();
       if (!/^\d+$/.test(oldId)) throw new Error('Некорректный внутренний ID Professional-блока.');
-      const newId=freshLogicalId();
+      const newId=freshLogicalId(used);
       if (map.has(oldId)) throw new Error('В образце повторяется внутренний ID: '+oldId);
       map.set(oldId,newId);
       el.textContent=newId;
@@ -2646,7 +2882,7 @@
     const v=new Uint8Array(2+s.length*2); v[0]=255;v[1]=254;
     for(let i=0;i<s.length;i++){const n=s.charCodeAt(i);v[2+2*i]=n&255;v[3+2*i]=n>>>8;}return v;
   }
-  root.ino2ubiProfessional={build,utf16le,validateParameterDefault,serializeCharParameter,collectStringParameters,parameterEditorOptions,
+  root.ino2ubiProfessional={build,buildContainerProjection,utf16le,freshLogicalId,validateParameterDefault,serializeCharParameter,collectStringParameters,parameterEditorOptions,
     appendPhysicalPin,physicalPinType,digitalInputCharacteristic,physicalPinName,validatePhysicalPins,
     appendSpecialArray,arrayFilterClass,validateSpecialArrays,
     conditionOperandOptions,conditionLinks:CONDITION_LINKS,codePartSections:CODE_PART_SECTIONS,codePartPositions,inspectCodeLayout,

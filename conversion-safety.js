@@ -121,6 +121,39 @@
       }
     }
     const macroSpecs=new Map(), managedPositions=new Map(), directiveMacros=new Map(), replacementNames=new Map();
+    // An ordinary global may be referenced from a replacement list if every
+    // expansion is located in a known function and cannot capture a local.
+    // For all other uses retain the converter's isolation guard.
+    let expansionFunctions, expansionTokens, sourceHelpers;
+    function confirmedGlobalReplacement(macro,d,name) {
+      const variable=parsed.variables?.[name];
+      if (variable?.role!=='variable' || !Number.isInteger(variable.position) || variable.position>=d.position) return false;
+      if (!expansionFunctions) {
+        const entries={};
+        sourceHelpers=parseFunctions(source,entries);
+        expansionFunctions=[...Object.values(entries),...Object.values(sourceHelpers)];
+        expansionTokens=cppTokens(source);
+      }
+      if (Object.entries(parsed.functions || {}).some(([key,fn])=>sourceHelpers[key]?.body!==fn.body) ||
+          (parsed.codeParts || []).some(part=>cppTokens(String(part.source || '')).some(t=>t.text===macro.name))) return false;
+      let found=false;
+      for (const [index,token] of expansionTokens.entries()) {
+        if (token.text!==macro.name || token.pos>=d.position && token.pos<d.end ||
+            !cppMacroReference(macro,expansionTokens,index)) continue;
+        if (directives.some(item=>item.position<=token.pos && token.pos<item.end)) return false;
+        if (cppNameAccess(expansionTokens,index)!=='plain') return false;
+        const fn=expansionFunctions.find(item=>item.bodyOpen<token.pos && token.pos<item.end);
+        if (!fn || token.pos<d.end) return false;
+        const body=source.slice(fn.bodyOpen+1,fn.end-1);
+        try {
+          const locals=cppLocalBindings(body,new Set([name,macro.name]),new Set(fn.parsed_params.map(p=>p.name).filter(Boolean)));
+          const position=token.pos-fn.bodyOpen-1;
+          if (locals.binding(name,position) || locals.binding(macro.name,position)) return false;
+        } catch (_) { return false; }
+        found=true;
+      }
+      return found;
+    }
     let firstDefine=Infinity, conditionalDepth=0;
     for (const d of directives) {
       if (/^(?:if|ifdef|ifndef|elif|elifdef|elifndef|else|endif)$/.test(d.kind)) {
@@ -186,8 +219,8 @@
         const name=tokens[i].text;
         if (macro.parameters?.has(name) || cppNameAccess(tokens,i)==='member') continue;
         if (/^[A-Za-z_]\w*$/.test(name)) names.add(name);
-        if (owned.has(name) || definitions.get(name)?.role==='parameter')
-          add(d.position,'CPP-MACRO-BINDING','макрос '+macro.name+' зависит от «'+name+'» в месте раскрытия. Передайте значение аргументом.');
+        if ((owned.has(name) || definitions.get(name)?.role==='parameter') && !confirmedGlobalReplacement(macro,d,name))
+          add(d.position,'CPP-MACRO-BINDING','для макроса '+macro.name+' не подтверждено сохранение привязки «'+name+'» при раскрытии в FLProg. Передайте значение аргументом.');
       }
     }
     const tokens=cppTokens(source);

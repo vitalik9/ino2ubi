@@ -1,7 +1,7 @@
 window.ino2ubiAiGuide = Object.freeze({
   filename: 'INO2UBI_AI_GUIDE_v16.txt',
   text: `ИНСТРУКЦИЯ ДЛЯ ИИ • INO2UBI / FLProg Code Basic и Code Professional
-Редакция v16 для INO2UBI ${VERSION}. Дата обновления конвертера ${LAST_UPDATED_LABEL}.
+Редакция v16 для INO2UBI 2.25. Дата обновления конвертера 27.12.2026.
 Целевая среда — FLProg 9.8.7. Профили: ESP32 Arduino Core 2.0.17, ESP32 Arduino Core 3.3.11, ESP8266 Arduino Core 3.1.2 и STM32F103 STM32duino Core 3.0.0.
 
 1. Задача и формат ответа

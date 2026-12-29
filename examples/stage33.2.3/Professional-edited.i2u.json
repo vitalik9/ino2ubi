@@ -1,0 +1,579 @@
+{
+  "format": "ino2ubi-project-v1",
+  "version": 1,
+  "code": "// INO2UBI_FULL_COPY\n// Реконструкция из UBI/UBL\n\nint Sample; // in: Sample\nint ProbeOut; // out: ProbeOut\nbool ShowThreshold = false; // par: ShowThreshold\nint ubi_parameter_3 = 12; // par: Порог | description: Верхняя граница срабатывания\nvoid setup() {\n\n}\nvoid loop() {\n\n}\n// INO2UBI_GENERATION_REQUIRED\n// INO2UBI_GENERATION_V1 {\"conditions\":[{\"name\":\"Show threshold edited\",\"scope\":\"instance\",\"parts\":[{\"parameter\":\"ShowThreshold\",\"operator\":\"==\",\"value\":\"true\",\"not\":false}],\"fromIno\":true}],\"visibility\":[{\"name\":\"ProbeOut\",\"role\":\"output\",\"type\":\"int\",\"condition\":\"Show threshold edited\",\"conditionType\":\"false\"},{\"name\":\"ubi_parameter_3\",\"role\":\"parameter\",\"type\":\"int\",\"condition\":\"Show threshold edited\",\"conditionType\":\"true\"}],\"parameters\":{\"ShowThreshold\":{\"type\":\"bool\",\"fields\":{\"scope\":\"instance\",\"species\":\"radio\",\"choices\":[{\"value\":true,\"label\":\"True\"},{\"value\":false,\"label\":\"False\"}],\"folder\":[],\"descriptionFormat\":\"string\",\"isInsertWithoutBrackets\":false}},\"ubi_parameter_3\":{\"type\":\"int\",\"fields\":{\"scope\":\"instance\",\"species\":\"input\",\"folder\":[],\"descriptionFormat\":\"text\",\"isInsertWithoutBrackets\":false}}},\"codeParts\":[{\"name\":\"Visible output calculation\",\"scope\":\"instance\",\"section\":\"loop\",\"position\":\"stop\",\"source\":\"ProbeOut = Sample + 1;\",\"conditionType\":\"false\",\"condition\":\"Show threshold edited\"}],\"checksum\":\"16f9c745\"}\n",
+  "parsed": {
+    "variables": {
+      "Sample": {
+        "type": "int",
+        "default": null,
+        "role": "input",
+        "qualifiers": "",
+        "alias": "Sample",
+        "choices": null,
+        "description": "",
+        "position": 50
+      },
+      "ProbeOut": {
+        "type": "int",
+        "default": null,
+        "role": "output",
+        "qualifiers": "",
+        "alias": "ProbeOut",
+        "choices": null,
+        "description": "",
+        "position": 76,
+        "condition": "Show threshold edited",
+        "conditionType": "false"
+      },
+      "ShowThreshold": {
+        "type": "bool",
+        "default": "false",
+        "role": "parameter",
+        "qualifiers": "",
+        "alias": "ShowThreshold",
+        "choices": [
+          {
+            "value": true,
+            "label": "True"
+          },
+          {
+            "value": false,
+            "label": "False"
+          }
+        ],
+        "description": "",
+        "position": 107,
+        "scope": "instance",
+        "species": "radio",
+        "folder": [],
+        "descriptionFormat": "string",
+        "isInsertWithoutBrackets": false
+      },
+      "ubi_parameter_3": {
+        "type": "int",
+        "default": "12",
+        "role": "parameter",
+        "qualifiers": "",
+        "alias": "Порог",
+        "choices": null,
+        "description": "Верхняя граница срабатывания",
+        "position": 157,
+        "scope": "instance",
+        "species": "input",
+        "folder": [],
+        "descriptionFormat": "text",
+        "isInsertWithoutBrackets": false,
+        "condition": "Show threshold edited",
+        "conditionType": "true"
+      }
+    },
+    "functions": {},
+    "entry_points": [
+      "setup",
+      "loop"
+    ],
+    "global_section_raw": "// INO2UBI_FULL_COPY\n// Реконструкция из UBI/UBL\n\nint Sample; // in: Sample\nint ProbeOut; // out: ProbeOut\nbool ShowThreshold = false; // par: ShowThreshold\nint ubi_parameter_3 = 12; // par: Порог | description: Верхняя граница срабатывания",
+    "global_declarations_raw": "// INO2UBI_FULL_COPY\n// Реконструкция из UBI/UBL\n\nint Sample; // in: Sample\nint ProbeOut; // out: ProbeOut\nbool ShowThreshold = false; // par: ShowThreshold\nint ubi_parameter_3 = 12; // par: Порог | description: Верхняя граница срабатывания\n              \n\n \n             \n\n \n// INO2UBI_GENERATION_REQUIRED\n// INO2UBI_GENERATION_V1 {\"conditions\":[{\"name\":\"Show threshold edited\",\"scope\":\"instance\",\"parts\":[{\"parameter\":\"ShowThreshold\",\"operator\":\"==\",\"value\":\"true\",\"not\":false}],\"fromIno\":true}],\"visibility\":[{\"name\":\"ProbeOut\",\"role\":\"output\",\"type\":\"int\",\"condition\":\"Show threshold edited\",\"conditionType\":\"false\"},{\"name\":\"ubi_parameter_3\",\"role\":\"parameter\",\"type\":\"int\",\"condition\":\"Show threshold edited\",\"conditionType\":\"true\"}],\"parameters\":{\"ShowThreshold\":{\"type\":\"bool\",\"fields\":{\"scope\":\"instance\",\"species\":\"radio\",\"choices\":[{\"value\":true,\"label\":\"True\"},{\"value\":false,\"label\":\"False\"}],\"folder\":[],\"descriptionFormat\":\"string\",\"isInsertWithoutBrackets\":false}},\"ubi_parameter_3\":{\"type\":\"int\",\"fields\":{\"scope\":\"instance\",\"species\":\"input\",\"folder\":[],\"descriptionFormat\":\"text\",\"isInsertWithoutBrackets\":false}}},\"codeParts\":[{\"name\":\"Visible output calculation\",\"scope\":\"instance\",\"section\":\"loop\",\"position\":\"stop\",\"source\":\"ProbeOut = Sample + 1;\",\"conditionType\":\"false\",\"condition\":\"Show threshold edited\"}],\"checksum\":\"16f9c745\"}\n",
+    "global_includes": [],
+    "defines": [],
+    "extra_declarations": [],
+    "static_declarations": [],
+    "declaration_order": [
+      {
+        "kind": "variable",
+        "name": "Sample",
+        "position": 50
+      },
+      {
+        "kind": "variable",
+        "name": "ProbeOut",
+        "position": 76
+      },
+      {
+        "kind": "variable",
+        "name": "ShowThreshold",
+        "position": 107
+      },
+      {
+        "kind": "variable",
+        "name": "ubi_parameter_3",
+        "position": 157
+      }
+    ],
+    "conditions": [
+      {
+        "name": "Show threshold edited",
+        "scope": "instance",
+        "parts": [
+          {
+            "parameter": "ShowThreshold",
+            "operator": "==",
+            "value": "true",
+            "not": false
+          }
+        ],
+        "fromIno": true
+      }
+    ],
+    "codeParts": [
+      {
+        "name": "Visible output calculation",
+        "scope": "instance",
+        "section": "loop",
+        "position": "stop",
+        "source": "ProbeOut = Sample + 1;",
+        "conditionType": "false",
+        "condition": "Show threshold edited"
+      }
+    ],
+    "nativeGenerationProjection": true
+  },
+  "settings": {
+    "blockName": "stage14_final_visibility",
+    "blockDescription": "Автоматически сгенерированный блок",
+    "enableInput": false,
+    "allowMultipleInstances": false,
+    "remoteXYEepromOffset": "0",
+    "remoteXYBidirectional": true,
+    "exportMode": "professional",
+    "professionalHeader": "",
+    "professionalHeaderFilename": "",
+    "targetProfile": "esp32-arduino-2.0.17"
+  },
+  "exportIdentity": {
+    "version": 1,
+    "single": true,
+    "reserved": [
+      "121018356",
+      "210124680",
+      "102567991",
+      "225683380",
+      "113966964",
+      "236660812",
+      "160767749",
+      "158564027",
+      "142535746",
+      "130124001",
+      "102902712",
+      "137674144",
+      "183168427",
+      "159649927",
+      "200653320",
+      "246077416",
+      "165205586",
+      "146665294",
+      "187909566",
+      "108693166",
+      "223235672",
+      "230929783",
+      "198827858",
+      "144666216",
+      "243477507",
+      "200744993",
+      "144320373",
+      "151375853",
+      "196660948",
+      "132905824",
+      "246195459",
+      "175881228",
+      "135567072",
+      "101134371",
+      "235114402",
+      "226584182",
+      "159021379",
+      "183350815",
+      "229674148",
+      "199343714",
+      "141848932",
+      "119002707",
+      "199964172",
+      "109285822",
+      "139443767",
+      "224470835",
+      "109845757",
+      "111425100",
+      "245238216",
+      "167132016",
+      "228111469",
+      "112871563",
+      "212563871",
+      "155587519",
+      "105654862",
+      "196293916",
+      "144167401",
+      "144650308",
+      "108689843",
+      "129637087",
+      "236323039",
+      "156562604",
+      "225351413",
+      "122338010",
+      "195897333",
+      "165433499",
+      "174345081",
+      "230808613",
+      "43163626",
+      "167012880",
+      "218005628",
+      "122028638",
+      "236743748",
+      "105174406",
+      "240941996"
+    ],
+    "entries": [
+      [
+        "number:container:id",
+        "153665213"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"mainParametrs\",0]/[\"id\",0]",
+        "204692907"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"codeData\",0]/[\"id\",0]",
+        "201893026"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"codeData\",0]/[\"declareSection\",0]/[\"id\",0]",
+        "236741863"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"codeData\",0]/[\"declareSection\",0]/[\"startPart\",0]/[\"id\",0]",
+        "184387650"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"codeData\",0]/[\"declareSection\",0]/[\"stopPart\",0]/[\"id\",0]",
+        "127180246"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"codeData\",0]/[\"setupSection\",0]/[\"id\",0]",
+        "247525787"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"codeData\",0]/[\"setupSection\",0]/[\"startPart\",0]/[\"id\",0]",
+        "193129714"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"codeData\",0]/[\"setupSection\",0]/[\"stopPart\",0]/[\"id\",0]",
+        "238845148"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"codeData\",0]/[\"loopSection\",0]/[\"id\",0]",
+        "152699545"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"codeData\",0]/[\"loopSection\",0]/[\"startPart\",0]/[\"id\",0]",
+        "198979257"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"codeData\",0]/[\"loopSection\",0]/[\"stopPart\",0]/[\"id\",0]",
+        "127469902"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"codeData\",0]/[\"loopSection\",0]/[\"inseptPart\",0]/[\"id\",0]",
+        "141829895"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"codeData\",0]/[\"functionSection\",0]/[\"id\",0]",
+        "242922587"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"codeData\",0]/[\"functionSection\",0]/[\"codePart\",0]/[\"id\",0]",
+        "123821140"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"id\",0]",
+        "157620411"
+      ],
+      [
+        "number:block:id",
+        "128292118"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"commonCodeData\",0]/[\"id\",0]",
+        "175142253"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"commonCodeData\",0]/[\"declareSection\",0]/[\"id\",0]",
+        "157382724"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"commonCodeData\",0]/[\"declareSection\",0]/[\"startPart\",0]/[\"id\",0]",
+        "133079804"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"commonCodeData\",0]/[\"declareSection\",0]/[\"stopPart\",0]/[\"id\",0]",
+        "114273310"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"commonCodeData\",0]/[\"setupSection\",0]/[\"id\",0]",
+        "135188284"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"commonCodeData\",0]/[\"setupSection\",0]/[\"startPart\",0]/[\"id\",0]",
+        "127381882"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"commonCodeData\",0]/[\"setupSection\",0]/[\"stopPart\",0]/[\"id\",0]",
+        "196606674"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"commonCodeData\",0]/[\"loopSection\",0]/[\"id\",0]",
+        "199462478"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"commonCodeData\",0]/[\"loopSection\",0]/[\"startPart\",0]/[\"id\",0]",
+        "148114792"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"commonCodeData\",0]/[\"loopSection\",0]/[\"stopPart\",0]/[\"id\",0]",
+        "138212382"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"commonCodeData\",0]/[\"loopSection\",0]/[\"inseptPart\",0]/[\"id\",0]",
+        "119867975"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"commonCodeData\",0]/[\"functionSection\",0]/[\"id\",0]",
+        "146361157"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"commonCodeData\",0]/[\"functionSection\",0]/[\"codePart\",0]/[\"id\",0]",
+        "231842851"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"id\",0]",
+        "114725139"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"declareSection\",0]/[\"id\",0]",
+        "208671322"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"declareSection\",0]/[\"startPart\",0]/[\"id\",0]",
+        "242710564"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"declareSection\",0]/[\"stopPart\",0]/[\"id\",0]",
+        "133892141"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"setupSection\",0]/[\"id\",0]",
+        "194806317"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"setupSection\",0]/[\"startPart\",0]/[\"id\",0]",
+        "146893579"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"setupSection\",0]/[\"stopPart\",0]/[\"id\",0]",
+        "168338825"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"setupSection\",0]/[\"stopPart\",0]/[\"items\",0]/[\"UserCodeMultiBlockCodePartsInstance\",0]/[\"id\",0]",
+        "143636326"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"loopSection\",0]/[\"id\",0]",
+        "233839568"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"loopSection\",0]/[\"startPart\",0]/[\"id\",0]",
+        "212200175"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"loopSection\",0]/[\"stopPart\",0]/[\"id\",0]",
+        "231115724"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"loopSection\",0]/[\"stopPart\",0]/[\"items\",0]/[\"UserCodeMultiBlockCodePartsInstance\",0]/[\"id\",0]",
+        "103095543"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"loopSection\",0]/[\"inseptPart\",0]/[\"id\",0]",
+        "247538354"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"functionSection\",0]/[\"id\",0]",
+        "190584541"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"functionSection\",0]/[\"codePart\",0]/[\"id\",0]",
+        "247163858"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"commonParametrsLibrary\",0]/[\"id\",0]",
+        "217481128"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"instanceParametrsLibrary\",0]/[\"id\",0]",
+        "161396804"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"instanceParametrsLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockStandartParametr\",0]/[\"id\",0]",
+        "186001455"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"instanceParametrsLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockStandartParametr\",0]/[\"parametrSpecies\",0]/[\"id\",0]",
+        "151626911"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"instanceParametrsLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockStandartParametr\",0]/[\"parametrSpecies\",0]/[\"booleanChoices\",0]/[\"UserCodeMultiBlockComboBoxParametrSpeciesChoice\",0]/[\"id\",0]",
+        "174391702"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"instanceParametrsLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockStandartParametr\",0]/[\"parametrSpecies\",0]/[\"booleanChoices\",0]/[\"UserCodeMultiBlockComboBoxParametrSpeciesChoice\",1]/[\"id\",0]",
+        "204824256"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"instanceParametrsLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockStandartParametr\",1]/[\"id\",0]",
+        "182790684"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"instanceParametrsLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockStandartParametr\",1]/[\"condition\",0]/[\"id\",0]",
+        "149275234"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"instanceParametrsLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockStandartParametr\",1]/[\"condition\",0]/[\"conditionParts\",0]/[\"UserCodeMultiBlockConditionOperator\",0]/[\"id\",0]",
+        "120668806"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"instanceParametrsLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockStandartParametr\",1]/[\"condition\",0]/[\"conditionParts\",0]/[\"UserCodeMultiBlockSubCondition\",0]/[\"id\",0]",
+        "244684530"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"instanceParametrsLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockStandartParametr\",1]/[\"condition\",0]/[\"conditionParts\",0]/[\"UserCodeMultiBlockSubCondition\",0]/[\"operand\",0]/[\"id\",0]",
+        "143942138"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"instanceParametrsLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockStandartParametr\",1]/[\"condition\",0]/[\"conditionParts\",0]/[\"UserCodeMultiBlockConditionOperator\",1]/[\"id\",0]",
+        "110151708"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"instanceParametrsLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockStandartParametr\",1]/[\"parametrSpecies\",0]/[\"id\",0]",
+        "145838946"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"inputsLibrary\",0]/[\"id\",0]",
+        "157054294"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"inputsLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockInputOutput\",0]/[\"id\",0]",
+        "149978905"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"outputsLibrary\",0]/[\"id\",0]",
+        "164230724"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"outputsLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockInputOutput\",0]/[\"id\",0]",
+        "135464744"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"commonConditionsLibrary\",0]/[\"id\",0]",
+        "155237262"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"instanceConditionsLibrary\",0]/[\"id\",0]",
+        "197626796"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"userDataParametrsView\",0]/[\"id\",0]",
+        "112425583"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"userDataParametrsView\",0]/[\"items\",0]/[\"UserCodeMultiBlockEditorUserDataViewTreeElement\",0]/[\"id\",0]",
+        "219145344"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"userDataParametrsView\",0]/[\"items\",0]/[\"UserCodeMultiBlockEditorUserDataViewTreeElement\",1]/[\"id\",0]",
+        "176040747"
+      ],
+      [
+        "number:block:oldId",
+        "150978960"
+      ],
+      [
+        "number:block:nodeId",
+        "174925181"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"userDataBlocksView\",0]/[\"id\",0]",
+        "112660654"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"userDataBlocksView\",0]/[\"items\",0]/[\"UserCodeMultiBlockEditorUserDataViewTreeElement\",0]/[\"id\",0]",
+        "189670061"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"commonParametrsLibrary\",0]/[\"id\",0]",
+        "196650594"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"commonExtLibsLibrary\",0]/[\"id\",0]",
+        "127948055"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"conditionsLibrary\",0]/[\"id\",0]",
+        "223561489"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"loopSection\",0]/[\"stopPart\",0]/[\"items\",0]/[\"UserCodeMultiBlockCodePartsInstance\",1]/[\"id\",0]",
+        "110222201"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"loopSection\",0]/[\"stopPart\",0]/[\"items\",0]/[\"UserCodeMultiBlockCodePartsInstance\",1]/[\"codeText\",0]/[\"UserCodeMultiBlockEditorCodeObject\",1]/[\"value\",0]/[\"id\",0]",
+        "185404432"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"loopSection\",0]/[\"stopPart\",0]/[\"items\",0]/[\"UserCodeMultiBlockCodePartsInstance\",1]/[\"codeText\",0]/[\"UserCodeMultiBlockEditorCodeObject\",1]/[\"value\",0]/[\"object\",0]/[\"id\",0]",
+        "177071953"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"loopSection\",0]/[\"stopPart\",0]/[\"items\",0]/[\"UserCodeMultiBlockCodePartsInstance\",1]/[\"codeText\",0]/[\"UserCodeMultiBlockEditorCodeObject\",1]/[\"value\",0]/[\"object\",0]/[\"condition\",0]/[\"id\",0]",
+        "205258395"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"loopSection\",0]/[\"stopPart\",0]/[\"items\",0]/[\"UserCodeMultiBlockCodePartsInstance\",1]/[\"codeText\",0]/[\"UserCodeMultiBlockEditorCodeObject\",1]/[\"value\",0]/[\"object\",0]/[\"condition\",0]/[\"conditionParts\",0]/[\"UserCodeMultiBlockConditionOperator\",0]/[\"id\",0]",
+        "167148425"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"loopSection\",0]/[\"stopPart\",0]/[\"items\",0]/[\"UserCodeMultiBlockCodePartsInstance\",1]/[\"codeText\",0]/[\"UserCodeMultiBlockEditorCodeObject\",1]/[\"value\",0]/[\"object\",0]/[\"condition\",0]/[\"conditionParts\",0]/[\"UserCodeMultiBlockSubCondition\",0]/[\"id\",0]",
+        "173280403"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"loopSection\",0]/[\"stopPart\",0]/[\"items\",0]/[\"UserCodeMultiBlockCodePartsInstance\",1]/[\"codeText\",0]/[\"UserCodeMultiBlockEditorCodeObject\",1]/[\"value\",0]/[\"object\",0]/[\"condition\",0]/[\"conditionParts\",0]/[\"UserCodeMultiBlockSubCondition\",0]/[\"operand\",0]/[\"id\",0]",
+        "109558634"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"loopSection\",0]/[\"stopPart\",0]/[\"items\",0]/[\"UserCodeMultiBlockCodePartsInstance\",1]/[\"codeText\",0]/[\"UserCodeMultiBlockEditorCodeObject\",1]/[\"value\",0]/[\"object\",0]/[\"condition\",0]/[\"conditionParts\",0]/[\"UserCodeMultiBlockSubCondition\",0]/[\"operand\",0]/[\"object\",0]/[\"id\",0]",
+        "143436720"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"loopSection\",0]/[\"stopPart\",0]/[\"items\",0]/[\"UserCodeMultiBlockCodePartsInstance\",1]/[\"codeText\",0]/[\"UserCodeMultiBlockEditorCodeObject\",1]/[\"value\",0]/[\"object\",0]/[\"condition\",0]/[\"conditionParts\",0]/[\"UserCodeMultiBlockSubCondition\",0]/[\"operand\",0]/[\"object\",0]/[\"parametrSpecies\",0]/[\"id\",0]",
+        "171526578"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"loopSection\",0]/[\"stopPart\",0]/[\"items\",0]/[\"UserCodeMultiBlockCodePartsInstance\",1]/[\"codeText\",0]/[\"UserCodeMultiBlockEditorCodeObject\",1]/[\"value\",0]/[\"object\",0]/[\"condition\",0]/[\"conditionParts\",0]/[\"UserCodeMultiBlockSubCondition\",0]/[\"operand\",0]/[\"object\",0]/[\"parametrSpecies\",0]/[\"booleanChoices\",0]/[\"UserCodeMultiBlockComboBoxParametrSpeciesChoice\",0]/[\"id\",0]",
+        "239412908"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"loopSection\",0]/[\"stopPart\",0]/[\"items\",0]/[\"UserCodeMultiBlockCodePartsInstance\",1]/[\"codeText\",0]/[\"UserCodeMultiBlockEditorCodeObject\",1]/[\"value\",0]/[\"object\",0]/[\"condition\",0]/[\"conditionParts\",0]/[\"UserCodeMultiBlockSubCondition\",0]/[\"operand\",0]/[\"object\",0]/[\"parametrSpecies\",0]/[\"booleanChoices\",0]/[\"UserCodeMultiBlockComboBoxParametrSpeciesChoice\",1]/[\"id\",0]",
+        "143244708"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"loopSection\",0]/[\"stopPart\",0]/[\"items\",0]/[\"UserCodeMultiBlockCodePartsInstance\",1]/[\"codeText\",0]/[\"UserCodeMultiBlockEditorCodeObject\",1]/[\"value\",0]/[\"object\",0]/[\"condition\",0]/[\"conditionParts\",0]/[\"UserCodeMultiBlockConditionOperator\",1]/[\"id\",0]",
+        "115866008"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"loopSection\",0]/[\"stopPart\",0]/[\"items\",0]/[\"UserCodeMultiBlockCodePartsInstance\",1]/[\"codeText\",0]/[\"UserCodeMultiBlockEditorCodeObject\",3]/[\"value\",0]/[\"id\",0]",
+        "188208479"
+      ],
+      [
+        "number:generated:/[\"UserCodeMultiBlockBlockLibraryElement\",0]/[\"mainBlock\",0]/[\"blockInstancesLibrary\",0]/[\"items\",0]/[\"UserCodeMultiBlockBlockInstance\",0]/[\"codeData\",0]/[\"loopSection\",0]/[\"stopPart\",0]/[\"items\",0]/[\"UserCodeMultiBlockCodePartsInstance\",1]/[\"codeText\",0]/[\"UserCodeMultiBlockEditorCodeObject\",3]/[\"value\",0]/[\"object\",0]/[\"id\",0]",
+        "217791507"
+      ]
+    ]
+  }
+}

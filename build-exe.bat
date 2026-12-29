@@ -11,8 +11,8 @@ set GOPROXY=off
 set CGO_ENABLED=0
 set GOOS=windows
 set GOARCH=amd64
-go build -trimpath -ldflags="-s -w -H=windowsgui" -o "..\dist\INO2UBI-2.25-win-x64.exe" .
+go build -trimpath -ldflags="-s -w -H=windowsgui" -o "..\dist\INO2UBI-2.26-win-x64.exe" .
 if errorlevel 1 (popd & exit /b 1)
 popd
-echo Built dist\INO2UBI-2.25-win-x64.exe
+echo Built dist\INO2UBI-2.26-win-x64.exe
 endlocal

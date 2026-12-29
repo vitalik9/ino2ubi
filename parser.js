@@ -1388,6 +1388,10 @@ function parseArduinoCode(code) {
   };
   if (typeof window !== 'undefined' && (code.includes('INO2UBI_NATIVE_OUTPUTS_V1') || code.includes('INO2UBI_FULL_OUTPUT')))
     window.ino2ubiReverseProject?.restorePortableOutputs(parsed, code);
+  if (typeof window !== 'undefined' && (code.includes('INO2UBI_GENERATION_V1') || code.includes('INO2UBI_GENERATION_REQUIRED')))
+    window.ino2ubiReverseProject?.restorePortableGeneration(parsed, code);
+  if (typeof window !== 'undefined' && (code.includes('INO2UBI_CONTAINER_V1') || code.includes('INO2UBI_CONTAINER_REQUIRED')))
+    window.ino2ubiReverseProject?.restorePortableContainer(parsed, code);
   return parsed;
 }
 

@@ -158,13 +158,26 @@ const { root } = require('./lib/load');
     assert.equal($('codeInput').value, converted.output);
 
     $('btnClear').click();
+    ui.code = sketch('', '', '#include <WiFi.h>');
+    ui.parse();
+    select('3.3.11');
+    assert.equal($('btnAdaptCode').hidden, true);
+
+    $('btnClear').click();
     ui.code = udp;
     ui.parse();
     select('3.3.11');
+    assert.equal($('btnAdaptCode').hidden, false);
     $('btnAdaptCode').click();
     assert.equal($('adaptationPreview').hidden, false, ui.status().text);
     assert.equal($('btnApplyAdaptation').disabled, true);
     assert.equal($('adaptationSourceChoice').hidden, false);
+    assert.equal($('adaptationSourceCore').value, '');
+    assert.equal($('codeInput').value, udp);
+    $('btnCancelAdaptation').click();
+    $('btnAdaptCode').click();
+    assert.equal($('btnApplyAdaptation').disabled, true);
+    assert.equal($('adaptationSourceCore').value, '');
     $('adaptationSourceCore').value = old.id;
     $('adaptationSourceCore').dispatchEvent(new win.Event('change'));
     assert.equal($('btnApplyAdaptation').disabled, false, $('adaptationIssues').textContent);

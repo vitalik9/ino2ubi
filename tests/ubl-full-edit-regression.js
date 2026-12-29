@@ -31,7 +31,12 @@ const source = read();
     assert.equal(ui.status().error,false,ui.status().text);
   }
   function full() {
-    assert.equal($('btnFullEditCopy').hidden,false); $('btnFullEditCopy').click();
+    assert.equal($('btnFullAddVariable').hidden,false); $('btnFullAddVariable').click();
+    $('editNativeName').value='temporaryEdit'; $('editAlias').value='temporaryEdit'; $('modalSave').click();
+    const added=[...$('varBody').rows].find(row=>row.dataset.key==='temporaryEdit'); assert.ok(added);
+    added.dispatchEvent(new win.MouseEvent('dblclick',{bubbles:true})); $('editFullDelete').click();
+    assert.equal(win.parseArduinoCode(code()).variables.temporaryEdit,undefined,ui.status().text);
+    ui.setMultiple(false);
     assert.match(code(),/INO2UBI_FULL_COPY/,ui.status().text); assert.equal($('codeInput').readOnly,false);
   }
   function edit(key, changes) {
@@ -71,16 +76,18 @@ const source = read();
     await open(source,'ECOINS-7-blocks-test.ubl','15.03.');
     const native=await generate(); full();
     const blanks=variable('Кол-во пустых строк перед выводом'), string=variable('Название проекта'), select=variable('Вывод название проекта');
-    assert.ok(blanks && string && select); assert.match(code(),new RegExp('if \\(\\('+select+' == 1\\)\\)'));
-    assert.match(code(),new RegExp(string+'\\.c_str\\(\\)'));
-    assert.match(code(),/consoleShedulerParameters/);
-    denied(blanks,'input',/неизвестная сигнатура|дополнительные|фрагменты/i);
-    // Keep ambiguous contacts and parameter forms in the original roles.
-    // Same-role editing of a declaration remains available in the detached copy.
+    const model=win.parseArduinoCode(code()), plan=model.nativeContainerPlan;
+    assert.ok(blanks && string && select && plan?.complete);
+    const branch=plan.block.codeParts.find(part=>part.name==='ACTION: Printing name project');
+    assert.equal(branch.conditionType,'true');
+    const condition=plan.block.conditions.find(item=>item.name===branch.condition);
+    assert.equal(condition.parts[0].parameter,select);
+    assert.equal(condition.parts[0].value,'1');
+    assert.ok(branch.nativeTokens.some(token=>token.kind==='parameter' && token.name===string && token.isTextConstant));
+    assert.doesNotMatch(win.maskComments(code()),new RegExp('if \\(\\('+select+' == 1\\)\\)'));
+    denied(blanks,'input',/связана с нативными фрагментами/);
     edit(string,{editRole:'parameter',editDefault:'"Новый проект"'});
     assert.equal(win.parseArduinoCode(code()).variables[string].default,'"Новый проект"');
-    edit(blanks,{editRole:'parameter',editDefault:'3',editNativeType:'int',editNativeDescription:'Edited',editNativeName:'blankCount'});
-    assert.equal(win.parseArduinoCode(code()).variables.blankCount.default,'3');
     $('btnFullAddVariable').click(); $('editNativeName').value='extraOutput'; $('editAlias').value='extraOutput'; $('editRole').value='output'; $('editNativeType').value='bool'; $('modalSave').click();
     assert.ok(win.parseArduinoCode(code()).variables.extraOutput);
     $('btnFullAddVariable').click(); $('editNativeName').value='unusedContact'; $('editAlias').value='unusedContact'; $('modalSave').click();
@@ -89,21 +96,37 @@ const source = read();
     const unused=[...$('varBody').rows].find(row=>row.dataset.key==='unusedContact'); assert.ok(unused);
     unused.dispatchEvent(new win.MouseEvent('dblclick',{bubbles:true})); $('editFullDelete').click();
     assert.equal(win.parseArduinoCode(code()).variables.unusedContact,undefined);
-    $('codeInput').value=code().replace('void loop() {','void loop() {\nextraOutput = true;'); parse();
-    assert.match(code(),/INO2UBI_FULL_OUTPUT/);
+    assert.throws(()=>win.parseArduinoCode(code().replace('void loop() {','void loop() {\nextraOutput = true;')),
+      /Метаданные нативного контейнера изменены/);
     const edited=await generate();
     const checked=reader.parse(edited); assert.equal(checked.blocks[0].format,'professional');
-    assert.ok(checked.blocks[0].parameters.some(item=>item.name==='Название проекта'));
-    assert.ok(checked.blocks[0].parameters.some(item=>item.name==='Кол-во пустых строк перед выводом'||item.name==='blankCount'));
-    $('btnReturnNative').click(); assert.deepEqual(await generate(),native);
-    full(); assert.equal(win.parseArduinoCode(code()).variables.blankCount.default,'3');
+    assert.equal(checked.diagnostics.length,0);
+    assert.equal(checked.blocks[0].parameters.find(item=>item.name==='Название проекта').form.defaultValue,'Новый проект');
+    assert.ok(checked.blocks[0].parameters.some(item=>item.name==='Кол-во пустых строк перед выводом'));
+    assert.ok(checked.blocks[0].outputs.some(item=>item.name==='extraOutput'));
+    const structure=result=>[result.tree.shared,result.blocks[0]].map(context=>context.code.fragments.map(part=>
+      [part.codeName,part.scope,part.hostSection,part.hostPosition,part.conditionType,part.condition &&
+        context.conditions.find(item=>item.key===part.condition.key)?.name]));
+    assert.equal(JSON.stringify(structure(checked)),JSON.stringify(structure(reader.parse(native))));
+    const controller=checked.blocks[0], reverse=win.ino2ubiReverseProject;
+    const reconstructed=reverse.project(checked,reverse.choices(checked)[0],{filename:'Controller.ubi',core:'2.0.17'});
+    const workspace=reconstructed.workspace || reconstructed.package.blocks[0].workspace;
+    const control=controller.parameters.find(item=>item.name==='Вывод название проекта');
+    const fragment=controller.code.fragments.find(item=>item.codeName===branch.name);
+    const evaluate=value=>reverse.generationPreview(checked,controller.key,workspace,{[control.key]:value},'ESP32',true,true,true,true,true,true);
+    const enabled=evaluate('1'), disabled=evaluate('0');
+    assert.ok(enabled.active.includes(fragment.key) && disabled.inactive.includes(fragment.key));
+    assert.match(enabled.source,/F\("Новый проект"\)/);
+    assert.doesNotMatch(disabled.source,/F\("Новый проект"\)/);
+    assert.ok(workspace.state.nativeContainerPlan.block.codeParts.some(part=>part.nativeKey===fragment.key));
+    await open(source,'ECOINS-7-blocks-test.ubl','15.03.'); assert.deepEqual(await generate(),native);
     await open(edited,'Controller.ubi',''); assert.equal(reader.parse(edited).blocks.length,1);
     console.log('PASS controller: ambiguous conversion refused, independent copy editing, contacts, native return and reopen');
 
     await open(source,'ECOINS-7-blocks-test.ubl','15.04.'); full();
     const count=variable('Количество переменных'), mode=variable('Тип переменных');
     assert.ok(count && mode); assert.match(code(),/uint8_t arr\[1\]/); assert.match(code(),/\/\/ int16_t arr\[/);
-    const nativeResult = reader.parse(source), reverse=win.ino2ubiReverseProject;
+    const nativeResult = reader.parse(source);
     const selection=reverse.select(nativeResult,reverse.choices(nativeResult).find(option=>option.title.startsWith('15.04.')));
     const projected=reverse.project(selection.result,selection.option,{filename:'Plotter.ubl',core:'2.0.17'}).package;
     const block=selection.result.blocks[0], config={};

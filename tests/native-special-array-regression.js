@@ -77,8 +77,10 @@ function verify(win, bytes, filename, expectedIds, selectors = ['name','size']) 
   assert.match(code,/ubi_special_array_\d+_size/);
   if (selectors.includes('type')) assert.match(code,/ubi_special_array_\d+_type/);
   assert.deepEqual(Buffer.from(writer.build(project).bytes), Buffer.from(bytes));
-  const changed = { ...project, blocks: project.blocks.map((node, i) => i ? node :
-    { ...node, workspace: { ...node.workspace, source: node.workspace.source + '\n// edited' } }) };
+  const first = leaves(project.blocks)[0];
+  const edit = nodes => nodes.map(node => node.blocks ? { ...node, blocks: edit(node.blocks) } : node === first ?
+    { ...node, workspace: { ...node.workspace, source: node.workspace.source + '\n// edited' } } : node);
+  const changed = { ...project, blocks: edit(project.blocks) };
   assert.throws(() => writer.build(changed), /специальными массивами.*только для чтения/);
   return { result, arrays, project, tags };
 }

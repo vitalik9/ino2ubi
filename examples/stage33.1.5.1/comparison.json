@@ -1,0 +1,161 @@
+[
+  {
+    "sample": "LCD_Custom_Char_InToJon_v1.2.ubi",
+    "blocks": [
+      {
+        "name": "LCD Custom Char InToJon",
+        "before": 0,
+        "after": 0,
+        "warnings": [],
+        "preview": [],
+        "complete": true
+      }
+    ],
+    "nativeExport": "PASS"
+  },
+  {
+    "sample": "ESP-NOW_v1.3_(Code_-_Professional).ubi",
+    "blocks": [
+      {
+        "name": "SendNOW",
+        "before": 0,
+        "after": 0,
+        "warnings": [],
+        "preview": [
+          "Упаковка float · не все нативные ссылки разрешены · SIXX 4780",
+          "Проверка фронта SND · не все нативные ссылки разрешены · SIXX 5054",
+          "SIXX 4780, тег 4784, объект — · Временная переменная требует выделения в FLProg",
+          "SIXX 4780, тег 4784, объект — · Временная переменная требует выделения в FLProg",
+          "SIXX 5054, тег 4183, объект — · Временная переменная требует выделения в FLProg",
+          "SIXX 5054, тег 4183, объект — · Временная переменная требует выделения в FLProg",
+          "SIXX 5054, тег 4183, объект — · Временная переменная требует выделения в FLProg"
+        ],
+        "complete": true
+      },
+      {
+        "name": "RecNOW",
+        "before": 0,
+        "after": 0,
+        "warnings": [],
+        "preview": [],
+        "complete": true
+      }
+    ],
+    "nativeExport": "PASS"
+  },
+  {
+    "sample": "FastPinMode_8266_v2.1_(Code_-_Professional).ubi",
+    "blocks": [
+      {
+        "name": "in_8266",
+        "before": 0,
+        "after": 0,
+        "warnings": [],
+        "preview": [
+          "Фрагмент · не все нативные ссылки разрешены · SIXX 175",
+          "Фрагмент · не все нативные ссылки разрешены · SIXX 246",
+          "SIXX 175, тег 184, объект 186 · Физический пин требует назначения в FLProg",
+          "SIXX 246, тег 263, объект 186 · Физический пин требует назначения в FLProg"
+        ],
+        "complete": true
+      },
+      {
+        "name": "Out_8266",
+        "before": 0,
+        "after": 0,
+        "warnings": [],
+        "preview": [
+          "Фрагмент · не все нативные ссылки разрешены · SIXX 389",
+          "SIXX 389, тег 398, объект 400 · Физический пин требует назначения в FLProg",
+          "SIXX 429, тег 438 · нет подтверждённого объявления UUID «ubi_uuid_635_out» в активной области",
+          "SIXX 501, тег 510 · нет подтверждённого объявления UUID «ubi_uuid_635_out» в активной области"
+        ],
+        "complete": true
+      },
+      {
+        "name": "Group_Out_8266",
+        "before": 0,
+        "after": 0,
+        "warnings": [],
+        "preview": [
+          "Фрагмент · не все нативные ссылки разрешены · SIXX 613",
+          "SIXX 613, тег 655, объект 657 · Физический пин требует назначения в FLProg",
+          "SIXX 993, тег 1024 · нет подтверждённого объявления UUID «ubi_uuid_1071_p» в активной области",
+          "SIXX 993, тег 1024 · нет подтверждённого объявления UUID «ubi_uuid_1071_grp» в активной области",
+          "SIXX 1106, тег 1115 · нет подтверждённого объявления UUID «ubi_uuid_1071_grp» в активной области",
+          "Выбранные фрагменты образуют незавершённую секцию C++. Используйте нативный просмотр."
+        ],
+        "complete": true
+      }
+    ],
+    "nativeExport": "PASS"
+  },
+  {
+    "sample": "NTC_intojon_(Code_-_Professional).ubi",
+    "blocks": [
+      {
+        "name": "NTC_intojon",
+        "before": 0,
+        "after": 0,
+        "warnings": [],
+        "preview": [],
+        "complete": true
+      }
+    ],
+    "nativeExport": "PASS"
+  },
+  {
+    "sample": "FLProgHA_V2.0b (Code - Professional).ubi",
+    "blocks": [
+      {
+        "name": "DeviceHA",
+        "before": 0,
+        "after": 0,
+        "warnings": [],
+        "preview": [],
+        "complete": true
+      },
+      {
+        "name": "SwitchHA",
+        "before": 0,
+        "after": 0,
+        "warnings": [],
+        "preview": [],
+        "complete": true
+      },
+      {
+        "name": "BinarySensorHA",
+        "before": 0,
+        "after": 0,
+        "warnings": [],
+        "preview": [],
+        "complete": true
+      },
+      {
+        "name": "ButtonHA",
+        "before": 0,
+        "after": 0,
+        "warnings": [],
+        "preview": [],
+        "complete": true
+      },
+      {
+        "name": "SensorNumHA",
+        "before": 0,
+        "after": 0,
+        "warnings": [],
+        "preview": [],
+        "complete": true
+      },
+      {
+        "name": "SensorTextHA",
+        "before": 0,
+        "after": 0,
+        "warnings": [],
+        "preview": [],
+        "complete": true
+      }
+    ],
+    "nativeExport": "PASS"
+  }
+]

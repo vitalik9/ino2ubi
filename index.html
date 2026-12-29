@@ -8,8 +8,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="ino2ubi">
-  <title>INO2UBI 2.25 — конвертер Arduino в блоки FLProg</title>
-  <link rel="stylesheet" href="style.css?v=2.25-20261227">
+  <title>INO2UBI 2.26 — конвертер Arduino в блоки FLProg</title>
+  <link rel="stylesheet" href="style.css?v=2.26-20261229">
   <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
   <link rel="apple-touch-icon" href="icons/icon.svg">
 </head>
@@ -67,11 +67,8 @@
           <ul id="adaptationRemainingList"></ul>
         </details>
         <div class="editor-tools" id="fullEditTools" hidden>
-          <span id="fullEditModeLabel" class="hint">Нативное редактирование</span>
-          <button type="button" id="btnFullEditCopy" class="btn btn-secondary">Полное редактирование копии</button>
           <button type="button" id="btnFullFixConfig" class="btn btn-secondary" hidden>Зафиксировать выбранную конфигурацию</button>
           <button type="button" id="btnFullConfirmReview" class="btn btn-secondary" hidden>Подтвердить предупреждения</button>
-          <button type="button" id="btnReturnNative" class="btn btn-secondary" hidden>Вернуться к нативному блоку</button>
         </div>
         <details id="fullEditReview" class="ubi-import" hidden>
           <summary id="fullEditReviewSummary">Предупреждения преобразования</summary>
@@ -110,11 +107,14 @@
             <button type="button" id="btnDownloadUbiSource" class="btn btn-secondary">Скачать исходный UBI/UBL</button>
             <button type="button" id="btnExportUbiSelection" class="btn btn-secondary" hidden>Экспортировать выбранный контейнер .ubi</button>
           </div>
-          <div id="ubiAttachments" class="form-row" hidden>
-            <label for="ubiAttachment">Файл встроенной библиотеки</label>
-            <select id="ubiAttachment"></select>
-            <button type="button" id="btnDownloadUbiAttachment" class="btn btn-secondary">Скачать файл библиотеки</button>
-          </div>
+          <details id="ubiAttachments" hidden>
+            <summary id="ubiAttachmentSummary">Вложенные файлы</summary>
+            <div class="form-row">
+              <label for="ubiAttachment">Файл встроенной библиотеки</label>
+              <select id="ubiAttachment" size="8"></select>
+              <button type="button" id="btnDownloadUbiAttachment" class="btn btn-secondary">Скачать файл библиотеки</button>
+            </div>
+          </details>
         </details>
         <div class="editor-tools" id="importCodeViewTools" hidden>
           <span id="importCodeViewLabel">Вид кода</span>
@@ -491,49 +491,49 @@
     <p id="parameterEditorStatus" class="status" role="alert" hidden></p>
   </template>
 
-  <script src="constants.js?v=2.25-20261227"></script>
-  <script src="number-literals.js?v=2.25-20261227"></script>
-  <script src="parser.js?v=2.25-20261227"></script>
-  <script src="string-params.js?v=2.25-20261227"></script>
-  <script src="flprog-header-catalog.js?v=2.25-20261227"></script>
-  <script src="library-audit.js?v=2.25-20261227"></script>
-  <script src="flprog-api-audit.js?v=2.25-20261227"></script>
-  <script src="professional.js?v=2.25-20261227"></script>
-  <script src="parameter-candidates.js?v=2.25-20261227"></script>
-  <script src="professional-template-data.js?v=2.25-20261227"></script>
-  <script src="conversion-safety.js?v=2.25-20261227"></script>
-  <script src="runtime-safety.js?v=2.25-20261227"></script>
-  <script src="compat.js?v=2.25-20261227"></script>
-  <script src="reverse-parser.js?v=2.25-20261227"></script>
-  <script src="reverse-project.js?v=2.25-20261227"></script>
-  <script src="native-package.js?v=2.25-20261227"></script>
-  <script src="esp32.js?v=2.25-20261227"></script>
-  <script src="esp8266.js?v=2.25-20261227"></script>
-  <script src="platform-detection.js?v=2.25-20261227"></script>
-  <script src="platform-adaptation.js?v=2.25-20261227"></script>
-  <script src="diagnostics.js?v=2.25-20261227"></script>
-  <script src="stm32-resources.js?v=2.25-20261227"></script>
-  <script src="platform-compatibility.js?v=2.25-20261227"></script>
-  <script src="c-string-check.js?v=2.25-20261227"></script>
-  <script src="cpp-warnings.js?v=2.25-20261227"></script>
-  <script src="quick-fix.js?v=2.25-20261227"></script>
-  <script src="vendor/tree-sitter/tree-sitter.js?v=2.25-20261227"></script>
-  <script src="vendor/tree-sitter/wasm-data.js?v=2.25-20261227"></script>
-  <script src="cpp-syntax.js?v=2.25-20261227"></script>
-  <script src="variable-roles.js?v=2.25-20261227"></script>
-  <script src="library-api-usage.js?v=2.25-20261227"></script>
-  <script src="library-api-compatibility.js?v=2.25-20261227"></script>
-  <script src="library-replacement-rules.js?v=2.25-20261227"></script>
-  <script src="library-replacement-preview.js?v=2.25-20261227"></script>
-  <script src="library-replacement-apply.js?v=2.25-20261227"></script>
-  <script src="library-replacement-controls.js?v=2.25-20261227"></script>
-  <script src="remotexy.js?v=2.25-20261227"></script>
-  <script src="condition-editor.js?v=2.25-20261227"></script>
-  <script src="package-editor.js?v=2.25-20261227"></script>
-  <script src="ai-guide.js?v=2.25-20261227-doc1"></script>
-  <script src="editor-ui.js?v=2.25-20261227"></script>
-  <script src="basic-instance.js?v=2.25-20261227"></script>
-  <script src="generator.js?v=2.25-20261227"></script>
-  <script src="app.js?v=2.25-20261227"></script>
+  <script src="constants.js?v=2.26-20261229"></script>
+  <script src="number-literals.js?v=2.26-20261229"></script>
+  <script src="parser.js?v=2.26-20261229"></script>
+  <script src="string-params.js?v=2.26-20261229"></script>
+  <script src="flprog-header-catalog.js?v=2.26-20261229"></script>
+  <script src="library-audit.js?v=2.26-20261229"></script>
+  <script src="flprog-api-audit.js?v=2.26-20261229"></script>
+  <script src="professional.js?v=2.26-20261229"></script>
+  <script src="parameter-candidates.js?v=2.26-20261229"></script>
+  <script src="professional-template-data.js?v=2.26-20261229"></script>
+  <script src="conversion-safety.js?v=2.26-20261229"></script>
+  <script src="runtime-safety.js?v=2.26-20261229"></script>
+  <script src="compat.js?v=2.26-20261229"></script>
+  <script src="reverse-parser.js?v=2.26-20261229"></script>
+  <script src="reverse-project.js?v=2.26-20261229"></script>
+  <script src="native-package.js?v=2.26-20261229"></script>
+  <script src="esp32.js?v=2.26-20261229"></script>
+  <script src="esp8266.js?v=2.26-20261229"></script>
+  <script src="platform-detection.js?v=2.26-20261229"></script>
+  <script src="platform-adaptation.js?v=2.26-20261229"></script>
+  <script src="diagnostics.js?v=2.26-20261229"></script>
+  <script src="stm32-resources.js?v=2.26-20261229"></script>
+  <script src="platform-compatibility.js?v=2.26-20261229"></script>
+  <script src="c-string-check.js?v=2.26-20261229"></script>
+  <script src="cpp-warnings.js?v=2.26-20261229"></script>
+  <script src="quick-fix.js?v=2.26-20261229"></script>
+  <script src="vendor/tree-sitter/tree-sitter.js?v=2.26-20261229"></script>
+  <script src="vendor/tree-sitter/wasm-data.js?v=2.26-20261229"></script>
+  <script src="cpp-syntax.js?v=2.26-20261229"></script>
+  <script src="variable-roles.js?v=2.26-20261229"></script>
+  <script src="library-api-usage.js?v=2.26-20261229"></script>
+  <script src="library-api-compatibility.js?v=2.26-20261229"></script>
+  <script src="library-replacement-rules.js?v=2.26-20261229"></script>
+  <script src="library-replacement-preview.js?v=2.26-20261229"></script>
+  <script src="library-replacement-apply.js?v=2.26-20261229"></script>
+  <script src="library-replacement-controls.js?v=2.26-20261229"></script>
+  <script src="remotexy.js?v=2.26-20261229"></script>
+  <script src="condition-editor.js?v=2.26-20261229"></script>
+  <script src="package-editor.js?v=2.26-20261229"></script>
+  <script src="ai-guide.js?v=2.26-20261229-doc1"></script>
+  <script src="editor-ui.js?v=2.26-20261229"></script>
+  <script src="basic-instance.js?v=2.26-20261229"></script>
+  <script src="generator.js?v=2.26-20261229"></script>
+  <script src="app.js?v=2.26-20261229"></script>
 </body>
 </html>

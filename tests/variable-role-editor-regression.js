@@ -37,6 +37,18 @@ void loop() { result = sensor * gain + state; ++state; }`;
     const snapshot=await save();choose('input');$('modalSave').click();assert.ok(!$('modalEdit').hidden);assert.match($('modalEditBody').textContent,/запис|состояни/);assert.deepEqual(await save(),snapshot);$('modalCancel').click();
     edit('gain');choose('parameter');$('editDefault').value='invalid';$('modalSave').click();assert.ok(!$('modalEdit').hidden);assert.deepEqual(await save(),snapshot);$('modalCancel').click();
     console.log('PASS disabled categories, reasons and atomic invalid changes');
+    const include='#include <flprogMqttUserBlocks.h>';
+    const call='flpMqttBlocks().control(nullptr,true,Connect,false,Broker,1883,"id","","",0,0);';
+    const mqtt=[include,'bool Connect; // in','String Broker; // in','void setup() {}','void loop() {',call,'}'].join('\n');
+    const eligibility=(source,name='Connect')=>win.ino2ubiVariableRoles.analyze(source).variables.find(item=>item.name===name).categories.parameter;
+    assert.equal(eligibility(mqtt).allowed,true);
+    for (const source of [mqtt.replace(include,''),mqtt.replace(include,'')+'\n'+include,mqtt.replace(include,'#ifdef EXTERNAL\n'+include+'\n#endif'),
+      mqtt.replace('control(', 'other('), mqtt.replace(',0,0);',',0);'),
+      mqtt.replace(call,'auto flpMqttBlocks = adapter;\n'+call),
+      mqtt.replace(call,'consume(&Connect);\n'+call),mqtt.replace(call,'#ifdef EXTERNAL\n'+call+'\n#endif')])
+      assert.equal(eligibility(source).allowed,false,source);
+    assert.equal(eligibility(mqtt,'Broker').allowed,false);
+    console.log('PASS FLProg scalar call proof, unknown signatures, references, shadowing and preprocessor guards');
     move('result','output');move('gain','parameter');
     const project=await save();const bytes=await exportBytes();
     artifact('role-test.ino',source);artifact('role-test.i2u.json',JSON.stringify(project,null,2));artifact('role-test-Professional.ubi',bytes);
@@ -73,8 +85,9 @@ void loop() { result = sensor * gain + state; ++state; }`;
     const legacyBefore=win.ino2ubiReverseParser.parse(await exportBytes());assert.equal(legacyBefore.format,'legacy');
     const pin=legacyBefore.blocks[0].inputs[0];assert.ok(pin);
     move('pin','parameter');const basicBytes=await exportBytes();artifact('pin-parameter-Basic.ubi',basicBytes);
-    let legacy=win.ino2ubiReverseParser.parse(basicBytes);assert.equal(legacy.format,'legacy');assert.equal(legacy.blocks[0].parameters[0].logicalId.value,pin.logicalId.value);
-    move('pin','input');legacy=win.ino2ubiReverseParser.parse(await exportBytes());assert.equal(legacy.blocks[0].inputs[0].logicalId.value,pin.logicalId.value);assert.equal(legacy.blocks[0].code.loop.text,legacyBefore.blocks[0].code.loop.text);
+    let legacy=win.ino2ubiReverseParser.parse(basicBytes);assert.equal(legacy.format,'legacy');assert.notEqual(legacy.blocks[0].parameters[0].logicalId.value,pin.logicalId.value);
+    const independentPinId=legacy.blocks[0].parameters[0].logicalId.value;
+    move('pin','input');legacy=win.ino2ubiReverseParser.parse(await exportBytes());assert.equal(legacy.blocks[0].inputs[0].logicalId.value,independentPinId);assert.equal(legacy.blocks[0].code.loop.text,legacyBefore.blocks[0].code.loop.text);
     console.log('PASS Basic independent block from UBL, role roundtrip, SIXX identity and code');
     await openNative(bytes,'Roles.ubi','');
     const nativeBefore=await save();

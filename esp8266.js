@@ -31,6 +31,8 @@
   const esp32Headers = /^(?:freertos\/|driver\/|soc\/|esp_private\/|nvs(?:_flash)?\.h$|esp_(?:wifi|system|task_wdt|timer|heap_caps|bt|gap_ble_api|gattc_api)\.h$|ETH\.h$|SD_MMC\.h$|ESP32_NOW\.h$)/;
   const esp32Calls = /^(?:ledc(?:Setup|Attach(?:Pin|Channel)?|Detach(?:Pin)?|Write(?:Channel|Tone|Note)?|Read(?:Freq)?|ChangeFrequency|Fade(?:WithInterrupt(?:Arg)?)?)|timer(?:Begin|End|AttachInterrupt(?:Arg)?|DetachInterrupt|Alarm(?:Write|Enable|Disable)?|Start|Stop|Restart|Read(?:Micros|Millis|Seconds)?|Write|GetFrequency)|dac(?:Write|Disable)|touch(?:Read|AttachInterrupt(?:Arg)?|DetachInterrupt)|hallRead|xTaskCreatePinnedToCore|psramFound|esp_(?:task_wdt|wifi|timer|ble|bt)_\w+|nvs_(?:open|close|commit|get_\w+|set_\w+))$/;
   const esp32Types = /^(?:hw_timer_t|esp_now_recv_info_t|esp_now_send_info_t|esp_now_peer_info_t|esp_task_wdt_config_t|ARDUINO_EVENT_WIFI_\w+)$/;
+  const legacyEsp32Events = new Set(['SYSTEM_EVENT_STA_START','SYSTEM_EVENT_STA_STOP','SYSTEM_EVENT_STA_CONNECTED',
+    'SYSTEM_EVENT_STA_DISCONNECTED','SYSTEM_EVENT_STA_AUTHMODE_CHANGE','SYSTEM_EVENT_STA_GOT_IP','SYSTEM_EVENT_STA_LOST_IP']);
   const signatures = new Map([
     ['esp_now_add_peer', 5], ['esp_now_send', 3], ['timer1_attachInterrupt', 1],
     ['timer1_enable', 3], ['timer1_write', 1]
@@ -112,8 +114,14 @@
     const userFunctions = parsed?.functions ?? {};
     const userMacros = new Set(directives.filter(directive => directive.kind === 'define')
       .map(directive => cppMacroDefinition(directive.raw)?.name));
+    const eventCandidates=new Set(tokens.filter(token=>legacyEsp32Events.has(token.text)).map(token=>token.text));
+    const declarations=eventCandidates.size ? maskNonCode(active) : '';
+    const knownEvents=new Set([...eventCandidates].filter(name=>!userMacros.has(name) &&
+      !Object.hasOwn(parsed?.variables || {},name) && !new RegExp('\\benum\\b[^{}]*\\{[^}]*\\b'+name+'\\b').test(declarations)));
     for (const [index, { text, pos }] of tokens.entries()) {
       if (esp32Types.test(text)) add('API', pos, text + ' не объявлен в API ESP8266 Core 3.1.2.');
+      if (knownEvents.has(text) && !['.','->','::'].includes(tokens[index-1]?.text))
+        add('API',pos,text+' относится к API событий ESP32 и отсутствует в ESP8266 Core 3.1.2.');
       if (text === 'INPUT_PULLDOWN') add('API', pos, 'INPUT_PULLDOWN недоступен. GPIO16 имеет отдельный режим INPUT_PULLDOWN_16.');
       if (tokens[index + 1]?.text !== '(' || ['.', '->', '::'].includes(tokens[index - 1]?.text) ||
           Object.hasOwn(userFunctions, text) || userMacros.has(text)) continue;

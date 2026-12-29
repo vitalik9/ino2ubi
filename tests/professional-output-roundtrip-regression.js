@@ -9,8 +9,17 @@ const sample = path.join(root,'tests/user-samples/ECOINS-7-blocks-test.ubl');
 const bytes = fs.readFileSync(sample);
 const plain = value => JSON.parse(JSON.stringify(value));
 const leaves = nodes => nodes.flatMap(node=>node.blocks ? leaves(node.blocks) : [node]);
+const parameters = entries => entries.flatMap(entry=>entry.kind==='parameter' ? [entry] : parameters(entry.items || []));
 const cases = [['15.03.',1],['15.04.',1],['1.9.',14]];
 const metadata = line=>line.startsWith('// INO2UBI_NATIVE_OUTPUTS_V1 ');
+
+function charChoices(model,parameter) {
+  return Array.from(parameter.form.choices,choice=>{
+    const graph=model.graph.nodes;
+    const field=graph[choice.key].children.map(key=>graph[key]).find(node=>node.name==='value');
+    return [graph[field.target ?? field.key].type,choice.value,choice.text,choice.isDefault];
+  });
+}
 
 function testSamples(win) {
   const reader=win.ino2ubiReverseParser, reverse=win.ino2ubiReverseProject, writer=win.ino2ubiNativePackage;
@@ -24,7 +33,7 @@ function testSamples(win) {
     const ordinary=node.workspace.source;
     const full=(config={})=>reverse.generationPreview(result,node.id,node.workspace,config,'ESP32',true,true,true,true,true,true);
     const preview=full();
-    const source=prefix==='1.9.' ? preview.source : ordinary;
+    const source=prefix==='15.03.' ? ordinary : preview.source;
     const parsed=win.parseArduinoCode(source);
     assert.equal(parsed.nativeOutputBindings.length,count);
     assert.deepEqual(plain(reverse.portableOutputErrors(parsed,parsed,source)),[]);
@@ -34,17 +43,38 @@ function testSamples(win) {
     const checked=reader.parse(win.ino2ubiProfessional.utf16le(converted.xml));
     assert.deepEqual(plain(checked.diagnostics),[]);
     const generated=checked.blocks[0];
+    if (prefix==='15.03.') {
+      for (const [name,values] of [['ubi_parameter_12',['D','T','A']],['ubi_parameter_13',['H','D','A']]]) {
+        const info=parsed.variables[name];
+        const original=parameters(native.parameters).find(item=>item.name===info.alias);
+        const emitted=parameters(generated.parameters).find(item=>item.name===info.alias);
+        assert.equal(info.type,'char');
+        assert.equal(info.default,"'A'");
+        assert.ok(original && emitted,`Missing native parameter ${name}`);
+        assert.equal(emitted.dataType.type,original.dataType.type);
+        const choices=charChoices(result,original);
+        assert.deepEqual(choices.map(([type,value])=>[type,value]),values.map(value=>['String',value]));
+        assert.deepEqual(charChoices(checked,emitted),choices);
+      }
+      const saved=plain(pkg.reverseImport);
+      assert.equal(saved.nativeContainerCharChoices,true);
+      assert.equal(leaves(writer.inspect(saved).baseline.blocks)[0].workspace.state.variables.ubi_parameter_12.nativeCharChoices,true);
+      const oldChoices=reverse.project(result,{...option,nativeContainerCharChoices:false},{filename:'old.ubl',core:'2.0.17'}).package;
+      assert.equal(oldChoices.reverseImport.nativeContainerCharChoices,undefined);
+      assert.deepEqual(Buffer.from(writer.build(plain(oldChoices)).bytes),Buffer.from(result.source.bytes));
+    }
     const outputs=generated.outputs.filter(item=>item.hasVariable===false);
     assert.equal(outputs.length,count);
     assert.equal(generated.outputs.filter(item=>item.hasVariable===true).length,native.outputs.filter(item=>item.hasVariable===true).length);
     const reconstructed=reverse.project(checked,reverse.choices(checked)[0],{filename:'new.ubi',core:'2.0.17'});
     const after=(reconstructed.workspace || leaves(reconstructed.package.blocks)[0].workspace).state;
     for (const binding of parsed.nativeOutputBindings) {
-      const port=outputs.find(item=>item.name===binding.name);
-      const before=parsed.variables[binding.name], roundtrip=after.nativeOutputBindings.find(item=>item.name===binding.name);
+      const nativeName=parsed.nativeContainerPlan?.block.variables[binding.name]?.nativeName ?? binding.name;
+      const port=outputs.find(item=>item.name===nativeName);
+      const before=parsed.variables[binding.name], roundtrip=after.nativeOutputBindings.find(item=>item.key===port?.key);
       assert.ok(port && roundtrip);
       assert.equal(port.label,before.alias);
-      assert.equal(after.variables[binding.name].type,before.type);
+      assert.equal(after.variables[roundtrip.name].type,before.type);
       assert.equal(roundtrip.expression,binding.expression);
       assert.equal(roundtrip.conditionType,binding.conditionType);
       assert.equal(roundtrip.condition,binding.condition);
@@ -58,10 +88,15 @@ function testSamples(win) {
     const previous=reverse.project(result,{...option,nativeOutputRoundtrip:false},{filename:'old.ubl',core:'2.0.17'}).package;
     assert.deepEqual(Buffer.from(writer.build(plain(previous)).bytes),Buffer.from(result.source.bytes));
     const withoutMetadata=source.split('\n').filter(line=>!metadata(line)).join('\n');
-    assert.ok(exportBlock(win,withoutMetadata,{core:'2.0.17'}).errors.some(error=>error.includes('метаданные')));
     const first=parsed.nativeOutputBindings[0];
     const damaged=source.replace(first.line,first.line+' modified');
-    assert.ok(exportBlock(win,damaged,{core:'2.0.17'}).errors.length);
+    const outputOnly=code=>code.split('\n').filter(line=>!/^\/\/ INO2UBI_CONTAINER_(?:REQUIRED$|V1 )/.test(line)).join('\n');
+    if (parsed.nativeContainerPlan?.complete) {
+      assert.throws(()=>win.parseArduinoCode(withoutMetadata),/Изменён интерфейс нативного контейнера/);
+      assert.throws(()=>win.parseArduinoCode(damaged),/Метаданные нативного контейнера изменены/);
+    }
+    assert.ok(exportBlock(win,outputOnly(withoutMetadata),{core:'2.0.17'}).errors.some(error=>error.includes('метаданные')));
+    assert.ok(exportBlock(win,outputOnly(damaged),{core:'2.0.17'}).errors.length);
     if (prefix==='1.9.') {
       const incomplete=win.parseArduinoCode(ordinary);
       assert.equal(reverse.portableOutputErrors(incomplete,incomplete,ordinary).filter(message=>message.includes('нет объявления shed')).length,14);
@@ -70,14 +105,14 @@ function testSamples(win) {
       const missing=full({[filter.key]:'0'});
       assert.ok(exportBlock(win,missing.source,{core:'2.0.17'}).errors.length);
     } else if (prefix==='15.04.') {
-      // The complete Plotter projection now retains the conditional array layout.
-      const complete=win.parseArduinoCode(preview.source);
-      assert.equal(complete.nativeOutputBindings[0].expression,'extEN');
-      assert.ok(complete.nativeArrayPlan);
-      assert.deepEqual(plain(exportBlock(win,preview.source,{core:'2.0.17',allowMultiple:false}).errors),[]);
+      assert.equal(parsed.nativeOutputBindings[0].expression,'extEN');
+      assert.ok(parsed.nativeArrayPlan);
+      assert.ok(exportBlock(win,ordinary,{core:'2.0.17'}).errors.some(error=>error.includes('INO-RECONSTRUCTION-INCOMPLETE')));
     } else {
       const used=source.replace('void setup() {','void setup() {\n  (void)'+first.accessor+'();');
-      assert.ok(exportBlock(win,used,{core:'2.0.17'}).errors.some(error=>error.includes('вне определения')));
+      if (parsed.nativeContainerPlan?.complete)
+        assert.throws(()=>win.parseArduinoCode(used),/Метаданные нативного контейнера изменены/);
+      assert.ok(exportBlock(win,outputOnly(used),{core:'2.0.17'}).errors.some(error=>error.includes('вне определения')));
       const complete=exportBlock(win,preview.source,{core:'2.0.17',allowMultiple:false});
       assert.deepEqual(plain(complete.errors),[]);
     }
@@ -110,7 +145,7 @@ async function testUI() {
       const choice=Array.from($('ubiChoice').options).find(option=>!option.disabled && option.textContent.trim().startsWith(prefix));
       assert.ok(choice);
       $('ubiChoice').value=choice.value; $('ubiChoice').dispatchEvent(new win.Event('change')); $('btnImportUbi').click();
-      if (prefix!=='1.9.') $('btnCodeReconstruction').click();
+      $(prefix==='15.03.' ? 'btnCodeReconstruction' : 'btnCodeGeneration').click();
       let copied;
       Object.defineProperty(win.navigator,'clipboard',{value:{writeText:async text=>{copied=text;}},configurable:true});
       $('btnCopyReconstructedCode').click();

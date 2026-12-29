@@ -1,0 +1,234 @@
+[
+  {
+    "sample": "LCD_Custom_Char_InToJon_v1.2.ubi",
+    "blocks": [
+      {
+        "block": "LCD Custom Char InToJon",
+        "before": 5,
+        "after": 2,
+        "preview": 0,
+        "removed": [
+          "Фрагмент «ITJ_parseChar» содержит нативные свойства текста или комментария.",
+          "Фрагмент «CharLoop» содержит нативные свойства текста или комментария.",
+          "Фрагмент «ITJ_parseChar» (function/neitral) сохранён отдельно."
+        ],
+        "added": [],
+        "stages": {
+          "33.1.2": 2
+        }
+      }
+    ],
+    "before": 5,
+    "after": 2,
+    "preview": 0,
+    "parserDiagnostics": 0,
+    "nativeExport": "byte-identical",
+    "stages": {
+      "33.1.2": 2
+    }
+  },
+  {
+    "sample": "ESP-NOW_v1.3_(Code_-_Professional).ubi",
+    "blocks": [
+      {
+        "block": "SendNOW",
+        "before": 27,
+        "after": 26,
+        "preview": 33,
+        "removed": [
+          "Фрагмент «Переменные экземпляра SendNOW» (declare/stop) сохранён отдельно."
+        ],
+        "added": [],
+        "stages": {
+          "33.1.3": 15,
+          "33.1.2": 11
+        }
+      },
+      {
+        "block": "RecNOW",
+        "before": 21,
+        "after": 21,
+        "preview": 30,
+        "removed": [],
+        "added": [],
+        "stages": {
+          "33.1.3": 7,
+          "33.1.2": 14
+        }
+      }
+    ],
+    "before": 48,
+    "after": 47,
+    "preview": 63,
+    "parserDiagnostics": 20,
+    "nativeExport": "blocked: unsupported native temporary-variable tags (unchanged baseline)",
+    "stages": {
+      "33.1.3": 22,
+      "33.1.2": 25
+    }
+  },
+  {
+    "sample": "FastPinMode_8266_v2.1_(Code_-_Professional).ubi",
+    "blocks": [
+      {
+        "block": "in_8266",
+        "before": 6,
+        "after": 6,
+        "preview": 7,
+        "removed": [],
+        "added": [],
+        "stages": {
+          "33.1.3": 6
+        }
+      },
+      {
+        "block": "Out_8266",
+        "before": 3,
+        "after": 3,
+        "preview": 6,
+        "removed": [],
+        "added": [],
+        "stages": {
+          "33.1.3": 3
+        }
+      },
+      {
+        "block": "Group_Out_8266",
+        "before": 23,
+        "after": 23,
+        "preview": 8,
+        "removed": [],
+        "added": [],
+        "stages": {
+          "33.1.3": 13,
+          "33.1.2": 10
+        }
+      }
+    ],
+    "before": 32,
+    "after": 32,
+    "preview": 21,
+    "parserDiagnostics": 25,
+    "nativeExport": "byte-identical",
+    "stages": {
+      "33.1.3": 22,
+      "33.1.2": 10
+    }
+  },
+  {
+    "sample": "NTC_intojon_(Code_-_Professional).ubi",
+    "blocks": [
+      {
+        "block": "NTC_intojon",
+        "before": 3,
+        "after": 2,
+        "preview": 0,
+        "removed": [
+          "Фрагмент «Фрагмент UBI 165» (function/neitral) сохранён отдельно."
+        ],
+        "added": [],
+        "stages": {
+          "33.1.2": 2
+        }
+      }
+    ],
+    "before": 3,
+    "after": 2,
+    "preview": 0,
+    "parserDiagnostics": 0,
+    "nativeExport": "byte-identical",
+    "stages": {
+      "33.1.2": 2
+    }
+  },
+  {
+    "sample": "FLProgHA_V2.0b (Code - Professional).ubi",
+    "blocks": [
+      {
+        "block": "DeviceHA",
+        "before": 4,
+        "after": 4,
+        "preview": 8,
+        "removed": [],
+        "added": [],
+        "stages": {
+          "33.1.2": 2,
+          "33.1.3": 2
+        }
+      },
+      {
+        "block": "SwitchHA",
+        "before": 9,
+        "after": 8,
+        "preview": 11,
+        "removed": [
+          "Фрагмент «Callback SwitchHA» (function/neitral) сохранён отдельно."
+        ],
+        "added": [],
+        "stages": {
+          "33.1.3": 3,
+          "33.1.2": 5
+        }
+      },
+      {
+        "block": "BinarySensorHA",
+        "before": 7,
+        "after": 7,
+        "preview": 8,
+        "removed": [],
+        "added": [],
+        "stages": {
+          "33.1.3": 3,
+          "33.1.2": 4
+        }
+      },
+      {
+        "block": "ButtonHA",
+        "before": 8,
+        "after": 7,
+        "preview": 10,
+        "removed": [
+          "Фрагмент «Callback ButtonHA» (function/neitral) сохранён отдельно."
+        ],
+        "added": [],
+        "stages": {
+          "33.1.3": 3,
+          "33.1.2": 4
+        }
+      },
+      {
+        "block": "SensorNumHA",
+        "before": 9,
+        "after": 9,
+        "preview": 8,
+        "removed": [],
+        "added": [],
+        "stages": {
+          "33.1.3": 3,
+          "33.1.2": 6
+        }
+      },
+      {
+        "block": "SensorTextHA",
+        "before": 7,
+        "after": 7,
+        "preview": 8,
+        "removed": [],
+        "added": [],
+        "stages": {
+          "33.1.3": 3,
+          "33.1.2": 4
+        }
+      }
+    ],
+    "before": 44,
+    "after": 42,
+    "preview": 53,
+    "parserDiagnostics": 0,
+    "nativeExport": "byte-identical",
+    "stages": {
+      "33.1.2": 25,
+      "33.1.3": 17
+    }
+  }
+]

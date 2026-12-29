@@ -116,7 +116,7 @@
       root.ino2ubiPlatformAdaptation.plan(source, coreOrigin, profile) : null;
     if ((profile?.experimental && !migration) || !root.ino2ubiPlatformCompatibility.supported(profile)) return { singles, batch: null };
     const cStringCode = root.ino2ubiCStringCheck.code;
-    const eligible = issues.filter(issue => (issue.severity === 'error' || eligibleWarning(issue.code)) && Number.isInteger(issue.offset) &&
+    const eligible = issues.filter(issue => (issue.severity === 'error' || issue.severity === 'warning' && eligibleWarning(issue.code)) && Number.isInteger(issue.offset) &&
       issue.offset >= 0 && issue.source === source);
     const directives = cppDirectives(source);
     const platformError = eligible.some(issue => /^(?:ESP8266-LIBRARY|PLATFORM-LIBRARY)$/.test(issue.code));

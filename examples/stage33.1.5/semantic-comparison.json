@@ -1,0 +1,2148 @@
+[
+  {
+    "block": "LCD Custom Char InToJon",
+    "original": "LCD_Custom_Char_InToJon_v1.2.ubi",
+    "new": "LCD.ubi",
+    "fields": {
+      "settings": false,
+      "contacts": true,
+      "parameters": true,
+      "conditions": true,
+      "code": false
+    },
+    "shared": {
+      "settings": false,
+      "contacts": true,
+      "parameters": true,
+      "conditions": true,
+      "code": true
+    },
+    "oldSettings": {
+      "isUseItOnce": false,
+      "isReadOnly": false,
+      "allowMultipleInstances": true
+    },
+    "newSettings": {
+      "isUseItOnce": false,
+      "isReadOnly": true,
+      "allowMultipleInstances": true
+    },
+    "diagnostics": [],
+    "settings": {
+      "original": {
+        "isUseItOnce": false,
+        "isReadOnly": false,
+        "allowMultipleInstances": true
+      },
+      "new": {
+        "isUseItOnce": false,
+        "isReadOnly": true,
+        "allowMultipleInstances": true
+      }
+    },
+    "shared_settings": {
+      "original": {
+        "isReadOnly": false,
+        "isAsStandart": false
+      },
+      "new": {
+        "isReadOnly": true,
+        "isAsStandart": false
+      }
+    },
+    "previews": [
+      {
+        "value": false,
+        "oldWarnings": 0,
+        "newWarnings": 0,
+        "oldTokenCount": 671,
+        "newTokenCount": 695,
+        "identical": false
+      },
+      {
+        "value": true,
+        "oldWarnings": 0,
+        "newWarnings": 0,
+        "oldTokenCount": 704,
+        "newTokenCount": 728,
+        "identical": false
+      }
+    ],
+    "placements": {
+      "original": [
+        [
+          "ITJ_parseChar",
+          "function",
+          "neitral",
+          "neitral",
+          "block-common",
+          true,
+          false,
+          false,
+          "none",
+          null
+        ],
+        [
+          "CharVariables",
+          "declare",
+          "stop",
+          "stop",
+          "instance",
+          false,
+          false,
+          false,
+          "none",
+          null
+        ],
+        [
+          "CharSetup",
+          "setup",
+          "stop",
+          "stop",
+          "instance",
+          false,
+          false,
+          false,
+          "none",
+          null
+        ],
+        [
+          "CharReload",
+          "loop",
+          "insert",
+          "insert",
+          "instance",
+          false,
+          false,
+          false,
+          "true",
+          "Reload_Enabled"
+        ],
+        [
+          "CharLoop",
+          "loop",
+          "insert",
+          "insert",
+          "instance",
+          false,
+          false,
+          false,
+          "none",
+          null
+        ]
+      ],
+      "new": [
+        [
+          "Объявления и функции",
+          "declare",
+          "stop",
+          "stop",
+          "instance",
+          false,
+          false,
+          false,
+          "none",
+          null
+        ],
+        [
+          "Инициализация",
+          "setup",
+          "stop",
+          "stop",
+          "instance",
+          false,
+          false,
+          false,
+          "none",
+          null
+        ],
+        [
+          "Основной цикл",
+          "loop",
+          "stop",
+          "stop",
+          "instance",
+          false,
+          false,
+          false,
+          "none",
+          null
+        ],
+        [
+          "CharReload",
+          "loop",
+          "insert",
+          "insert",
+          "instance",
+          false,
+          false,
+          false,
+          "true",
+          "Reload_Enabled"
+        ],
+        [
+          "CharLoop",
+          "loop",
+          "insert",
+          "insert",
+          "instance",
+          false,
+          false,
+          false,
+          "none",
+          null
+        ]
+      ]
+    },
+    "reuseSettingsEqual": true,
+    "parameterContentEqual": true,
+    "readOnlyChanged": true
+  },
+  {
+    "block": "SendNOW",
+    "original": "ESP-NOW_v1.3_(Code_-_Professional).ubi",
+    "new": "ESP-NOW-SendNOW.ubi",
+    "fields": {
+      "settings": false,
+      "contacts": true,
+      "parameters": true,
+      "conditions": true,
+      "code": true
+    },
+    "shared": {
+      "settings": false,
+      "contacts": true,
+      "parameters": true,
+      "conditions": true,
+      "code": true
+    },
+    "oldSettings": {
+      "isUseItOnce": false,
+      "isReadOnly": false,
+      "allowMultipleInstances": true
+    },
+    "newSettings": {
+      "isUseItOnce": false,
+      "isReadOnly": true,
+      "allowMultipleInstances": true
+    },
+    "diagnostics": [
+      "NATIVE_TEMPORARY_READ_ONLY",
+      "NATIVE_TEMPORARY_READ_ONLY",
+      "NATIVE_TEMPORARY_READ_ONLY",
+      "NATIVE_TEMPORARY_READ_ONLY",
+      "NATIVE_TEMPORARY_READ_ONLY",
+      "NATIVE_TEMPORARY_READ_ONLY",
+      "NATIVE_TEMPORARY_READ_ONLY",
+      "NATIVE_TEMPORARY_READ_ONLY",
+      "NATIVE_TEMPORARY_READ_ONLY",
+      "NATIVE_TEMPORARY_READ_ONLY",
+      "NATIVE_TEMPORARY_READ_ONLY",
+      "NATIVE_TEMPORARY_READ_ONLY",
+      "NATIVE_TEMPORARY_READ_ONLY",
+      "NATIVE_TEMPORARY_READ_ONLY",
+      "NATIVE_TEMPORARY_READ_ONLY",
+      "NATIVE_TEMPORARY_READ_ONLY",
+      "NATIVE_TEMPORARY_READ_ONLY",
+      "NATIVE_TEMPORARY_READ_ONLY",
+      "NATIVE_TEMPORARY_READ_ONLY",
+      "NATIVE_TEMPORARY_READ_ONLY"
+    ],
+    "settings": {
+      "original": {
+        "isUseItOnce": false,
+        "isReadOnly": false,
+        "allowMultipleInstances": true
+      },
+      "new": {
+        "isUseItOnce": false,
+        "isReadOnly": true,
+        "allowMultipleInstances": true
+      }
+    },
+    "shared_settings": {
+      "original": {
+        "isReadOnly": false,
+        "isAsStandart": false
+      },
+      "new": {
+        "isReadOnly": true,
+        "isAsStandart": false
+      }
+    },
+    "reuseSettingsEqual": true,
+    "parameterContentEqual": true,
+    "readOnlyChanged": true
+  },
+  {
+    "block": "RecNOW",
+    "original": "ESP-NOW_v1.3_(Code_-_Professional).ubi",
+    "new": "ESP-NOW-RecNOW.ubi",
+    "fields": {
+      "settings": false,
+      "contacts": true,
+      "parameters": true,
+      "conditions": true,
+      "code": true
+    },
+    "shared": {
+      "settings": false,
+      "contacts": true,
+      "parameters": true,
+      "conditions": true,
+      "code": true
+    },
+    "oldSettings": {
+      "isUseItOnce": false,
+      "isReadOnly": false,
+      "allowMultipleInstances": true
+    },
+    "newSettings": {
+      "isUseItOnce": false,
+      "isReadOnly": true,
+      "allowMultipleInstances": true
+    },
+    "diagnostics": [],
+    "settings": {
+      "original": {
+        "isUseItOnce": false,
+        "isReadOnly": false,
+        "allowMultipleInstances": true
+      },
+      "new": {
+        "isUseItOnce": false,
+        "isReadOnly": true,
+        "allowMultipleInstances": true
+      }
+    },
+    "shared_settings": {
+      "original": {
+        "isReadOnly": false,
+        "isAsStandart": false
+      },
+      "new": {
+        "isReadOnly": true,
+        "isAsStandart": false
+      }
+    },
+    "reuseSettingsEqual": true,
+    "parameterContentEqual": true,
+    "readOnlyChanged": true
+  },
+  {
+    "block": "in_8266",
+    "original": "FastPinMode_8266_v2.1_(Code_-_Professional).ubi",
+    "new": "FastPinMode-in_8266.ubi",
+    "fields": {
+      "settings": false,
+      "contacts": true,
+      "parameters": false,
+      "conditions": true,
+      "code": true
+    },
+    "shared": {
+      "settings": false,
+      "contacts": true,
+      "parameters": true,
+      "conditions": true,
+      "code": true
+    },
+    "oldSettings": {
+      "isUseItOnce": false,
+      "isReadOnly": false,
+      "allowMultipleInstances": true
+    },
+    "newSettings": {
+      "isUseItOnce": false,
+      "isReadOnly": true,
+      "allowMultipleInstances": true
+    },
+    "diagnostics": [
+      "UNSUPPORTED_CONSTRUCT",
+      "UNSUPPORTED_CONSTRUCT",
+      "UNSUPPORTED_CONSTRUCT"
+    ],
+    "settings": {
+      "original": {
+        "isUseItOnce": false,
+        "isReadOnly": false,
+        "allowMultipleInstances": true
+      },
+      "new": {
+        "isUseItOnce": false,
+        "isReadOnly": true,
+        "allowMultipleInstances": true
+      }
+    },
+    "parameters": {
+      "original": [
+        [
+          "Пин входа",
+          "physical-pin",
+          "instance",
+          null,
+          "none",
+          null,
+          "GPIO\tNodeMCU\tПад (Pad)\tТребование при старте\tОценка\n\n4\tD2\tGPIO4\tнет\t лучший\n5\tD1\tGPIO5\tнет\t лучший\n12\tD6\tMTDI\tнет (при загрузке с Flash)\t свободен\n13\tD7\tMTCK\tнет\t свободен\n14\tD5\tMTMS\tнет\t свободен\n3\tRX\tU0RXD\tнет\t занят UART0\n1\tTX\tU0TXD\tнет\t занят UART0 + лог при старте\n0\tD3\tGPIO0\tHIGH\t стрэппинг\n2\tD4\tGPIO2\tHIGH\t стрэппинг + LED\n\n15\tD8\tGPIO15\tLOW\t исключён из блока\n\nGPIO16 (D0) - исключён из блока.",
+          null,
+          [
+            "UserCodeMultiBlockPhysicalPinDigitalInputCharacteristic class"
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "Подтяжка пина",
+          "parameter",
+          "instance",
+          "StringDataType class",
+          "none",
+          null,
+          "",
+          true,
+          null,
+          "radio",
+          null,
+          null,
+          null,
+          null,
+          [
+            [
+              "1",
+              "Внешняя",
+              false
+            ],
+            [
+              "0",
+              "Внутреняя",
+              true
+            ]
+          ],
+          [
+            [
+              true,
+              "",
+              false
+            ],
+            [
+              false,
+              "",
+              false
+            ]
+          ]
+        ],
+        [
+          "Антидребезг",
+          "parameter",
+          "instance",
+          "ByteDataType class",
+          "none",
+          null,
+          "Коэфициент - нужно умножить на 4 будет в мс ",
+          false,
+          null,
+          "input",
+          "10",
+          null,
+          null,
+          null,
+          [],
+          []
+        ]
+      ],
+      "new": [
+        [
+          "Подтяжка пина",
+          "parameter",
+          "instance",
+          "StringDataType class",
+          "none",
+          null,
+          "",
+          true,
+          null,
+          "radio",
+          null,
+          null,
+          null,
+          null,
+          [
+            [
+              "1",
+              "Внешняя",
+              false
+            ],
+            [
+              "0",
+              "Внутреняя",
+              true
+            ]
+          ],
+          [
+            [
+              true,
+              "",
+              false
+            ],
+            [
+              false,
+              "",
+              false
+            ]
+          ]
+        ],
+        [
+          "Антидребезг",
+          "parameter",
+          "instance",
+          "ByteDataType class",
+          "none",
+          null,
+          "Коэфициент - нужно умножить на 4 будет в мс ",
+          false,
+          null,
+          "input",
+          "10",
+          null,
+          null,
+          null,
+          [],
+          []
+        ],
+        [
+          "Пин входа",
+          "physical-pin",
+          "instance",
+          null,
+          "none",
+          null,
+          "GPIO\tNodeMCU\tПад (Pad)\tТребование при старте\tОценка\n\n4\tD2\tGPIO4\tнет\t лучший\n5\tD1\tGPIO5\tнет\t лучший\n12\tD6\tMTDI\tнет (при загрузке с Flash)\t свободен\n13\tD7\tMTCK\tнет\t свободен\n14\tD5\tMTMS\tнет\t свободен\n3\tRX\tU0RXD\tнет\t занят UART0\n1\tTX\tU0TXD\tнет\t занят UART0 + лог при старте\n0\tD3\tGPIO0\tHIGH\t стрэппинг\n2\tD4\tGPIO2\tHIGH\t стрэппинг + LED\n\n15\tD8\tGPIO15\tLOW\t исключён из блока\n\nGPIO16 (D0) - исключён из блока.",
+          null,
+          [
+            "UserCodeMultiBlockPhysicalPinDigitalInputCharacteristic class"
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      ]
+    },
+    "shared_settings": {
+      "original": {
+        "isReadOnly": false,
+        "isAsStandart": false
+      },
+      "new": {
+        "isReadOnly": true,
+        "isAsStandart": false
+      }
+    },
+    "reuseSettingsEqual": true,
+    "parameterContentEqual": true,
+    "readOnlyChanged": true
+  },
+  {
+    "block": "Out_8266",
+    "original": "FastPinMode_8266_v2.1_(Code_-_Professional).ubi",
+    "new": "FastPinMode-Out_8266.ubi",
+    "fields": {
+      "settings": false,
+      "contacts": true,
+      "parameters": false,
+      "conditions": true,
+      "code": true
+    },
+    "shared": {
+      "settings": false,
+      "contacts": true,
+      "parameters": true,
+      "conditions": true,
+      "code": true
+    },
+    "oldSettings": {
+      "isUseItOnce": false,
+      "isReadOnly": false,
+      "allowMultipleInstances": true
+    },
+    "newSettings": {
+      "isUseItOnce": false,
+      "isReadOnly": true,
+      "allowMultipleInstances": true
+    },
+    "diagnostics": [
+      "UNSUPPORTED_CONSTRUCT",
+      "UNSUPPORTED_CONSTRUCT"
+    ],
+    "settings": {
+      "original": {
+        "isUseItOnce": false,
+        "isReadOnly": false,
+        "allowMultipleInstances": true
+      },
+      "new": {
+        "isUseItOnce": false,
+        "isReadOnly": true,
+        "allowMultipleInstances": true
+      }
+    },
+    "parameters": {
+      "original": [
+        [
+          "Пин выхода",
+          "physical-pin",
+          "instance",
+          null,
+          "none",
+          null,
+          "\nGPIO\tNodeMCU\tОценка\n4, 5, 12, 13, 14\tD2, D1, D6, D7, D5\t свободны, рекомендуются\n15\tD8\t можно (в отличие от входного блока). Стрэппинг требует LOW только в момент сброса, `setup()` идёт после. На плате pull-down 10k слегка нагружает выход\n16\tD0\t можно, отдельная ветка. Нет PWM, нет прерываний, подтяжка только к GND. Режим open-drain для него не поддерживается\n0\tD3\t можно; при сбросе нога отпускается — внешняя схема должна держать HIGH\n2\tD4\t осторожно: после сброса нога по умолчанию выдаёт U0TXD → при включении на ней мусорный сигнал. Реле/светодиод дёрнется. Плюс на платах там LED\n1\tTX\tпри старте ROM выводит лог (115200 при кварце 40 МГц, 74880 при 26 МГц). `Serial` нельзя\n3\tRX\t можно, `Serial` нельзя\n\n6–11\t—\t запрещены, SPI Flash. Блок молча игнорирует",
+          null,
+          [
+            "UserCodeMultiBlockPhysicalPinDigitalOutputCharacteristic class"
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "Режим работы",
+          "parameter",
+          "instance",
+          "ByteDataType class",
+          "none",
+          null,
+          "Режим 0 — двухтактный (push-pull), обычный\nВнутри ноги два транзистора: верхний к 3.3 В и нижний к GND. Работает всегда ровно один.\nпишем 1 → нога жёстко подключена к 3.3 В\nпишем 0 → нога жёстко подключена к GND\nОба уровня «сильные», фронт быстрый, ничего внешнего не нужно. \nЭто режим по умолчанию для 99 % задач: светодиод через резистор, \nбаза транзистора/затвор MOSFET, вход другой микросхемы, зуммер, оптопара.\n\nРежим 1 — open-drain (открытый сток)\nВерхнего транзистора нет (точнее, он всегда выключен). Работает только нижний.\nпишем 0 → нога жёстко тянется к GND (как обычно)\nпишем 1 → транзистор закрывается и нога отпускается (Hi-Z, «висит»)\nСама нога высокий уровень не создаёт. Высокий делает резистор. \n\nРежим 2 — open-drain + внутренняя подтяжка\nТо же самое, что режим 1, но резистор ставить не надо — включается внутренний слабый резистор к 3.3 В.\nпишем 0 → жёстко GND\nпишем 1 → слабо подтягивается к 3.3 В\nПлюс: ноль внешних деталей.\nМинус: подтяжка слабая (десятки кОм), поэтому фронт вверх медленный — RC с ёмкостью провода. \nГрубая оценка: 50 кОм × 100 пФ ≈ 5 мкс на подъём. \nДля короткого провода и медленного сигнала — нормально. \nДля длинной линии или быстрого сигнала — ставьте внешний 4.7–10 кОм и режим 1.\nУдобно, чтобы быстро проверить схему на столе, не распаивая резистор.",
+          false,
+          null,
+          "radio",
+          null,
+          null,
+          null,
+          null,
+          [
+            [
+              "0",
+              "двухтактный (push-pull)",
+              true
+            ],
+            [
+              "1",
+              "open-drain, нужна ВНЕШНЯЯ подтяжка",
+              false
+            ],
+            [
+              "2",
+              "open-drain + внутренняя подтяжка",
+              false
+            ]
+          ],
+          [
+            [
+              true,
+              "",
+              false
+            ],
+            [
+              false,
+              "",
+              false
+            ]
+          ]
+        ]
+      ],
+      "new": [
+        [
+          "Режим работы",
+          "parameter",
+          "instance",
+          "ByteDataType class",
+          "none",
+          null,
+          "Режим 0 — двухтактный (push-pull), обычный\nВнутри ноги два транзистора: верхний к 3.3 В и нижний к GND. Работает всегда ровно один.\nпишем 1 → нога жёстко подключена к 3.3 В\nпишем 0 → нога жёстко подключена к GND\nОба уровня «сильные», фронт быстрый, ничего внешнего не нужно. \nЭто режим по умолчанию для 99 % задач: светодиод через резистор, \nбаза транзистора/затвор MOSFET, вход другой микросхемы, зуммер, оптопара.\n\nРежим 1 — open-drain (открытый сток)\nВерхнего транзистора нет (точнее, он всегда выключен). Работает только нижний.\nпишем 0 → нога жёстко тянется к GND (как обычно)\nпишем 1 → транзистор закрывается и нога отпускается (Hi-Z, «висит»)\nСама нога высокий уровень не создаёт. Высокий делает резистор. \n\nРежим 2 — open-drain + внутренняя подтяжка\nТо же самое, что режим 1, но резистор ставить не надо — включается внутренний слабый резистор к 3.3 В.\nпишем 0 → жёстко GND\nпишем 1 → слабо подтягивается к 3.3 В\nПлюс: ноль внешних деталей.\nМинус: подтяжка слабая (десятки кОм), поэтому фронт вверх медленный — RC с ёмкостью провода. \nГрубая оценка: 50 кОм × 100 пФ ≈ 5 мкс на подъём. \nДля короткого провода и медленного сигнала — нормально. \nДля длинной линии или быстрого сигнала — ставьте внешний 4.7–10 кОм и режим 1.\nУдобно, чтобы быстро проверить схему на столе, не распаивая резистор.",
+          false,
+          null,
+          "radio",
+          null,
+          null,
+          null,
+          null,
+          [
+            [
+              "0",
+              "двухтактный (push-pull)",
+              true
+            ],
+            [
+              "1",
+              "open-drain, нужна ВНЕШНЯЯ подтяжка",
+              false
+            ],
+            [
+              "2",
+              "open-drain + внутренняя подтяжка",
+              false
+            ]
+          ],
+          [
+            [
+              true,
+              "",
+              false
+            ],
+            [
+              false,
+              "",
+              false
+            ]
+          ]
+        ],
+        [
+          "Пин выхода",
+          "physical-pin",
+          "instance",
+          null,
+          "none",
+          null,
+          "\nGPIO\tNodeMCU\tОценка\n4, 5, 12, 13, 14\tD2, D1, D6, D7, D5\t свободны, рекомендуются\n15\tD8\t можно (в отличие от входного блока). Стрэппинг требует LOW только в момент сброса, `setup()` идёт после. На плате pull-down 10k слегка нагружает выход\n16\tD0\t можно, отдельная ветка. Нет PWM, нет прерываний, подтяжка только к GND. Режим open-drain для него не поддерживается\n0\tD3\t можно; при сбросе нога отпускается — внешняя схема должна держать HIGH\n2\tD4\t осторожно: после сброса нога по умолчанию выдаёт U0TXD → при включении на ней мусорный сигнал. Реле/светодиод дёрнется. Плюс на платах там LED\n1\tTX\tпри старте ROM выводит лог (115200 при кварце 40 МГц, 74880 при 26 МГц). `Serial` нельзя\n3\tRX\t можно, `Serial` нельзя\n\n6–11\t—\t запрещены, SPI Flash. Блок молча игнорирует",
+          null,
+          [
+            "UserCodeMultiBlockPhysicalPinDigitalOutputCharacteristic class"
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      ]
+    },
+    "shared_settings": {
+      "original": {
+        "isReadOnly": false,
+        "isAsStandart": false
+      },
+      "new": {
+        "isReadOnly": true,
+        "isAsStandart": false
+      }
+    },
+    "reuseSettingsEqual": true,
+    "parameterContentEqual": true,
+    "readOnlyChanged": true
+  },
+  {
+    "block": "Group_Out_8266",
+    "original": "FastPinMode_8266_v2.1_(Code_-_Professional).ubi",
+    "new": "FastPinMode-Group_Out_8266.ubi",
+    "fields": {
+      "settings": false,
+      "contacts": true,
+      "parameters": false,
+      "conditions": true,
+      "code": true
+    },
+    "shared": {
+      "settings": false,
+      "contacts": true,
+      "parameters": true,
+      "conditions": true,
+      "code": true
+    },
+    "oldSettings": {
+      "isUseItOnce": false,
+      "isReadOnly": false,
+      "allowMultipleInstances": true
+    },
+    "newSettings": {
+      "isUseItOnce": false,
+      "isReadOnly": true,
+      "allowMultipleInstances": true
+    },
+    "diagnostics": [
+      "UNSUPPORTED_CONSTRUCT",
+      "UNSUPPORTED_CONSTRUCT",
+      "UNSUPPORTED_CONSTRUCT",
+      "UNSUPPORTED_CONSTRUCT",
+      "UNSUPPORTED_CONSTRUCT",
+      "UNSUPPORTED_CONSTRUCT",
+      "UNSUPPORTED_CONSTRUCT",
+      "UNSUPPORTED_CONSTRUCT",
+      "UNSUPPORTED_CONSTRUCT",
+      "UNSUPPORTED_CONSTRUCT",
+      "UNSUPPORTED_CONSTRUCT",
+      "UNSUPPORTED_CONSTRUCT",
+      "UNSUPPORTED_CONSTRUCT",
+      "UNSUPPORTED_CONSTRUCT",
+      "UNSUPPORTED_CONSTRUCT",
+      "UNSUPPORTED_CONSTRUCT",
+      "UNSUPPORTED_CONSTRUCT",
+      "UNSUPPORTED_CONSTRUCT",
+      "UNSUPPORTED_CONSTRUCT",
+      "UNSUPPORTED_CONSTRUCT"
+    ],
+    "settings": {
+      "original": {
+        "isUseItOnce": false,
+        "isReadOnly": false,
+        "allowMultipleInstances": true
+      },
+      "new": {
+        "isUseItOnce": false,
+        "isReadOnly": true,
+        "allowMultipleInstances": true
+      }
+    },
+    "parameters": {
+      "original": [
+        [
+          "Режим работы_пинов",
+          "parameter",
+          "instance",
+          "ByteDataType class",
+          "none",
+          null,
+          "Режим 0 — двухтактный (push-pull), обычный\nВнутри ноги два транзистора: верхний к 3.3 В и нижний к GND. Работает всегда ровно один.\nпишем 1 → нога жёстко подключена к 3.3 В\nпишем 0 → нога жёстко подключена к GND\nОба уровня «сильные», фронт быстрый, ничего внешнего не нужно. \nЭто режим по умолчанию для 99 % задач: светодиод через резистор, \nбаза транзистора/затвор MOSFET, вход другой микросхемы, зуммер, оптопара.\n\nРежим 1 — open-drain (открытый сток)\nВерхнего транзистора нет (точнее, он всегда выключен). Работает только нижний.\nпишем 0 → нога жёстко тянется к GND (как обычно)\nпишем 1 → транзистор закрывается и нога отпускается (Hi-Z, «висит»)\nСама нога высокий уровень не создаёт. Высокий делает резистор. \n\nРежим 2 — open-drain + внутренняя подтяжка\nТо же самое, что режим 1, но резистор ставить не надо — включается внутренний слабый резистор к 3.3 В.\nпишем 0 → жёстко GND\nпишем 1 → слабо подтягивается к 3.3 В\nПлюс: ноль внешних деталей.\nМинус: подтяжка слабая (десятки кОм), поэтому фронт вверх медленный — RC с ёмкостью провода. \nГрубая оценка: 50 кОм × 100 пФ ≈ 5 мкс на подъём. \nДля короткого провода и медленного сигнала — нормально. \nДля длинной линии или быстрого сигнала — ставьте внешний 4.7–10 кОм и режим 1.\nУдобно, чтобы быстро проверить схему на столе, не распаивая резистор.",
+          false,
+          null,
+          "radio",
+          null,
+          null,
+          null,
+          null,
+          [
+            [
+              "0",
+              "двухтактный (push-pull)",
+              true
+            ],
+            [
+              "1",
+              "open-drain, нужна ВНЕШНЯЯ подтяжка",
+              false
+            ],
+            [
+              "2",
+              "open-drain + внутренняя подтяжка",
+              false
+            ]
+          ],
+          [
+            [
+              true,
+              "",
+              false
+            ],
+            [
+              false,
+              "",
+              false
+            ]
+          ]
+        ],
+        [
+          "Выбрать пин",
+          "physical-pin",
+          "instance",
+          null,
+          "none",
+          null,
+          "",
+          null,
+          [
+            "UserCodeMultiBlockPhysicalPinDigitalOutputCharacteristic class"
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "Добавить пин_2",
+          "parameter",
+          "instance",
+          "BooleanDataType class",
+          "none",
+          null,
+          "",
+          false,
+          null,
+          "checkbox",
+          null,
+          null,
+          null,
+          "",
+          [],
+          []
+        ],
+        [
+          "Выбрать пин_2",
+          "physical-pin",
+          "instance",
+          null,
+          "true",
+          "_2",
+          "",
+          null,
+          [
+            "UserCodeMultiBlockPhysicalPinDigitalOutputCharacteristic class"
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "Добавить пин_3",
+          "parameter",
+          "instance",
+          "BooleanDataType class",
+          "none",
+          null,
+          "",
+          false,
+          null,
+          "checkbox",
+          null,
+          null,
+          null,
+          "",
+          [],
+          []
+        ],
+        [
+          "Выбрать пин_3",
+          "physical-pin",
+          "instance",
+          null,
+          "true",
+          "_3",
+          "",
+          null,
+          [
+            "UserCodeMultiBlockPhysicalPinDigitalOutputCharacteristic class"
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "Добавить пин_4",
+          "parameter",
+          "instance",
+          "BooleanDataType class",
+          "none",
+          null,
+          "",
+          false,
+          null,
+          "checkbox",
+          null,
+          null,
+          null,
+          "",
+          [],
+          []
+        ],
+        [
+          "Выбрать пин_4",
+          "physical-pin",
+          "instance",
+          null,
+          "true",
+          "_4",
+          "",
+          null,
+          [
+            "UserCodeMultiBlockPhysicalPinDigitalOutputCharacteristic class"
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "Добавить пин_5",
+          "parameter",
+          "instance",
+          "BooleanDataType class",
+          "none",
+          null,
+          "",
+          false,
+          null,
+          "checkbox",
+          null,
+          null,
+          null,
+          "",
+          [],
+          []
+        ],
+        [
+          "Выбрать пин_5",
+          "physical-pin",
+          "instance",
+          null,
+          "true",
+          "_5",
+          "",
+          null,
+          [
+            "UserCodeMultiBlockPhysicalPinDigitalOutputCharacteristic class"
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "Добавить пин_6",
+          "parameter",
+          "instance",
+          "BooleanDataType class",
+          "none",
+          null,
+          "",
+          false,
+          null,
+          "checkbox",
+          null,
+          null,
+          null,
+          "",
+          [],
+          []
+        ],
+        [
+          "Выбрать пин_6",
+          "physical-pin",
+          "instance",
+          null,
+          "true",
+          "_6",
+          "",
+          null,
+          [
+            "UserCodeMultiBlockPhysicalPinDigitalOutputCharacteristic class"
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "Добавить пин_7",
+          "parameter",
+          "instance",
+          "BooleanDataType class",
+          "none",
+          null,
+          "",
+          false,
+          null,
+          "checkbox",
+          null,
+          null,
+          null,
+          "",
+          [],
+          []
+        ],
+        [
+          "Выбрать пин_7",
+          "physical-pin",
+          "instance",
+          null,
+          "true",
+          "_7",
+          "",
+          null,
+          [
+            "UserCodeMultiBlockPhysicalPinDigitalOutputCharacteristic class"
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "Добавить пин_8",
+          "parameter",
+          "instance",
+          "BooleanDataType class",
+          "none",
+          null,
+          "",
+          false,
+          null,
+          "checkbox",
+          null,
+          null,
+          null,
+          "",
+          [],
+          []
+        ],
+        [
+          "Выбрать пин_8",
+          "physical-pin",
+          "instance",
+          null,
+          "true",
+          "_8",
+          "",
+          null,
+          [
+            "UserCodeMultiBlockPhysicalPinDigitalOutputCharacteristic class"
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "Добавить пин_9",
+          "parameter",
+          "instance",
+          "BooleanDataType class",
+          "none",
+          null,
+          "",
+          false,
+          null,
+          "checkbox",
+          null,
+          null,
+          null,
+          "",
+          [],
+          []
+        ],
+        [
+          "Выбрать пин_9",
+          "physical-pin",
+          "instance",
+          null,
+          "true",
+          "_9",
+          "",
+          null,
+          [
+            "UserCodeMultiBlockPhysicalPinDigitalOutputCharacteristic class"
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "Добавить пин_10",
+          "parameter",
+          "instance",
+          "BooleanDataType class",
+          "none",
+          null,
+          "",
+          false,
+          null,
+          "checkbox",
+          null,
+          null,
+          null,
+          "",
+          [],
+          []
+        ],
+        [
+          "Выбрать пин_10",
+          "physical-pin",
+          "instance",
+          null,
+          "true",
+          "_10",
+          "",
+          null,
+          [
+            "UserCodeMultiBlockPhysicalPinDigitalOutputCharacteristic class"
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      ],
+      "new": [
+        [
+          "Режим работы_пинов",
+          "parameter",
+          "instance",
+          "ByteDataType class",
+          "none",
+          null,
+          "Режим 0 — двухтактный (push-pull), обычный\nВнутри ноги два транзистора: верхний к 3.3 В и нижний к GND. Работает всегда ровно один.\nпишем 1 → нога жёстко подключена к 3.3 В\nпишем 0 → нога жёстко подключена к GND\nОба уровня «сильные», фронт быстрый, ничего внешнего не нужно. \nЭто режим по умолчанию для 99 % задач: светодиод через резистор, \nбаза транзистора/затвор MOSFET, вход другой микросхемы, зуммер, оптопара.\n\nРежим 1 — open-drain (открытый сток)\nВерхнего транзистора нет (точнее, он всегда выключен). Работает только нижний.\nпишем 0 → нога жёстко тянется к GND (как обычно)\nпишем 1 → транзистор закрывается и нога отпускается (Hi-Z, «висит»)\nСама нога высокий уровень не создаёт. Высокий делает резистор. \n\nРежим 2 — open-drain + внутренняя подтяжка\nТо же самое, что режим 1, но резистор ставить не надо — включается внутренний слабый резистор к 3.3 В.\nпишем 0 → жёстко GND\nпишем 1 → слабо подтягивается к 3.3 В\nПлюс: ноль внешних деталей.\nМинус: подтяжка слабая (десятки кОм), поэтому фронт вверх медленный — RC с ёмкостью провода. \nГрубая оценка: 50 кОм × 100 пФ ≈ 5 мкс на подъём. \nДля короткого провода и медленного сигнала — нормально. \nДля длинной линии или быстрого сигнала — ставьте внешний 4.7–10 кОм и режим 1.\nУдобно, чтобы быстро проверить схему на столе, не распаивая резистор.",
+          false,
+          null,
+          "radio",
+          null,
+          null,
+          null,
+          null,
+          [
+            [
+              "0",
+              "двухтактный (push-pull)",
+              true
+            ],
+            [
+              "1",
+              "open-drain, нужна ВНЕШНЯЯ подтяжка",
+              false
+            ],
+            [
+              "2",
+              "open-drain + внутренняя подтяжка",
+              false
+            ]
+          ],
+          [
+            [
+              true,
+              "",
+              false
+            ],
+            [
+              false,
+              "",
+              false
+            ]
+          ]
+        ],
+        [
+          "Добавить пин_2",
+          "parameter",
+          "instance",
+          "BooleanDataType class",
+          "none",
+          null,
+          "",
+          false,
+          null,
+          "checkbox",
+          null,
+          null,
+          null,
+          "",
+          [],
+          []
+        ],
+        [
+          "Добавить пин_3",
+          "parameter",
+          "instance",
+          "BooleanDataType class",
+          "none",
+          null,
+          "",
+          false,
+          null,
+          "checkbox",
+          null,
+          null,
+          null,
+          "",
+          [],
+          []
+        ],
+        [
+          "Добавить пин_4",
+          "parameter",
+          "instance",
+          "BooleanDataType class",
+          "none",
+          null,
+          "",
+          false,
+          null,
+          "checkbox",
+          null,
+          null,
+          null,
+          "",
+          [],
+          []
+        ],
+        [
+          "Добавить пин_5",
+          "parameter",
+          "instance",
+          "BooleanDataType class",
+          "none",
+          null,
+          "",
+          false,
+          null,
+          "checkbox",
+          null,
+          null,
+          null,
+          "",
+          [],
+          []
+        ],
+        [
+          "Добавить пин_6",
+          "parameter",
+          "instance",
+          "BooleanDataType class",
+          "none",
+          null,
+          "",
+          false,
+          null,
+          "checkbox",
+          null,
+          null,
+          null,
+          "",
+          [],
+          []
+        ],
+        [
+          "Добавить пин_7",
+          "parameter",
+          "instance",
+          "BooleanDataType class",
+          "none",
+          null,
+          "",
+          false,
+          null,
+          "checkbox",
+          null,
+          null,
+          null,
+          "",
+          [],
+          []
+        ],
+        [
+          "Добавить пин_8",
+          "parameter",
+          "instance",
+          "BooleanDataType class",
+          "none",
+          null,
+          "",
+          false,
+          null,
+          "checkbox",
+          null,
+          null,
+          null,
+          "",
+          [],
+          []
+        ],
+        [
+          "Добавить пин_9",
+          "parameter",
+          "instance",
+          "BooleanDataType class",
+          "none",
+          null,
+          "",
+          false,
+          null,
+          "checkbox",
+          null,
+          null,
+          null,
+          "",
+          [],
+          []
+        ],
+        [
+          "Добавить пин_10",
+          "parameter",
+          "instance",
+          "BooleanDataType class",
+          "none",
+          null,
+          "",
+          false,
+          null,
+          "checkbox",
+          null,
+          null,
+          null,
+          "",
+          [],
+          []
+        ],
+        [
+          "Выбрать пин",
+          "physical-pin",
+          "instance",
+          null,
+          "none",
+          null,
+          "",
+          null,
+          [
+            "UserCodeMultiBlockPhysicalPinDigitalOutputCharacteristic class"
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "Выбрать пин_2",
+          "physical-pin",
+          "instance",
+          null,
+          "true",
+          "_2",
+          "",
+          null,
+          [
+            "UserCodeMultiBlockPhysicalPinDigitalOutputCharacteristic class"
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "Выбрать пин_3",
+          "physical-pin",
+          "instance",
+          null,
+          "true",
+          "_3",
+          "",
+          null,
+          [
+            "UserCodeMultiBlockPhysicalPinDigitalOutputCharacteristic class"
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "Выбрать пин_4",
+          "physical-pin",
+          "instance",
+          null,
+          "true",
+          "_4",
+          "",
+          null,
+          [
+            "UserCodeMultiBlockPhysicalPinDigitalOutputCharacteristic class"
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "Выбрать пин_5",
+          "physical-pin",
+          "instance",
+          null,
+          "true",
+          "_5",
+          "",
+          null,
+          [
+            "UserCodeMultiBlockPhysicalPinDigitalOutputCharacteristic class"
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "Выбрать пин_6",
+          "physical-pin",
+          "instance",
+          null,
+          "true",
+          "_6",
+          "",
+          null,
+          [
+            "UserCodeMultiBlockPhysicalPinDigitalOutputCharacteristic class"
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "Выбрать пин_7",
+          "physical-pin",
+          "instance",
+          null,
+          "true",
+          "_7",
+          "",
+          null,
+          [
+            "UserCodeMultiBlockPhysicalPinDigitalOutputCharacteristic class"
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "Выбрать пин_8",
+          "physical-pin",
+          "instance",
+          null,
+          "true",
+          "_8",
+          "",
+          null,
+          [
+            "UserCodeMultiBlockPhysicalPinDigitalOutputCharacteristic class"
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "Выбрать пин_9",
+          "physical-pin",
+          "instance",
+          null,
+          "true",
+          "_9",
+          "",
+          null,
+          [
+            "UserCodeMultiBlockPhysicalPinDigitalOutputCharacteristic class"
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        [
+          "Выбрать пин_10",
+          "physical-pin",
+          "instance",
+          null,
+          "true",
+          "_10",
+          "",
+          null,
+          [
+            "UserCodeMultiBlockPhysicalPinDigitalOutputCharacteristic class"
+          ],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      ]
+    },
+    "shared_settings": {
+      "original": {
+        "isReadOnly": false,
+        "isAsStandart": false
+      },
+      "new": {
+        "isReadOnly": true,
+        "isAsStandart": false
+      }
+    },
+    "reuseSettingsEqual": true,
+    "parameterContentEqual": true,
+    "readOnlyChanged": true
+  },
+  {
+    "block": "NTC_intojon",
+    "original": "NTC_intojon_(Code_-_Professional).ubi",
+    "new": "NTC.ubi",
+    "fields": {
+      "settings": false,
+      "contacts": true,
+      "parameters": true,
+      "conditions": true,
+      "code": false
+    },
+    "shared": {
+      "settings": false,
+      "contacts": true,
+      "parameters": true,
+      "conditions": true,
+      "code": true
+    },
+    "oldSettings": {
+      "isUseItOnce": false,
+      "isReadOnly": false,
+      "allowMultipleInstances": true
+    },
+    "newSettings": {
+      "isUseItOnce": false,
+      "isReadOnly": true,
+      "allowMultipleInstances": true
+    },
+    "diagnostics": [],
+    "settings": {
+      "original": {
+        "isUseItOnce": false,
+        "isReadOnly": false,
+        "allowMultipleInstances": true
+      },
+      "new": {
+        "isUseItOnce": false,
+        "isReadOnly": true,
+        "allowMultipleInstances": true
+      }
+    },
+    "shared_settings": {
+      "original": {
+        "isReadOnly": false,
+        "isAsStandart": false
+      },
+      "new": {
+        "isReadOnly": true,
+        "isAsStandart": false
+      }
+    },
+    "previews": [
+      {
+        "value": false,
+        "oldWarnings": 0,
+        "newWarnings": 0,
+        "oldTokenCount": 200,
+        "newTokenCount": 238,
+        "identical": false
+      },
+      {
+        "value": true,
+        "oldWarnings": 0,
+        "newWarnings": 0,
+        "oldTokenCount": 247,
+        "newTokenCount": 285,
+        "identical": false
+      }
+    ],
+    "placements": {
+      "original": [
+        [
+          "",
+          "function",
+          "neitral",
+          "neitral",
+          "block-common",
+          true,
+          false,
+          false,
+          "none",
+          null
+        ],
+        [
+          "",
+          "loop",
+          "insert",
+          "insert",
+          "instance",
+          false,
+          false,
+          false,
+          "none",
+          null
+        ],
+        [
+          "DiagnosticsCode",
+          "loop",
+          "insert",
+          "insert",
+          "instance",
+          false,
+          false,
+          false,
+          "true",
+          "DiagnosticsEnabled"
+        ]
+      ],
+      "new": [
+        [
+          "Объявления и функции",
+          "declare",
+          "stop",
+          "stop",
+          "instance",
+          false,
+          false,
+          false,
+          "none",
+          null
+        ],
+        [
+          "Инициализация",
+          "setup",
+          "stop",
+          "stop",
+          "instance",
+          false,
+          false,
+          false,
+          "none",
+          null
+        ],
+        [
+          "Основной цикл",
+          "loop",
+          "stop",
+          "stop",
+          "instance",
+          false,
+          false,
+          false,
+          "none",
+          null
+        ],
+        [
+          "Фрагмент UBI 627",
+          "loop",
+          "insert",
+          "insert",
+          "instance",
+          false,
+          false,
+          false,
+          "none",
+          null
+        ],
+        [
+          "DiagnosticsCode",
+          "loop",
+          "insert",
+          "insert",
+          "instance",
+          false,
+          false,
+          false,
+          "true",
+          "DiagnosticsEnabled"
+        ]
+      ]
+    },
+    "reuseSettingsEqual": true,
+    "parameterContentEqual": true,
+    "readOnlyChanged": true
+  },
+  {
+    "block": "DeviceHA",
+    "original": "FLProgHA_V2.0b (Code - Professional).ubi",
+    "new": "FLProgHA-DeviceHA.ubi",
+    "fields": {
+      "settings": false,
+      "contacts": true,
+      "parameters": true,
+      "conditions": true,
+      "code": true
+    },
+    "shared": {
+      "settings": false,
+      "contacts": true,
+      "parameters": true,
+      "conditions": true,
+      "code": true
+    },
+    "oldSettings": {
+      "isUseItOnce": true,
+      "isReadOnly": false,
+      "allowMultipleInstances": false
+    },
+    "newSettings": {
+      "isUseItOnce": true,
+      "isReadOnly": true,
+      "allowMultipleInstances": false
+    },
+    "diagnostics": [],
+    "settings": {
+      "original": {
+        "isUseItOnce": true,
+        "isReadOnly": false,
+        "allowMultipleInstances": false
+      },
+      "new": {
+        "isUseItOnce": true,
+        "isReadOnly": true,
+        "allowMultipleInstances": false
+      }
+    },
+    "shared_settings": {
+      "original": {
+        "isReadOnly": false,
+        "isAsStandart": false
+      },
+      "new": {
+        "isReadOnly": true,
+        "isAsStandart": false
+      }
+    },
+    "reuseSettingsEqual": true,
+    "parameterContentEqual": true,
+    "readOnlyChanged": true
+  },
+  {
+    "block": "SwitchHA",
+    "original": "FLProgHA_V2.0b (Code - Professional).ubi",
+    "new": "FLProgHA-SwitchHA.ubi",
+    "fields": {
+      "settings": false,
+      "contacts": true,
+      "parameters": true,
+      "conditions": true,
+      "code": true
+    },
+    "shared": {
+      "settings": false,
+      "contacts": true,
+      "parameters": true,
+      "conditions": true,
+      "code": true
+    },
+    "oldSettings": {
+      "isUseItOnce": false,
+      "isReadOnly": false,
+      "allowMultipleInstances": true
+    },
+    "newSettings": {
+      "isUseItOnce": false,
+      "isReadOnly": true,
+      "allowMultipleInstances": true
+    },
+    "diagnostics": [],
+    "settings": {
+      "original": {
+        "isUseItOnce": false,
+        "isReadOnly": false,
+        "allowMultipleInstances": true
+      },
+      "new": {
+        "isUseItOnce": false,
+        "isReadOnly": true,
+        "allowMultipleInstances": true
+      }
+    },
+    "shared_settings": {
+      "original": {
+        "isReadOnly": false,
+        "isAsStandart": false
+      },
+      "new": {
+        "isReadOnly": true,
+        "isAsStandart": false
+      }
+    },
+    "reuseSettingsEqual": true,
+    "parameterContentEqual": true,
+    "readOnlyChanged": true
+  },
+  {
+    "block": "BinarySensorHA",
+    "original": "FLProgHA_V2.0b (Code - Professional).ubi",
+    "new": "FLProgHA-BinarySensorHA.ubi",
+    "fields": {
+      "settings": false,
+      "contacts": true,
+      "parameters": true,
+      "conditions": true,
+      "code": true
+    },
+    "shared": {
+      "settings": false,
+      "contacts": true,
+      "parameters": true,
+      "conditions": true,
+      "code": true
+    },
+    "oldSettings": {
+      "isUseItOnce": false,
+      "isReadOnly": false,
+      "allowMultipleInstances": true
+    },
+    "newSettings": {
+      "isUseItOnce": false,
+      "isReadOnly": true,
+      "allowMultipleInstances": true
+    },
+    "diagnostics": [],
+    "settings": {
+      "original": {
+        "isUseItOnce": false,
+        "isReadOnly": false,
+        "allowMultipleInstances": true
+      },
+      "new": {
+        "isUseItOnce": false,
+        "isReadOnly": true,
+        "allowMultipleInstances": true
+      }
+    },
+    "shared_settings": {
+      "original": {
+        "isReadOnly": false,
+        "isAsStandart": false
+      },
+      "new": {
+        "isReadOnly": true,
+        "isAsStandart": false
+      }
+    },
+    "reuseSettingsEqual": true,
+    "parameterContentEqual": true,
+    "readOnlyChanged": true
+  },
+  {
+    "block": "ButtonHA",
+    "original": "FLProgHA_V2.0b (Code - Professional).ubi",
+    "new": "FLProgHA-ButtonHA.ubi",
+    "fields": {
+      "settings": false,
+      "contacts": true,
+      "parameters": true,
+      "conditions": true,
+      "code": true
+    },
+    "shared": {
+      "settings": false,
+      "contacts": true,
+      "parameters": true,
+      "conditions": true,
+      "code": true
+    },
+    "oldSettings": {
+      "isUseItOnce": false,
+      "isReadOnly": false,
+      "allowMultipleInstances": true
+    },
+    "newSettings": {
+      "isUseItOnce": false,
+      "isReadOnly": true,
+      "allowMultipleInstances": true
+    },
+    "diagnostics": [],
+    "settings": {
+      "original": {
+        "isUseItOnce": false,
+        "isReadOnly": false,
+        "allowMultipleInstances": true
+      },
+      "new": {
+        "isUseItOnce": false,
+        "isReadOnly": true,
+        "allowMultipleInstances": true
+      }
+    },
+    "shared_settings": {
+      "original": {
+        "isReadOnly": false,
+        "isAsStandart": false
+      },
+      "new": {
+        "isReadOnly": true,
+        "isAsStandart": false
+      }
+    },
+    "reuseSettingsEqual": true,
+    "parameterContentEqual": true,
+    "readOnlyChanged": true
+  },
+  {
+    "block": "SensorNumHA",
+    "original": "FLProgHA_V2.0b (Code - Professional).ubi",
+    "new": "FLProgHA-SensorNumHA.ubi",
+    "fields": {
+      "settings": false,
+      "contacts": true,
+      "parameters": true,
+      "conditions": true,
+      "code": true
+    },
+    "shared": {
+      "settings": false,
+      "contacts": true,
+      "parameters": true,
+      "conditions": true,
+      "code": true
+    },
+    "oldSettings": {
+      "isUseItOnce": false,
+      "isReadOnly": false,
+      "allowMultipleInstances": true
+    },
+    "newSettings": {
+      "isUseItOnce": false,
+      "isReadOnly": true,
+      "allowMultipleInstances": true
+    },
+    "diagnostics": [],
+    "settings": {
+      "original": {
+        "isUseItOnce": false,
+        "isReadOnly": false,
+        "allowMultipleInstances": true
+      },
+      "new": {
+        "isUseItOnce": false,
+        "isReadOnly": true,
+        "allowMultipleInstances": true
+      }
+    },
+    "shared_settings": {
+      "original": {
+        "isReadOnly": false,
+        "isAsStandart": false
+      },
+      "new": {
+        "isReadOnly": true,
+        "isAsStandart": false
+      }
+    },
+    "reuseSettingsEqual": true,
+    "parameterContentEqual": true,
+    "readOnlyChanged": true
+  },
+  {
+    "block": "SensorTextHA",
+    "original": "FLProgHA_V2.0b (Code - Professional).ubi",
+    "new": "FLProgHA-SensorTextHA.ubi",
+    "fields": {
+      "settings": false,
+      "contacts": true,
+      "parameters": true,
+      "conditions": true,
+      "code": true
+    },
+    "shared": {
+      "settings": false,
+      "contacts": true,
+      "parameters": true,
+      "conditions": true,
+      "code": true
+    },
+    "oldSettings": {
+      "isUseItOnce": false,
+      "isReadOnly": false,
+      "allowMultipleInstances": true
+    },
+    "newSettings": {
+      "isUseItOnce": false,
+      "isReadOnly": true,
+      "allowMultipleInstances": true
+    },
+    "diagnostics": [],
+    "settings": {
+      "original": {
+        "isUseItOnce": false,
+        "isReadOnly": false,
+        "allowMultipleInstances": true
+      },
+      "new": {
+        "isUseItOnce": false,
+        "isReadOnly": true,
+        "allowMultipleInstances": true
+      }
+    },
+    "shared_settings": {
+      "original": {
+        "isReadOnly": false,
+        "isAsStandart": false
+      },
+      "new": {
+        "isReadOnly": true,
+        "isAsStandart": false
+      }
+    },
+    "reuseSettingsEqual": true,
+    "parameterContentEqual": true,
+    "readOnlyChanged": true
+  }
+]

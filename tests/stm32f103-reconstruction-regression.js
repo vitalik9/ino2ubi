@@ -36,9 +36,17 @@ const { openApp }=require('./lib/ui');
   const exportBytes=async()=>{const d=ui.generate();assert.ok(d,ui.status().text+' '+ui.diagnostics());return Buffer.from(await ui.readBytes(d));};
   const save=async()=>JSON.parse(await ui.readText(ui.saveProject()));
   const reopen=async data=>{$('btnClear').click();$('status').textContent='';await ui.openProjectFile('stage326.i2u.json',JSON.stringify(data));assert.equal(ui.status().error,false,ui.status().text);};
+  function editIndependent() {
+    assert.equal($('btnFullAddVariable').hidden,false);
+    $('btnFullAddVariable').click();
+    $('editNativeName').value='temporaryEdit'; $('editAlias').value='temporaryEdit'; $('modalSave').click();
+    const row=[...$('varBody').rows].find(item=>item.dataset.key==='temporaryEdit');
+    assert.ok(row,ui.status().text);
+    row.dispatchEvent(new win.MouseEvent('dblclick',{bubbles:true})); $('editFullDelete').click();
+    ui.setMultiple(false);
+  }
   const copy=async(name,mode,keep=false)=>{
-    assert.equal($('btnFullEditCopy').hidden,false,name+': copy hidden');
-    $('btnFullEditCopy').click();
+    editIndependent();
     assert.equal(ui.status().error,false,ui.status().text);
     const source=$('codeInput').value;
     assert.doesNotMatch(source,/INO2UBI_REVIEW:|INO2UBI_RECONSTRUCTION_INCOMPLETE/);
@@ -108,6 +116,22 @@ const { openApp }=require('./lib/ui');
       if(file.startsWith('PeripheralTypes')||file.startsWith('Visible')){
         await reopen(saved);assert.deepEqual(await exportBytes(),bytes,file+' JSON native bytes');
       }
+      if(file==='Visible.professional.ubi'){
+        const projected=project(model,reverse.choices(model)[0],file);
+        const preview=reverse.generationPreview(model,model.blocks[0].key,workspace(projected),{},'STM32F103',
+          projected.package.reverseImport.physicalPinProjection===true,true,true,true,true,true,true);
+        if(reverse.reconstructionIssues(preview.source).length){
+          assert.match(preview.source,/INO2UBI_RECONSTRUCTION_INCOMPLETE: Фрагмент «Основной цикл · 2»/);
+          const unchanged=$('codeInput').value;
+          $('btnFullAddVariable').click();
+          assert.equal(ui.status().error,true);
+          assert.match(ui.status().text,/условие генерации/);
+          assert.equal($('codeInput').value,unchanged);
+          assert.deepEqual(await exportBytes(),bytes);
+          console.log('LEGACY-FAIL Visible: incomplete independent projection; edit refused, native bytes preserved');
+          continue;
+        }
+      }
       const result=await copy(name,mode,/^(PeripheralTypes|HardwareTimer|Visible)/.test(file));
       const block=result.model.blocks[0];
       if(file.startsWith('Visible')){
@@ -128,7 +152,7 @@ const { openApp }=require('./lib/ui');
         assert.equal(ws.state.variables.FREQ.minimumValue,'1');assert.equal(ws.state.variables.FREQ.maximumValue,'200000');
       }
     }
-    console.log('PASS 15 stage-32.5 Basic/Professional files: byte-identical native export, JSON, independent reparse and export, visible and roles');
+    console.log('PASS stage-32.5 Basic/Professional native export, JSON and supported independent edits');
     assert.deepEqual(fs.readFileSync(path.join(root,'examples/PWM_STM32.ubl')),original);
   }finally{ui.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

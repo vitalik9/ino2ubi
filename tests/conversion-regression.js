@@ -120,6 +120,12 @@ const U = require('./lib/ubi.js');
       'CPP-PARAM-MACRO');
   }
 
+  if (process.argv.includes('--macros-only')) {
+    win.close();
+    console.log('PASS targeted preprocessor and macro checks: '+checked);
+    return;
+  }
+
   // --- C++ aliases, template arguments and overload visibility ---
   {
     const source=[
@@ -472,7 +478,7 @@ void loop() {
   checked += 5;
 
   // --- Numeric / bool / char / float parameters: no silent fallback to zero/false ---------------
-  for (const [declaration, text] of [['bool P = maybe; // par', 'bool допускает только'], ['float P = 1/2; // par', 'конечное числовое значение'], ["char P = 'AB'; // par", 'Некорректное целочисленное']]) {
+  for (const [declaration, text] of [['bool P = maybe; // par', 'bool допускает только'], ['float P = 1/2; // par', 'конечное числовое значение'], ["char P = 'AB'; // par", 'ожидался целочисленный литерал C++']]) {
     const src = '/* Params */\n' + declaration + '\nvoid setup() {}\nvoid loop() {}';
     const r = check(src);
     assert(r.errors.some(e => e.includes(text)), declaration + ': ' + r.errors.join('; '));

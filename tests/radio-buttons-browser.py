@@ -12,7 +12,7 @@ with sync_playwright() as p:
  html=(root/'index.html').read_text(encoding="utf-8")
  html=html[:re.search(r'<script\b',html).start()]+'</body></html>'
  page.set_content(html)
- for src in re.findall(r'<script\s+src="([^"?]+)"', (root/"index.html").read_text(encoding="utf-8")):
+ for src in re.findall(r'<script\s+src="([^"?]+)(?:\?[^\"]*)?"', (root/"index.html").read_text(encoding="utf-8")):
      page.add_script_tag(content=(root/src).read_text(encoding="utf-8"))
  page.wait_for_function('!document.getElementById("btnParse").disabled')
  page.fill('#codeInput',code)

@@ -423,14 +423,23 @@ try {
   const modeExample=applyExample('ModeSelectorDemo.ino',source=>source.replace(/\/\/ par: Mode \| /,'// '),[
     ['Mode','uint8_t','radio','1']
   ]);
-  const radioChoices=ubi=>{
-    const radio=Array.from(ubi.doc.getElementsByTagName('sixx.object'))
-      .find(node=>node.getAttribute('sixx.type')==='UserCodeMultiBlockRadioButtonParametrSpecies');
-    return Array.from(field(radio,'choices').children,choice=>[
+  const formChoices=(ubi,species)=>{
+    const form=Array.from(ubi.doc.getElementsByTagName('sixx.object'))
+      .find(node=>node.getAttribute('sixx.type')===species);
+    return Array.from(field(form,'choices').children,choice=>[
       field(choice,'value').textContent,field(choice,'text').textContent,field(choice,'isDefault').getAttribute('sixx.type')
     ]);
   };
-  assert.deepEqual(radioChoices(modeExample.result),radioChoices(modeExample.baseline));
+  const radio='UserCodeMultiBlockRadioButtonParametrSpecies';
+  const expectedChoices=formChoices(modeExample.baseline,radio);
+  assert.deepEqual(formChoices(modeExample.result,radio),expectedChoices);
+  const selectSource=modeExample.source.replace('// choices:','// species: select | choices:');
+  const selectState=win.parseArduinoCode(selectSource);
+  const [selectCandidate]=suggest(selectSource,{state:selectState});
+  assert.equal(selectCandidate.species,'select');
+  const selectBlock=exportBlock(win,selectSource,{state:apply(selectSource,[{candidate:selectCandidate}],{state:selectState})});
+  assert.deepEqual(selectBlock.errors,[]);
+  assert.deepEqual(formChoices(parseUbi(win,selectBlock.xml),'UserCodeMultiBlockComboBoxParametrSpecies'),expectedChoices);
   const externalSketch=fs.readFileSync(path.join(root,'examples','FIX39_TWO_OBJECTS_TEST.ino'),'utf8');
   assert.deepEqual(names(removeRole(externalSketch)),[]);
 

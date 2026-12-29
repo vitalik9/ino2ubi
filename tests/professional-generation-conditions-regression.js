@@ -75,7 +75,7 @@ function testBlocks(win) {
         const bad = reverse.generationPreview(result,node.id,node.workspace,{[mode.key]:'invalid'},'ESP32');
         assert.ok(bad.unresolved.length > 0);
         assert.doesNotMatch(bad.source,/(?:uint8_t|int16_t|int32_t|float) arr\[/);
-        const marker = node.workspace.source.split('\n').find(line=>line.includes('Defined for mode=B'));
+        const marker = node.workspace.source.split('\n').find(line=>line.startsWith('// FLProg ') && line.includes('Defined for mode=B'));
         assert.ok(marker);
         const ambiguous = {...node.workspace,source:node.workspace.source.replace(marker,marker+'\n'+marker)};
         const deferred = reverse.generationPreview(result,node.id,ambiguous,{},'ESP32');
@@ -83,7 +83,8 @@ function testBlocks(win) {
         assert.doesNotMatch(deferred.source,/uint8_t arr\[/);
       }
       if (block.name.startsWith('1.9.')) {
-        const filter = preview.parameters.find(p=>p.symbol && p.value==='5');
+        const filterKey = result.blocks[0].conditions.find(c=>c.name==='if: filter ON').parts.find(p=>p.kind==='comparison').operand.target.key;
+        const filter = preview.parameters.find(p=>p.key===filterKey);
         assert.ok(filter);
         const changed = reverse.generationPreview(result,node.id,node.workspace,{[filter.key]:'0'},'ESP32');
         assert.notDeepEqual(plain(changed.active),plain(preview.active));

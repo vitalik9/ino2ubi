@@ -74,6 +74,7 @@
       return { kind: 'project', code: data.code, parsedSource, settings: data.settings || {}, parsed: data.parsed,
         ...(data.reverseImport === undefined ? {} : { reverseImport: data.reverseImport }),
         ...(data.adaptation === undefined ? {} : { adaptation: data.adaptation }),
+        ...(data.exportIdentity === undefined ? {} : { exportIdentity: data.exportIdentity }),
         ...(data.package === undefined ? {} : { package: data.package }) };
     }
     if (!sourceExtensions.test(name)) throw new Error('Поддерживаются .ino, .txt, .cpp, .c, .h, .hpp и .i2u.json.');
@@ -329,6 +330,20 @@
       (reconstructionArchive ? warnings : errors).push('Реконструкция INO неполная: ' + reason + ' [INO-RECONSTRUCTION-INCOMPLETE]');
     // Always check the source rather than trusting saved .i2u.json metadata.
     const fresh = typeof parseArduinoCode === 'function' ? parseArduinoCode(code) : parsed;
+    const nativePlan=fresh.nativeContainerPlan?.complete &&
+      JSON.stringify(fresh.nativeContainerPlan)===JSON.stringify(parsed.nativeContainerPlan) ? fresh.nativeContainerPlan : null;
+    const retainedContact=(name,info)=>{
+      const original=nativePlan?.block.variables[name];
+      return original && ['role','type','alias','condition','conditionType','nativeName'].every(key=>original[key]===info[key]);
+    };
+    function nativeTaggedDeclaration(declaration) {
+      const name=/\b([A-Za-z_]\w*)\s*;?$/.exec(declaration)?.[1];
+      return name && nativePlan?.block.codeParts.some(part=>part.scope==='instance' && part.section==='declare' &&
+        part.source.split('\n').some(line=>line.trim()===declaration) &&
+        part.nativeTokens.some((token,index)=>token.kind==='instance-uuid' &&
+          new RegExp('\\b'+name+'_?$').test(part.nativeTokens[index-1]?.text || '') &&
+          /^\s*;/.test(part.nativeTokens[index+1]?.text || '')));
+    }
     if (!nativeOutputArchive && root.ino2ubiReverseProject && (parsed.nativeOutputBindings?.length ||
         code.includes('INO2UBI_NATIVE_OUTPUTS_V1') || code.includes('INO2UBI_FULL_OUTPUT') || code.includes('FLProg: выражение при чтении') || code.includes('// FLProg: выход ')))
       errors.push(...root.ino2ubiReverseProject.portableOutputErrors(parsed,fresh,code));
@@ -446,7 +461,7 @@
       if (promotedDeclarations.get('extra_declarations')?.has(index)) continue;
       const d=String(declaration).trim();
       // A-02: also catches lists such as `Servo s1, s2;`.
-      if (allowMultipleInstances && /^[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*\s+[A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*\s*;?$/.test(d) && !knownScalar(d.split(/\s+/)[0]))
+      if (allowMultipleInstances && /^[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*\s+[A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*\s*;?$/.test(d) && !knownScalar(d.split(/\s+/)[0]) && !nativeTaggedDeclaration(d))
         errors.push('Объект без аргументов конструктора ('+d+'): невозможно гарантировать UUID каждого экземпляра. Задайте аргументы конструктора либо снимите галочку «Использовать блок несколько раз в одном проекте».');
       // constexpr/inline/thread_local variables are copied verbatim (no UUID): two instances would redefine them.
       if (allowMultipleInstances && /^(?:constexpr|inline|thread_local)\b/.test(d))
@@ -516,7 +531,7 @@
         errors.push('Вход En уже есть в исходном коде, отключите автоматическое добавление En.');
       const original = nativeContacts && Object.hasOwn(nativeContacts, name) ? nativeContacts[name] :
         fresh.nativeOutputContactNames?.includes(name) && !fresh.nativeOutputBindingErrors?.length ? fresh.variables[name] : undefined;
-      const retainedNativeLabel = original?.role === val.role && original.alias === val.alias;
+      const retainedNativeLabel = retainedContact(name,val) || original?.role === val.role && original.alias === val.alias;
       const fullCopyLabel = /^\s*\/\/ INO2UBI_FULL_COPY\s*$/m.test(code) && fresh.variables[name]?.alias === val.alias;
       if (val.role !== 'parameter' && val.alias !== name && val.alias !== '' && !retainedNativeLabel && !fullCopyLabel &&
           !/^[A-Za-z_][A-Za-z_0-9]*$/.test(val.alias || ''))
@@ -550,7 +565,7 @@
       contactsByAlias.get(alias).push([name,info]);
     }
     if ([...contactsByAlias.values()].some(group=>group.length>1 && !group.every(([name,info])=>
-      fresh.nativeOutputContactNames?.includes(name) && !fresh.nativeOutputBindingErrors?.length &&
+      retainedContact(name,info) || fresh.nativeOutputContactNames?.includes(name) && !fresh.nativeOutputBindingErrors?.length &&
       fresh.variables[name]?.alias===info.alias && fresh.variables[name]?.role===info.role)))
       errors.push('Повторяются названия входов или выходов.');
     for (const [key, fn] of Object.entries(parsed.functions || {})) {

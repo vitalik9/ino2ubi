@@ -469,6 +469,8 @@ async function editor() {
     assert.equal(alternative, undefined);
     const usage = getIssue('PLATFORM-LIBRARY-API', 'info');
     assert.equal(usage, undefined);
+    assert.equal($('esp32Diagnostics').querySelector('[data-replacement-header="NTPClient.h"]'), null);
+    $('esp32Diagnostics').querySelector('[data-library-replacement-request]').click();
     const preview = $('esp32Diagnostics').querySelector('[data-replacement-header="NTPClient.h"]');
     assert.match(preview.textContent, /FLProgNetworkNtp.*Требуется адаптация API/s);
     const ntpBlock = ui.generate();

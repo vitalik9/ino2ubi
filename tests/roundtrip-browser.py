@@ -11,7 +11,7 @@ with sync_playwright() as p:
  page.on('pageerror',lambda e:exceptions.append(str(e)))
  page.on('download',lambda d:downloads.append(d))
  html=(r/'index.html').read_text(encoding='utf-8')
- files=re.findall(r'<script\s+src="([^"?]+)"',html)
+ files=re.findall(r'<script\s+src="([^"?]+)(?:\?[^\"]*)?"',html)
  page.set_content(html[:re.search(r'<script\b',html).start()]+'</body></html>')
  for f in files:page.add_script_tag(content=(r/f).read_text(encoding='utf-8'))
  page.wait_for_function('!document.getElementById("btnParse").disabled')
@@ -37,7 +37,7 @@ void loop(){ outReady = inReady && helper(value)>0; }'''
  ble=(r/'tests/ble_presence_reference.ino').read_text(encoding='utf-8')
  page.fill('#codeInput',ble);page.click('#btnParse');page.locator('#allowMultipleInstances').set_checked(True)
  errors=page.evaluate('''src=>ino2ubiCompat.validateConverterInput(src,parseArduinoCode(src),false,true).errors''',ble)
- assert any('[CPP-TYPE-SCOPE]' in e for e in errors),errors
+ assert any('[BLE-SINGLE-INSTANCE]' in e for e in errors),errors
  before=len(downloads);page.click('#btnGenerate');page.wait_for_timeout(300)
  assert len(downloads)==before,'Unsupported BLE was exported'
  assert not exceptions,exceptions

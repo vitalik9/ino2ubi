@@ -15,6 +15,23 @@ const examples = [
   ['15.04.', 'Текст заголовка', 'var']
 ];
 
+function assertStoredString(workspace, item, value) {
+  const code = `F(${JSON.stringify(value)})`;
+  const plan = workspace.state.nativeContainerPlan;
+  if (!plan?.complete || !plan.editableQuotedStrings) {
+    assert.ok(workspace.state.codeParts.some(part => part.source.includes(code)));
+    return;
+  }
+  const [symbol, info] = Object.entries(plan.block.variables).find(([, entry]) => entry.alias === item.name);
+  assert.equal(info.nativeQuotedString, true);
+  const part = plan.block.codeParts.find(fragment => fragment.nativeTokens.some(token => token.name === symbol && token.isTextConstant));
+  assert.ok(part?.source.includes(code));
+  const index = part.nativeTokens.findIndex(token => token.kind === 'parameter' && token.name === symbol && token.isTextConstant);
+  assert.equal(part.nativeTokens[index - 1].text, '"');
+  assert.equal(part.nativeTokens[index + 1].text, '"');
+  assert.ok(workspace.state.codeParts.find(entry => entry.nativeKey === part.nativeKey)?.source.includes(`__I2U_TAG_${index}_${symbol}__`));
+}
+
 function check(win) {
   const reverse = win.ino2ubiReverseProject, reader = win.ino2ubiReverseParser, writer = win.ino2ubiNativePackage;
   const catalogue = reader.parse(bytes);
@@ -25,8 +42,7 @@ function check(win) {
     const node = leaves(pkg.blocks)[0];
     const item = flatten(result.blocks[0].parameters).find(item => item.name === name);
     const code = value => `F(${value})`;
-    const parts = node.workspace.state.codeParts.map(part => part.source).join('\n');
-    assert.ok(parts.includes(code(JSON.stringify(initial))));
+    assertStoredString(node.workspace, item, initial);
     const preview = (config, complete = true) => reverse.generationPreview(result,node.id,node.workspace,config,'ESP32',true,complete,true,true,true);
     assert.ok(preview({}).source.includes(code(JSON.stringify(initial))));
     assert.equal(preview({}).parameters.find(entry => entry.key === item.key).value, initial);
@@ -35,6 +51,7 @@ function check(win) {
     assert.ok(preview(configuration).source.includes(code(JSON.stringify(changed))));
     const partial = preview(configuration, false);
     assert.ok(partial.source.includes(code(JSON.stringify(changed))), partial.diagnostics.join('\n'));
+    assert.doesNotMatch(win.maskComments(partial.source), /F\("__I2U_TAG_/);
     assert.deepEqual(Buffer.from(writer.build(plain(pkg)).bytes), Buffer.from(result.source.bytes));
     const old = reverse.project(result,{...option,nativeStringProjection:false},{filename:'test.ubl',core:'2.0.17'}).package;
     assert.deepEqual(Buffer.from(writer.build(plain(old)).bytes),Buffer.from(result.source.bytes));
@@ -50,7 +67,7 @@ function check(win) {
     assert.equal(flatten(checked.blocks[0].parameters).find(entry=>entry.sixxId===item.sixxId).form.defaultValue,changed);
     const reopened = writer.inspect(plain(next.reverseImport));
     assert.ok(reopened.baseline);
-    assert.ok(leaves(reopened.baseline.blocks)[0].workspace.state.codeParts.some(part=>part.source.includes(code(JSON.stringify(changed)))));
+    assertStoredString(leaves(reopened.baseline.blocks)[0].workspace, item, changed);
     assert.deepEqual(Buffer.from(writer.build(plain(next)).bytes),Buffer.from(exported.bytes));
     assert.throws(()=>writer.editStringDefault(pkg,node.id,-1,changed));
     console.log('PASS native string projection, preview, default edit, graph and JSON:', name);

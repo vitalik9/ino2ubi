@@ -176,7 +176,8 @@ function compareAlgorithm(win,model,count,sketch=source) {
     ui.setMultiple(true);
     ui.parse();
     assert.ok(!ui.status().error,ui.status().text);
-    assert.match(ui.diagnostics(),/MULTI-RESOURCE/);
+    ui.$('btnCheckEsp32').click();
+    assert.match(ui.diagnostics(),/MULTI-RESOURCE.*EEPROM/);
     const multipleDownload=ui.generate();
     assert.ok(multipleDownload,ui.status().text);
     const multiple=readModel(win,await ui.readUbi(multipleDownload));

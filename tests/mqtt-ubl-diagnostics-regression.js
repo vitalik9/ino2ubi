@@ -52,11 +52,20 @@ function payload(result) {
     await open(ui, original, 3);
     check(ui);
     assert.equal(ui.$('ubiImportInfo').open, false);
-    assert.match(ui.$('ubiTechnicalMessages').textContent, /выберите полный пакет/);
-    assert.ok(rows(ui).every(row => !row.querySelector('.diagnostic-fix')));
-    assert.equal(ui.generate(), null);
+    assert.match(ui.$('ubiTechnicalMessages').textContent, /повторный экспорт блока в исходном формате/);
+    assert.deepEqual(rows(ui).map(row=>Boolean(row.querySelector('.diagnostic-fix'))),
+      expected.map(name=>name==='event'));
+    const scoped = ui.generate();
+    assert.ok(scoped?.name.endsWith('.ubi'), ui.status().text);
+    const scopedReader = ui.win.ino2ubiReverseParser;
+    const scopedBytes = Buffer.from(await ui.readBytes(scoped));
+    const scopedModel = scopedReader.parse(scopedBytes);
+    assert.deepEqual(Array.from(scopedModel.blocks, block=>block.name), ['MQTT_ESP_Main_6_8']);
+    const catalogue=scopedReader.parse(original), reverse=ui.win.ino2ubiReverseProject;
+    const mainChoice=reverse.choices(catalogue).find(choice=>choice.individual && choice.title==='MQTT_ESP_Main_6_8');
+    assert.deepEqual(scopedBytes,Buffer.from(reverse.select(catalogue,mainChoice).result.source.bytes));
+    assert.deepEqual(payload(scopedModel),payload(catalogue));
     assert.equal(rows(ui).length, expected.length);
-    assert.match(ui.status().text, /Экспорт реконструкции недоступен/);
 
     await open(ui, original, 0);
     main(ui);
@@ -72,6 +81,9 @@ function payload(result) {
     assert.equal(blocked.ok, false);
     assert.equal(blocked.code, 'native-graph-unverified');
     assert.equal(blocked.project, undefined);
+    const request = ui.$('esp32Diagnostics').querySelector('[data-library-replacement-request]');
+    assert.ok(request, ui.diagnostics());
+    request.click();
     const preview = ui.$('esp32Diagnostics').querySelector('[data-library-replacements]');
     assert.ok(preview, ui.diagnostics());
     preview.querySelector('summary').click();
@@ -97,22 +109,26 @@ function payload(result) {
     assert.deepEqual(payload(unmodified), payload(originalPackage));
     assert.deepEqual(Array.from(unmodified.graph.byId.keys()), Array.from(originalPackage.graph.byId.keys()));
     const warnings = rows(ui);
-    assert.ok(warnings.every(row => row.querySelector('.diagnostic-fix')));
+    assert.deepEqual(warnings.map(row=>Boolean(row.querySelector('.diagnostic-fix'))),expected.map(name=>name==='event'));
     assert.equal(ui.$('esp32Diagnostics').querySelectorAll('.diagnostic-info .diagnostic-fix').length, 0);
-    warnings[0].querySelector('.diagnostic-line').click();
-    assert.equal(input.value.slice(input.selectionStart, input.selectionEnd), 'properties');
-    warnings[0].querySelector('.diagnostic-fix').click();
-    assert.ok(ui.$('quickFixChanges').textContent.includes('(void)properties;'));
+    const fixable=warnings[expected.indexOf('event')];
+    fixable.querySelector('.diagnostic-line').click();
+    assert.equal(input.value.slice(input.selectionStart, input.selectionEnd), 'event');
+    fixable.querySelector('.diagnostic-fix').click();
+    assert.ok(ui.$('quickFixChanges').textContent.includes('(void)event;'));
     assert.equal(input.value, before);
     ui.$('cancelQuickFix').click();
     assert.equal(input.value, before);
     const applyAll = () => {
       ui.$('esp32Diagnostics').querySelector(':scope > .diagnostic-fix').click();
-      for (const name of expected) assert.ok(ui.$('quickFixChanges').textContent.includes('(void)' + name + ';'), name);
+      const diff=ui.$('quickFixChanges').textContent;
+      assert.ok(diff.includes('(void)event;'));
+      for (const name of expected.filter(name=>name!=='event')) assert.ok(!diff.includes('(void)' + name + ';'), name);
       assert.equal(input.value, before);
       ui.$('applyQuickFix').click();
       assert.equal(ui.$('quickFixPreview').hidden, true, ui.$('quickFixStatus').textContent);
-      assert.equal(rows(ui).length, 0);
+      assert.equal(rows(ui).length, 5);
+      assert.ok(rows(ui).every(row=>!row.querySelector('.diagnostic-fix')));
     };
     applyAll();
     ui.$('undoQuickFix').click();
@@ -130,21 +146,33 @@ function payload(result) {
     assert.equal(updated.dependencies.length, 2);
     assert.equal(payload(updated).length, 78);
     assert.deepEqual(payload(updated), payload(old));
+    const logicalIds = result => new Set(result.graph.nodes.filter(node=>
+      ['id','oldId','nodeId'].includes(node.name) && ['String','SmallInteger'].includes(node.type)).map(node=>node.text));
+    const oldIds=logicalIds(old), newIds=logicalIds(updated);
+    assert.equal(newIds.size,oldIds.size);
+    assert.deepEqual([...newIds].filter(id=>oldIds.has(id)),[]);
     assert.ok([...old.graph.byId.keys()].every(id => updated.graph.byId.has(id)));
     const previousFns = old.blocks[2].code.functions, newFns = updated.blocks[2].code.functions;
     assert.deepEqual(Array.from(newFns, fn => fn.prototype), Array.from(previousFns, fn => fn.prototype));
+    for (const [index,fn] of newFns.entries()) {
+      const before=previousFns[index].body.text.trim(), after=fn.body.text.trim();
+      if (fn.name==='onWifiConnect' || fn.name==='onWifiDisconnect') {
+        assert.match(after,/^\(void\)event;/);
+        assert.equal(after.replace(/^\(void\)event;\s*/,''),before);
+      } else assert.equal(after,before);
+    }
     assert.equal(newFns.filter(fn => fn.body.text.includes('strcmp(willTopic')).length, 2);
     await open(ui, output, 0);
     main(ui);
     ui.$('btnCheckEsp32').click();
-    assert.equal(rows(ui).length, 0);
+    assert.deepEqual(rows(ui).map(row=>/«([^»]+)» не используется/.exec(row.textContent)[1]),expected.filter(name=>name!=='event'));
 
     ui.$('btnClear').click();
     ui.code = 'void f(AsyncMqttClientMessageProperties p) {}\nvoid setup() {}\nvoid loop() {}';
     ui.parse();
     assert.equal(rows(ui).length, 1);
     assert.equal(rows(ui)[0].querySelector('.diagnostic-fix'), null);
-    console.log('PASS partial and full MQTT diagnostics, seven parameter fixes, undo, native graph and 78 attachments');
+    console.log('PASS scoped and full MQTT diagnostics, two safe parameter fixes, callback guards, undo, native graph and 78 attachments');
   } finally {
     ui.close();
   }

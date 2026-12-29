@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { openApp } = require('./lib/ui');
 const { loadProduction, root } = require('./lib/load');
+const { normalizeIndependentIds } = require('./lib/native-graph');
 
 const origin8266 = { board: 'ESP8266', id: 'esp8266-arduino-3.1.2' };
 const origin32 = { board: 'ESP32' };
@@ -323,21 +324,27 @@ async function nativeStandaloneExport() {
     apply(ui);
     const migrated = await save(ui);
     assert.deepEqual(Buffer.from(migrated.reverseImport.original, 'base64'), bytes);
-    let exported32;
+    let exported32, graph32, headerKey;
     const verify = async () => {
       const file = ui.generate();
       assert.ok(file, ui.status().text);
       const exported = await ui.readBytes(file);
-      exported32 = exported;
+      if (exported32) assert.deepEqual(Buffer.from(exported), Buffer.from(exported32));
+      else exported32 = exported;
       const checked = reader.parse(exported);
       if (process.env.INO2UBI_NATIVE_MIGRATION_OUTPUT) fs.writeFileSync(process.env.INO2UBI_NATIVE_MIGRATION_OUTPUT, exported);
       assert.equal(checked.format, 'professional');
       assert.equal(checked.diagnostics.length, 0);
       assert.equal(checked.graph.nodes.length, original.graph.nodes.length);
-      const changed = original.graph.nodes.filter((node, i) => JSON.stringify(node) !== JSON.stringify(checked.graph.nodes[i]));
-      assert.equal(changed.length, 1); // Only the original native String value changes.
+      const normalized = normalizeIndependentIds(original, checked);
+      const changed = original.graph.nodes.filter((node, i) => node.text !== normalized[i].text);
+      assert.equal(changed.length, 1);
       assert.match(changed[0].text, /#include <ESP8266WiFi\.h>/);
-      assert.equal(checked.graph.nodes[changed[0].key].text, changed[0].text.replace('ESP8266WiFi.h', 'WiFi.h'));
+      headerKey = changed[0].key;
+      assert.equal(normalized[headerKey].text, changed[0].text.replace('ESP8266WiFi.h', 'WiFi.h'));
+      normalized[headerKey].text = changed[0].text;
+      assert.deepEqual(normalized, JSON.parse(JSON.stringify(original.graph.nodes)));
+      graph32 = checked;
       assert.equal(checked.blocks[0].includes[0].header, 'WiFi.h');
       assert.equal(ui.win.ino2ubiPlatformDetection.fromUbi(checked, ui.win.ino2ubiReverseProject.choices(checked)[0]).board, 'ESP32');
       const projected = ui.win.ino2ubiReverseProject.project(checked, ui.win.ino2ubiReverseProject.choices(checked)[0],
@@ -374,8 +381,11 @@ async function nativeStandaloneExport() {
       const result = reverseUi.generate();
       assert.ok(result, reverseUi.status().text);
       const checked = reader.parse(await reverseUi.readBytes(result));
-      assert.equal(checked.graph.nodes.length, original.graph.nodes.length);
-      assert.equal(JSON.stringify(checked.graph.nodes), JSON.stringify(original.graph.nodes));
+      assert.equal(checked.diagnostics.length, 0);
+      const normalized = normalizeIndependentIds(graph32, checked);
+      const expected = JSON.parse(JSON.stringify(graph32.graph.nodes));
+      expected[headerKey].text = original.graph.nodes[headerKey].text;
+      assert.deepEqual(normalized, expected);
     } finally { reverseUi.close(); }
   } finally { ui.close(); }
 }

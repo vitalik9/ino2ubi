@@ -1,0 +1,144 @@
+{
+  "blocks": [
+    {
+      "block": "LCD Custom Char InToJon",
+      "original": "examples/LCD_Custom_Char_InToJon_v1.2.ubi",
+      "new": "examples/stage33.1.4/LCD.ubi",
+      "archivePath": "Professional/LCD.ubi",
+      "originalSha256": "8c88d885228ce7e98c200b064abb5ab3f8abc1b06352d21517489e63371556c7",
+      "newSha256": "ca1af51bc3483cd3fa6f76b2e8f648fbbf289bfd82e0067ed5ba3edac842e572",
+      "useOnce": false,
+      "readOnly": true
+    },
+    {
+      "block": "SendNOW",
+      "original": "examples/ESP-NOW_v1.3_(Code_-_Professional).ubi",
+      "new": "examples/stage33.1.4/ESP-NOW-SendNOW.ubi",
+      "archivePath": "Professional/ESP-NOW-SendNOW.ubi",
+      "originalSha256": "95ce2af6e22f36d1c462258d646187810c96805e43d7881a1357e6ac32527649",
+      "newSha256": "b25d24df84c5aa842ca9161de1b4cd744998b652ce53ba5f456cba2afe6ef15b",
+      "useOnce": false,
+      "readOnly": true
+    },
+    {
+      "block": "RecNOW",
+      "original": "examples/ESP-NOW_v1.3_(Code_-_Professional).ubi",
+      "new": "examples/stage33.1.4/ESP-NOW-RecNOW.ubi",
+      "archivePath": "Professional/ESP-NOW-RecNOW.ubi",
+      "originalSha256": "95ce2af6e22f36d1c462258d646187810c96805e43d7881a1357e6ac32527649",
+      "newSha256": "8cac38cd5a87404c06e75f6b6d09ceb5a6d10232fff39b2348f55dceb06c525b",
+      "useOnce": false,
+      "readOnly": true
+    },
+    {
+      "block": "in_8266",
+      "original": "examples/FastPinMode_8266_v2.1_(Code_-_Professional).ubi",
+      "new": "examples/stage33.1.4/FastPinMode-in_8266.ubi",
+      "archivePath": "Professional/FastPinMode-in_8266.ubi",
+      "originalSha256": "13e7505c24c252075f64dde0c66d15f3fbd9eeb59aa5fbde4e2285a26fe511a3",
+      "newSha256": "44ac87ff1603b64708ef79a8551e1afd8220da7da25cd51e45b8e879cc579594",
+      "useOnce": false,
+      "readOnly": true
+    },
+    {
+      "block": "Out_8266",
+      "original": "examples/FastPinMode_8266_v2.1_(Code_-_Professional).ubi",
+      "new": "examples/stage33.1.4/FastPinMode-Out_8266.ubi",
+      "archivePath": "Professional/FastPinMode-Out_8266.ubi",
+      "originalSha256": "13e7505c24c252075f64dde0c66d15f3fbd9eeb59aa5fbde4e2285a26fe511a3",
+      "newSha256": "a1db6d5b5e32270497005dfc03f0767ca69bf13bcded989f87965db5c6825589",
+      "useOnce": false,
+      "readOnly": true
+    },
+    {
+      "block": "Group_Out_8266",
+      "original": "examples/FastPinMode_8266_v2.1_(Code_-_Professional).ubi",
+      "new": "examples/stage33.1.4/FastPinMode-Group_Out_8266.ubi",
+      "archivePath": "Professional/FastPinMode-Group_Out_8266.ubi",
+      "originalSha256": "13e7505c24c252075f64dde0c66d15f3fbd9eeb59aa5fbde4e2285a26fe511a3",
+      "newSha256": "070088ff55d6208b4f29a00e6b7f7650451f80870a1b40c98f65836710a1677f",
+      "useOnce": false,
+      "readOnly": true
+    },
+    {
+      "block": "NTC_intojon",
+      "original": "examples/NTC_intojon_(Code_-_Professional).ubi",
+      "new": "examples/stage33.1.4/NTC.ubi",
+      "archivePath": "Professional/NTC.ubi",
+      "originalSha256": "1e7a0fbb2121d36c26e9186e1cc6ca890299030046cdb195f5d84f29da6889f0",
+      "newSha256": "4b418d5cf3ca05bc6356c2fe8a391e3afd147ad55b23d5ab4eec12429c132bd1",
+      "useOnce": false,
+      "readOnly": true
+    },
+    {
+      "block": "DeviceHA",
+      "original": "examples/FLProgHA_V2.0b (Code - Professional).ubi",
+      "new": "examples/stage33.1.4/FLProgHA-DeviceHA.ubi",
+      "archivePath": "Professional/FLProgHA-DeviceHA.ubi",
+      "originalSha256": "67d26680aeafaa24e3ed28d7a027d172fd10a689ce459e70b0b7471ebc6d4f16",
+      "newSha256": "cbed4659547cf55eeaa9aa4132cfd567b304822c555b73fc58a97fb967439b7b",
+      "useOnce": true,
+      "readOnly": true
+    },
+    {
+      "block": "SwitchHA",
+      "original": "examples/FLProgHA_V2.0b (Code - Professional).ubi",
+      "new": "examples/stage33.1.4/FLProgHA-SwitchHA.ubi",
+      "archivePath": "Professional/FLProgHA-SwitchHA.ubi",
+      "originalSha256": "67d26680aeafaa24e3ed28d7a027d172fd10a689ce459e70b0b7471ebc6d4f16",
+      "newSha256": "455a9031ddc6c90d651f9586bd5ca62377a5f5f0030d831c4d73e8051806681d",
+      "useOnce": false,
+      "readOnly": true
+    },
+    {
+      "block": "BinarySensorHA",
+      "original": "examples/FLProgHA_V2.0b (Code - Professional).ubi",
+      "new": "examples/stage33.1.4/FLProgHA-BinarySensorHA.ubi",
+      "archivePath": "Professional/FLProgHA-BinarySensorHA.ubi",
+      "originalSha256": "67d26680aeafaa24e3ed28d7a027d172fd10a689ce459e70b0b7471ebc6d4f16",
+      "newSha256": "3b7df494bb8291e26b54a3b41c70ea59f99225ff8a11c9f43a5239a9b1bafb38",
+      "useOnce": false,
+      "readOnly": true
+    },
+    {
+      "block": "ButtonHA",
+      "original": "examples/FLProgHA_V2.0b (Code - Professional).ubi",
+      "new": "examples/stage33.1.4/FLProgHA-ButtonHA.ubi",
+      "archivePath": "Professional/FLProgHA-ButtonHA.ubi",
+      "originalSha256": "67d26680aeafaa24e3ed28d7a027d172fd10a689ce459e70b0b7471ebc6d4f16",
+      "newSha256": "4b13b7787c7c285576171a852f558a74b3d8a3e94fd70e47b4a6dce1bdd2b341",
+      "useOnce": false,
+      "readOnly": true
+    },
+    {
+      "block": "SensorNumHA",
+      "original": "examples/FLProgHA_V2.0b (Code - Professional).ubi",
+      "new": "examples/stage33.1.4/FLProgHA-SensorNumHA.ubi",
+      "archivePath": "Professional/FLProgHA-SensorNumHA.ubi",
+      "originalSha256": "67d26680aeafaa24e3ed28d7a027d172fd10a689ce459e70b0b7471ebc6d4f16",
+      "newSha256": "de9cc363b8d7ffa0bba73753e579617499de12d4b8802b70c0f98a33738d2dbb",
+      "useOnce": false,
+      "readOnly": true
+    },
+    {
+      "block": "SensorTextHA",
+      "original": "examples/FLProgHA_V2.0b (Code - Professional).ubi",
+      "new": "examples/stage33.1.4/FLProgHA-SensorTextHA.ubi",
+      "archivePath": "Professional/FLProgHA-SensorTextHA.ubi",
+      "originalSha256": "67d26680aeafaa24e3ed28d7a027d172fd10a689ce459e70b0b7471ebc6d4f16",
+      "newSha256": "a1aa902d6c0ed41e58e930d47b9ba601b3456ab6f0d801e0f1182c0dc2c4477b",
+      "useOnce": false,
+      "readOnly": true
+    }
+  ],
+  "supplemental": [
+    {
+      "file": "ESP-NOW-shared.ubi",
+      "sha256": "e03a7b9de0f8521f37e85bec910b36a22be56190260158b2aead31a4aa99bd70"
+    },
+    {
+      "file": "FLProgHA-shared.ubi",
+      "sha256": "8f1ec9d356916be8a9aa023c22bdfdbc707ccffe427534cf5786bdcda5f91cac"
+    }
+  ]
+}

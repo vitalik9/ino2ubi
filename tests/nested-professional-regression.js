@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { root } = require('./lib/load');
 const { openApp } = require('./lib/ui');
+const { normalizeIndependentIds } = require('./lib/native-graph');
 
 const fixture = process.env.INO2UBI_FIX_RECONNECT_UBI || fs.readdirSync(path.dirname(root))
   .filter(name => name.startsWith('(v.1.3)_Fix_Client_Reconnect_ESP32-8266_') && name.endsWith('.ubi'))
@@ -88,7 +89,7 @@ async function run() {
     assert.equal($('generationEditor').querySelector('[type="submit"]'), null);
     const downloaded = ui.generate();
     assert.ok(downloaded, ui.status().text);
-    assert.deepEqual(plain(reader.parse(await ui.readBytes(downloaded)).graph.nodes), plain(result.graph.nodes));
+    assert.deepEqual(Buffer.from(await ui.readBytes(downloaded)), Buffer.from(result.source.bytes));
     const saved = await ui.readText(ui.saveProject());
     await ui.openProjectFile('nested-professional.i2u.json', saved);
     for (let i = 0; i < 100 && !ui.status().text.includes('Открыт пакет'); i++)
@@ -104,8 +105,11 @@ async function run() {
     const edited = ui.generate();
     assert.ok(edited, ui.status().text);
     const updated = reader.parse(await ui.readBytes(edited));
-    const changes = updated.graph.nodes.filter((node, index) => node.text !== result.graph.nodes[index].text);
+    const graph = normalizeIndependentIds(result, updated);
+    const changes = graph.filter((node, index) => node.text !== result.graph.nodes[index].text);
     assert.deepEqual(plain(changes.map(node => node.text)), ['WiFi.persistent( false );']);
+    graph[changes[0].key].text = result.graph.nodes[changes[0].key].text;
+    assert.deepEqual(graph, plain(result.graph.nodes));
 
     // A second placement is visible once in the reconstruction and retained in the native graph.
     const doc = new win.DOMParser().parseFromString(result.source.xml, 'application/xml');

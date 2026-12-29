@@ -89,7 +89,15 @@ with sync_playwright() as p:
                 else: page.locator('#modalCancel').click()
             if native:
                 assert export()==path.read_bytes(), 'preview must not change original'
-                row=page.locator('#varBody tr[data-key="NET_KIND"]'); row.dblclick()
+                page.locator('#varBody tr[data-key="NET_KIND"]').dblclick()
+                blocked = page.locator('#editRole option[value="parameter"]')
+                assert blocked.is_disabled() and 'альтернативной ветви' in blocked.get_attribute('title')
+                page.locator('#modalCancel').click()
+                assert export()==path.read_bytes(), 'blocked conditional edit must keep original'
+                editable = 'PERIOD_S' if 'NTP' in name else 'Port'
+                row=page.locator(f'#varBody tr[data-key="{editable}"]'); row.dblclick()
+                option=page.locator('#editRole option[value="parameter"]')
+                assert option.is_enabled(), option.get_attribute('title')
                 page.locator('#editRole').select_option('parameter')
                 page.locator('#editDefault').fill('2'); page.locator('#modalSave').click()
                 assert not page.locator('#modalEdit').is_visible(),page.locator('#modalEditBody').inner_text()
@@ -97,8 +105,8 @@ with sync_playwright() as p:
                 import tempfile
                 with tempfile.TemporaryDirectory() as tmp:
                     new=Path(tmp)/'new.ubi'; new.write_bytes(export()); open_ubi(new)
-                    row=page.locator('#varBody tr[data-key="NET_KIND"]'); row.dblclick()
-                    assert [page.locator('#'+x).input_value() for x in ['editRole','editAlias','editDefault']]==['parameter','NET_KIND','2']
+                    row=page.locator(f'#varBody tr[data-key="{editable}"]'); row.dblclick()
+                    assert [page.locator('#'+x).input_value() for x in ['editRole','editAlias','editDefault']]==['parameter',editable,'2']
                     page.locator('#modalCancel').click()
             print('PASS', name, flush=True)
         assert not errors, errors

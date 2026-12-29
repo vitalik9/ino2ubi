@@ -19,8 +19,19 @@ function verify(result, project, block) {
   const instance = block.code.fragments.filter(fragment => fragment.scope === 'instance');
   const main = state.nativeMainFragments || [];
   const deferred = state.codeParts.filter(part => part.scope === 'instance');
-  // Every original instance fragment is accounted for once, including empty main slots.
-  const keys = [...main, ...deferred.map(part=>part.nativeKey)];
+  const plan = state.nativeContainerPlan;
+  const selection = plan?.activeGeneration;
+  const usesFullPlan = plan?.complete && (plan.editableQuotedStrings || plan.activeGeneration);
+  assert.equal(new Set(main).size, main.length, block.name);
+  assert.equal(new Set(deferred.map(part=>part.nativeKey)).size, deferred.length, block.name);
+  if (usesFullPlan) {
+    // The plan inventories all native fragments. Main keys identify the
+    // materialized source ranges and may therefore also appear in the plan.
+    const expected = instance.map(fragment=>fragment.key);
+    assert.deepEqual(Array.from(deferred, part=>part.nativeKey), Array.from(expected));
+    assert.deepEqual(Array.from(plan.block.codeParts.filter(part=>part.scope==='instance'), part=>part.nativeKey), Array.from(expected));
+  }
+  const keys = [...main, ...deferred.map(part=>part.nativeKey).filter(key=>!usesFullPlan || !main.includes(key))];
   const nonempty = instance.filter(fragment => fragment.tokens.some(token => token.kind !== 'text' || token.text?.trim()));
   assert.equal(new Set(keys).size, keys.length, block.name);
   assert.ok(nonempty.every(fragment => keys.includes(fragment.key)), block.name);
@@ -32,7 +43,15 @@ function verify(result, project, block) {
     assert.equal(part.section,fragment.hostSection);
     assert.equal(part.position,fragment.hostPosition);
     assert.ok(part.condition);
-    assert.ok(source.includes('FLProg · '+fragment.codeName));
+    if (!selection) assert.ok(source.includes('FLProg · '+fragment.codeName));
+  }
+  if (selection) {
+    const active = reverse.generationPreview(result,block.key,workspace,{},selection.board,true,true,true,true,true,false);
+    assert.deepEqual(Array.from(active.diagnostics),[]);
+    assert.deepEqual(Array.from(selection.unresolved),[]);
+    assert.deepEqual(Array.from(selection.active),Array.from(active.projected));
+    assert.deepEqual(Array.from(selection.inactive),Array.from(active.inactive));
+    assert.equal(source.split('// INO2UBI_CONTAINER_REQUIRED')[0],active.source);
   }
   for (const section of ['declare','function','setup','loop']) {
     const expected = instance.filter(fragment=>fragment.hostSection===section && main.includes(fragment.key))
@@ -116,7 +135,9 @@ try {
     assert.ok(loop.trim());
     if (/Main/.test(block.name)) {
       assert.match(loop,/mqttServer\s*=/);
-      assert.equal(win.maskComments(win.extractFunctionBody(workspace.source,'setup')).trim(),'');
+      const setup = win.maskComments(win.extractFunctionBody(workspace.source,'setup')).trim();
+      if (workspace.state.nativeContainerPlan?.activeGeneration) assert.match(setup,/WiFi\.on(?:StationModeGotIP|Event)\(/);
+      else assert.equal(setup,'');
     } else {
       assert.ok(workspace.state.codeParts.some(part=>part.conditionType!=='none'));
       assert.equal(win.maskComments(loop).trim(),'');
@@ -150,8 +171,9 @@ try {
   assert.equal(synthetic.diagnostics.length,0);
   const syntheticProject = reverse.project(synthetic,reverse.choices(synthetic)[0],options('functions.ubi')).package;
   const workspace = verify(synthetic,syntheticProject,synthetic.blocks[0]);
-  assert.equal(workspace.source.split('int structuralHelper()').length-1,1);
+  assert.equal(win.maskComments(workspace.source).split('int structuralHelper()').length-1,1);
   assert.ok(workspace.state.functions.structuralHelper);
-  assert.ok(!workspace.state.codeParts.some(part=>part.name==='Arbitrary function name'));
+  const recorded = workspace.state.codeParts.filter(part=>part.name==='Arbitrary function name');
+  assert.equal(recorded.length,workspace.state.nativeContainerPlan?.activeGeneration ? 1 : 0);
   console.log('PASS arbitrarily named function projected once into global function declarations');
 } finally { win.close(); }

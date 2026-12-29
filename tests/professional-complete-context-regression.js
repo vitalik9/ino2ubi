@@ -273,8 +273,10 @@ function testOutputExpression(win) {
   const expanded=preview(win,expression.result,expression.node).outputBindings[0];
   assert.equal(expanded.line,binding.line);
   assert.match(binding.line,/^#define \w+\(\) \(\(ubi_input_\d+ \? 7 : 0\) \+ 1\)/);
-  const edited=expression.node.workspace.source.replace(binding.line,binding.line.replace(' + 1',' + 2'));
-  assert.throws(()=>reverse.restoreOutputBindingState(win.parseArduinoCode(edited),edited,
+  const source=expression.node.workspace.source;
+  const edited=source.replace(binding.line,binding.line.replace(' + 1',' + 2'));
+  assert.throws(()=>win.parseArduinoCode(edited),/Метаданные нативного контейнера изменены/);
+  assert.throws(()=>reverse.restoreOutputBindingState(win.parseArduinoCode(source),edited,
     expression.node.workspace.state.nativeOutputBindings,expression.node.workspace.state.variables),/привязка|выражение выхода/);
   checkNative(win,expression.result,expression.pkg);
   const internal=withExpression('','','run');

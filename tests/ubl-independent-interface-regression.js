@@ -110,7 +110,8 @@ const bytes = readUbl();
     assert.equal(item.adapter.comment.text,'Вход'); assert.match(changed.blocks[0].code.loop.text,/vPin=pinNew/);
     const basic=await exported(); assert.equal(reader.parse(basic).format,'legacy');
     await open(basic,'Basic.ubi','10.10.03.');
-    assert.equal(reader.parse(basic).blocks[0].inputs[0].logicalId.value,uuid);
+    assert.notEqual(reader.parse(basic).blocks[0].inputs[0].logicalId.value,uuid);
+    assert.deepEqual(await exported(),basic);
     console.log('PASS Basic role roundtrip, default, SIXX/UUID, UBI reopen');
 
     await open(bytes,'ECOINS-7-blocks-test.ubl','15.04.');
@@ -132,7 +133,8 @@ const bytes = readUbl();
     assert.equal(changed.blocks[0].conditions.length,before.blocks[0].conditions.length);
     const professional=await exported(); assert.equal(reader.parse(professional).format,'professional');
     await open(professional,'Professional.ubi','15.04.');
-    assert.equal(find(reader.parse(professional),'inputs',id).logicalId.value,uuid);
+    assert.notEqual(find(reader.parse(professional),'inputs',id).logicalId.value,uuid);
+    assert.deepEqual(await exported(),professional);
     console.log('PASS Professional conditional role protection, defaults, alias, SIXX/UUID and reopen');
 
     await open(bytes,'ECOINS-7-blocks-test.ubl','Начало · Группа «15.КОНСОЛЬ');

@@ -345,6 +345,18 @@
 
     function tag(node) {
       if (!node) return undefined;
+      if (node.type === PREFIX + 'UseInCodeTemporaryVariablesTag') {
+        const type = dataType(node), identity = identify(node);
+        const fields = children(node).map(child=>child.name);
+        if (fields.length===2 && fields.includes('id') && fields.includes('type') &&
+            identity.logicalId?.type==='SmallInteger' && /^[1-9]\d*$/.test(identity.logicalId.value) &&
+            DATA_TYPES.has(type?.type?.replace(/ class$/, ''))) {
+          report('warning','NATIVE_TEMPORARY_READ_ONLY','Временная переменная создаётся генератором FLProg.',node);
+          return {...identity,kind:'temporary',dataType:type};
+        }
+        unsupported(node,'temporary variable tag');
+        return {...identity,kind:'unknown'};
+      }
       const spec = TAGS.get(node.type);
       if (!spec) {
         unsupported(node, 'тег подстановки');
@@ -363,6 +375,7 @@
           targetName: value(field(target, 'name')), selector: value(selector), selectorNode: location(selector) };
       }
       return { ...identify(node), kind, target: target && identify(target),
+        ...(kind === 'physical-pin' && { characteristic:location(field(node,'type')) }),
         targetName: kind === 'contact' || kind === 'parameter' || kind === 'physical-pin' ? value(field(target, 'name')) : undefined };
     }
     function codeTokens(code) {

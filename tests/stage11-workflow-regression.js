@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { openApp } = require('./lib/ui.js');
-const { cppSyntax, parseUbi, stableXmlHash } = require('./lib/ubi.js');
+const { cppSyntax, parseUbi, stableXmlHash, assertHistoricalFixture } = require('./lib/ubi.js');
 
 const fixtures = path.join(__dirname, '..', 'examples', 'stage11');
 const writeFixtures = process.argv.includes('--write-fixtures');
@@ -189,7 +189,7 @@ async function run() {
       const bytes = fs.readFileSync(target);
       assert.deepEqual([...bytes.subarray(0, 2)], [0xff, 0xfe], file);
       const saved = new TextDecoder('utf-16le').decode(bytes);
-      assert.equal(stableXmlHash(win, saved), stableXmlHash(win, xml), file);
+      assertHistoricalFixture(win, saved, xml, file);
     }
   } finally { ui.close(); }
   console.log('PASS stage 11 workflow from INO upload to both checked UBI fixtures');

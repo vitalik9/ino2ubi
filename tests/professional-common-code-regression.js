@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { root, indexScripts, loadWindow, exportBlock } = require('./lib/load.js');
-const { parseUbi, cppSyntax, stableXmlHash, topLevelNames } = require('./lib/ubi.js');
+const { parseUbi, cppSyntax, assertHistoricalFixture, topLevelNames } = require('./lib/ubi.js');
 
 const sketch = `#include <Arduino.h>
 #include "Shared.hpp"
@@ -313,7 +313,7 @@ void loop() { Out = counter + perInstance; }
     fs.writeFileSync(fixture,win.ino2ubiProfessional.utf16le(fragmentResult.xml.replace(/\r?\n/g,'\r\n')),{flag:'wx'});
   const bytes=fs.readFileSync(fixture);
   assert.deepEqual([...bytes.subarray(0,2)],[255,254]);
-  assert.equal(stableXmlHash(win,bytes.subarray(2).toString('utf16le')),stableXmlHash(win,fragmentResult.xml));
+  assertHistoricalFixture(win,bytes.subarray(2).toString('utf16le'),fragmentResult.xml,fixture);
   win.close();
   console.log('PASS Professional common code, conditional fragments, safe fallback and two independent instances');
 }

@@ -17,7 +17,7 @@ with sync_playwright() as p:
     # Exercise exact local HTML, CSS and scripts without network access.
     # This test intentionally does not assert file:// resource loading.
     html=(root/'index.html').read_text(encoding="utf-8")
-    scripts=re.findall(r'<script\s+src="([^"?]+)"\s*></script>',html)
+    scripts=re.findall(r'<script\s+src="([^"?]+)(?:\?[^\"]*)?"\s*></script>',html)
     html=re.sub(r'<script\s+src="[^"]+"\s*></script>','',html)
     html=re.sub(r'<link\s+[^>]+>','',html)
     page.set_content(html)

@@ -140,10 +140,12 @@ async function preview() {
     ui.parse();
     const readProject = async () => JSON.parse(await ui.readText(ui.saveProject()));
     const before = await readProject();
+    assert.equal($('esp32Diagnostics').querySelector('[data-library-replacements]'), null);
+    const request = $('esp32Diagnostics').querySelector('[data-library-replacement-request]');
+    assert.ok(request, ui.diagnostics());
+    request.click();
     const plan = $('esp32Diagnostics').querySelector('[data-library-replacements]');
     assert.ok(plan, ui.diagnostics());
-    assert.equal(plan.open, false);
-    plan.querySelector('summary').click();
     assert.equal(plan.open, true);
     const row = header => plan.querySelector('[data-replacement-header="' + header + '"]');
     const mqttPlan = row('AsyncMqttClient.h');
@@ -183,10 +185,11 @@ async function preview() {
     assert.equal($('esp32Diagnostics').querySelector('[data-library-replacements]'), null);
     $('coreVersion').value = '2.0.17';
     $('coreVersion').dispatchEvent(new win.Event('change'));
-    assert.ok($('esp32Diagnostics').querySelector('[data-library-replacements]'));
+    assert.ok($('esp32Diagnostics').querySelector('[data-library-replacement-request]'));
     ui.code = source + '\n// edited';
     $('codeInput').dispatchEvent(new win.Event('input'));
     assert.equal($('esp32Diagnostics').querySelector('[data-library-replacements]'), null);
+    assert.equal($('esp32Diagnostics').querySelector('[data-library-replacement-request]'), null);
     ui.code = '#include <Arduino.h>\n#include <math.h>\n#include <Preferences.h>\n' +
       '#include <flprogMqttUserBlocks.h>\nFLProgNetworkMqttClient client;\n' +
       'void setup() { (void)millis(); (void)sqrt(4.0); }\nvoid loop() {}';

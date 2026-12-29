@@ -105,14 +105,37 @@
   function specialArrayArchive(result) {
     return result.diagnostics.some(issue => arrayWarning(result, issue));
   }
+  // A temporary tag has no external object reference. Verify every occurrence
+  // belongs to exactly one instance and the complete original container.
+  function temporaryArchive(result) {
+    const diagnostics=result.diagnostics.filter(issue=>issue.code==='NATIVE_TEMPORARY_READ_ONLY');
+    if (!diagnostics.length || result.format!=='professional' ||
+        result.tree?.type!=='UserCodeMultiBlockBlockLibraryElement' ||
+        result.diagnostics.some(issue=>issue.severity==='error')) return false;
+    const owners=new Map(), logicalTags=new Map();
+    for (const block of result.blocks) for (const fragment of block.code.fragments) for (const token of fragment.tokens) {
+      const tag=token.tag;
+      if (tag?.kind!=='temporary') continue;
+      if (fragment.scope!=='instance' || (owners.has(tag.key) && owners.get(tag.key)!==block.key)) return false;
+      const identity=block.key+'/'+tag.logicalId?.value;
+      if (logicalTags.has(identity) && logicalTags.get(identity)!==tag.key) return false;
+      logicalTags.set(identity,tag.key);
+      owners.set(tag.key,block.key);
+    }
+    const keys=new Set(diagnostics.map(issue=>issue.key));
+    return owners.size===keys.size && [...keys].every(key=>owners.has(key)) &&
+      result.graph.nodes.filter(node=>node.type==='UserCodeMultiBlockUseInCodeTemporaryVariablesTag').every(node=>owners.has(node.key));
+  }
+
   function nativeWarning(result, issue) {
     return issue.severity !== 'error' &&
-      (issue.code === 'UNSUPPORTED_XML_ELEMENT' || physicalPinWarning(result, issue) || arrayWarning(result, issue));
+      (issue.code === 'UNSUPPORTED_XML_ELEMENT' || physicalPinWarning(result, issue) || arrayWarning(result, issue) ||
+        issue.code==='NATIVE_TEMPORARY_READ_ONLY' && temporaryArchive(result));
   }
 
   function protectedProfessional(result) {
     return result.format === 'professional' && (result.tree?.type === 'BlocksLibraryGroup' ||
-      physicalPinArchive(result) || specialArrayArchive(result) || result.conditionFolders.length > 0 ||
+      physicalPinArchive(result) || specialArrayArchive(result) || temporaryArchive(result) || result.conditionFolders.length > 0 ||
       result.diagnostics.some(issue => issue.code === 'UNSUPPORTED_XML_ELEMENT') ||
       containers(result.tree).some(node => node.shared.externalLibraries.length || node.items.some(item => item.kind === 'folder')) ||
       result.blocks.some(block => block.outputs.some(output => output.hasVariable === false) ||
@@ -123,7 +146,8 @@
       // Hidden include fragments carry native visibility/placement metadata which
       // the ordinary C++ projection cannot reproduce. Preserve their whole container.
       [...result.blocks, ...containers(result.tree).map(node => node.shared)].some(context =>
-        context.code.fragments.some(fragment => fragment.additionalPlacements?.length || fragment.isNotViewInclude)) ||
+        context.code.fragments.some(fragment => fragment.additionalPlacements?.length || fragment.isNotViewInclude ||
+          fragment.tokens.some(token=>token.isTextConstant && token.tag?.kind==='parameter'))) ||
       result.graph.nodes.some(node => node.type === 'UserCodeMultiBlockCPUParametr class') || hasNativeExtension(result));
   }
 
@@ -171,6 +195,7 @@
     // Export the complete catalogue only as the unchanged verified original.
     if (result.opaqueBlocks?.length) return catalogue && same(keys, blockKeys(result.tree)) && 'opaque';
     if (result.format === 'professional') {
+      if (temporaryArchive(result) && (!same(keys,blockKeys(result.tree)) || scopedProfessional)) return false;
       return (scopedProfessional || protectedProfessional(result)) && (same(keys, blockKeys(result.tree)) ||
         containers(result.tree).some(node => same(keys, blockKeys(node)))) && 'professional';
     }
@@ -183,6 +208,23 @@
       result.dependencies.every(link => keys.includes(link.target)) &&
       new Set(files.map(file => file.path)).size === files.length &&
       new Set(files.map(file => file.key)).size === files.length && 'legacy';
+  }
+
+  function projectArchive(result, selected, archive, core) {
+    return reverse.project(result, { ...selected, scopedBasic: archive.scopedBasic, scopedProfessional: archive.scopedProfessional,
+      nestedProjection: archive.nestedProjection === true, standaloneCodeProjection: archive.standaloneCodeProjection === true,
+      structuralCodeProjection: archive.structuralCodeProjection === true, ordinaryProjectionFix: archive.ordinaryProjectionFix === true,
+      completeInoProjection: archive.completeInoProjection === true,
+      activeNativeProjection: archive.activeNativeProjection === true,
+      nativeUuidProjection: archive.nativeUuidProjection === true, nativeOutputProjection: archive.nativeOutputProjection === true,
+      nativeStringProjection: archive.nativeStringProjection === true, nativeOutputRoundtrip: archive.nativeOutputRoundtrip === true,
+      nativeGenerationProjection: archive.nativeGenerationProjection === true, nativeContainerProjection: archive.nativeContainerProjection === true,
+      nativeContainerCharChoices: archive.nativeContainerCharChoices === true,
+      nativeContainerResourceProjection: archive.nativeContainerResourceProjection === true,
+      nativeLiteralStringProjection: archive.nativeLiteralStringProjection === true,
+      nativeParameterOrderProjection: archive.nativeParameterOrderProjection === true },
+      { filename: archive.filename, core, physicalPinProjection: archive.physicalPinProjection === true,
+        specialArrayProjection: archive.specialArrayProjection === true });
   }
 
   function inspect(archive) {
@@ -205,20 +247,34 @@
     let baseline;
     const core = (mode === 'legacy' || mode === 'opaque') && selected ? root.ino2ubiPlatformDetection?.fromUbi(result, selected).profile?.core : undefined;
     if (selected) {
-      baseline = reverse.project(result, { ...selected, scopedBasic: archive.scopedBasic, scopedProfessional: archive.scopedProfessional,
-        nestedProjection: archive.nestedProjection === true, standaloneCodeProjection: archive.standaloneCodeProjection === true,
-        structuralCodeProjection: archive.structuralCodeProjection === true, ordinaryProjectionFix: archive.ordinaryProjectionFix === true,
-        completeInoProjection: archive.completeInoProjection === true,
-        nativeUuidProjection: archive.nativeUuidProjection === true, nativeOutputProjection: archive.nativeOutputProjection === true,
-        nativeStringProjection: archive.nativeStringProjection === true, nativeOutputRoundtrip: archive.nativeOutputRoundtrip === true },
-        { filename: archive.filename, core: core || '2.0.17', physicalPinProjection: archive.physicalPinProjection === true,
-          specialArrayProjection: archive.specialArrayProjection === true }).package;
+      baseline = projectArchive(result,selected,archive,core || '2.0.17').package;
       const native = baseline.reverseImport;
       if (!same(native.files, archive.files) || !same(native.links, archive.links)) baseline = undefined;
     }
     const inspected = { result, baseline, required, mode, core, original: archive.original };
     cache.set(archive, inspected);
     return inspected;
+  }
+
+  function unchangedStandalone(archive, workspace, project) {
+    const inspected = inspect(archive), result = inspected?.result;
+    if (!result || inspected.baseline || archive.blockers.length || result.blocks.length!==1 || archive.links.length || archive.linkedScope ||
+        result.opaqueBlocks?.length || result.diagnostics.some(issue=>issue.severity==='error') ||
+        archive.physicalPinEdits?.length || archive.specialArrayEdits?.length || archive.nativeFragmentEdits?.length ||
+        result.tree.kind!=='block' && !result.tree.shared || workspace.adaptation || project?.roleReconstruction) return false;
+    if (archive.files.length) reverse.archiveLibraries(archive,result);
+    const choice = reverse.choices(result).find(option=>same(option.keys,archive.blocks.map(block=>block.key)));
+    if (!choice) return false;
+    const original = projectArchive(result,choice,archive,workspace.core);
+    const fields = ({name,description,en,multiple,source,parsedSource,state})=>({name,description,en,multiple,source,parsedSource,state});
+    if (project && (!original.package || !sameData(project.shared,original.package.shared) ||
+        !same(packageShape(project.blocks),packageShape(original.package.blocks)) || project.name!==original.package.name)) return false;
+    const base = original.workspace || keyedWorkspaces(original.package.blocks)[0]?.workspace;
+    const detected = root.ino2ubiPlatformDetection.fromUbi(result,choice);
+    if (detected.profile && detected.profile.id!==root.ino2ubiCompat.profileForWorkspace(workspace).id ||
+        detected.controllerGroup && detected.controllerGroup!==workspace.controllerGroup ||
+        archive.importTarget && !sameData(archive.importTarget,{core:workspace.core,controllerGroup:workspace.controllerGroup})) return false;
+    return Boolean(base && sameData(fields(base),fields(workspace)));
   }
 
   function remaining(archive) {
@@ -528,6 +584,105 @@
       .replace(/^<\?xml[ \t\r\n][^?]*\?>\r?\n?/, '').replace(/\r/g, '&#13;');
     const xml = '<?xml version="1.0" encoding="UTF-16"?>\n' + serialized;
     return { xml, bytes: root.ino2ubiProfessional.utf16le(xml) };
+  }
+
+  const exportIdValue = /^(?:\d+|[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12})$/i;
+  const canonicalId = value => value.includes('-') ? value.toLowerCase() : value.replace(/^0+(?=\d)/,'');
+  const logicalIdentityNodes = result => result.graph.nodes.filter(node =>
+    ['id','oldId','nodeId'].includes(node.name) && ['SmallInteger','String'].includes(node.type) &&
+    exportIdValue.test(node.text));
+
+  function newExportIdentity(result, reserved = []) {
+    if (!Array.isArray(reserved) || reserved.some(value=>typeof value!=='string'||!exportIdValue.test(value)))
+      fail('Повреждён список исходных логических ID.');
+    return {version:1, single:result.blocks.length===1,
+      reserved:[...new Set([...reserved,...logicalIdentityNodes(result).map(node=>node.text)].map(canonicalId))], entries:[]};
+  }
+
+  function restoreExportIdentity(identity) {
+    if (identity === undefined) return undefined;
+    if (!identity || identity.version !== 1 || typeof identity.single !== 'boolean' ||
+        !Array.isArray(identity.reserved) || !Array.isArray(identity.entries) ||
+        identity.reserved.some(value=>typeof value!=='string'||!exportIdValue.test(value)))
+      fail('Повреждены идентификаторы независимого экспорта в JSON.');
+    const keys = new Set(), used = new Set(identity.reserved.map(canonicalId));
+    for (const entry of identity.entries) {
+      if (!Array.isArray(entry) || entry.length!==2 || typeof entry[0]!=='string' || !entry[0] ||
+          typeof entry[1]!=='string' || !exportIdValue.test(entry[1]) || keys.has(entry[0]) || used.has(canonicalId(entry[1])))
+        fail('Повторяющийся или недопустимый идентификатор независимого экспорта.');
+      const uuid=entry[1].includes('-');
+      if (uuid ? !entry[0].startsWith('uuid:') || !/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(entry[1]) :
+          !entry[0].startsWith('number:') || !/^\d{9}$/.test(entry[1]) || Number(entry[1])<100000000 || Number(entry[1])>=250000000)
+        fail('Тип логического идентификатора независимого экспорта не подтверждён.');
+      keys.add(entry[0]); used.add(canonicalId(entry[1]));
+    }
+    return {version:1,single:identity.single,reserved:[...identity.reserved],entries:identity.entries.map(entry=>[...entry])};
+  }
+
+  // The native writer and the generators continue to validate their own SIXX
+  // graph. At publication, change only logical identities and their known
+  // scalar references; sixx.id/idref and all code tags remain serialization-local.
+  function independentExport(output, saved, nativeGraph) {
+    const bytes = output.bytes || root.ino2ubiProfessional.utf16le(output.xml);
+    const result = root.ino2ubiReverseParser.parse(bytes);
+    if (!result.graph || !result.blocks.length || result.opaqueBlocks?.length || result.diagnostics.some(issue=>issue.severity==='error'))
+      fail('Нельзя подтвердить идентичность независимого экспорта: исходный граф SIXX неполон.');
+    const identity = restoreExportIdentity(saved), entries = new Map(identity.entries);
+    const used = new Set([...identity.reserved,...entries.values()].map(canonicalId));
+    const editor = xmlEditor(result), definitions = logicalIdentityNodes(result);
+    const map = new Map(), changed = new Map(), paths = new Map(), counts = new Map();
+    for (const node of result.graph.nodes) {
+      const parent = paths.get(node.parent) || '';
+      const label = node.name || node.type || 'object';
+      const group = JSON.stringify([node.parent,label]);
+      const count = counts.get(group) || 0;
+      counts.set(group,count+1);
+      paths.set(node.key,parent+'/'+JSON.stringify([label,count]));
+    }
+    const blockOwners = new Set(result.blocks.map(block=>block.key));
+    if (result.blocks.some(block=>!definitions.some(node=>node.key===block.logicalId?.key)))
+      fail('Логический идентификатор одного из блоков не подтверждён.');
+    function replace(node, value) {
+      const element = editor.elements[node.key];
+      if (element.children.length || element.textContent !== node.text) fail('Неоднозначное поле логического ID SIXX.');
+      for (const child of Array.from(element.childNodes)) if (child.nodeType===3 || child.nodeType===4) child.remove();
+      element.prepend(editor.document.createTextNode(value));
+      changed.set(node.key,value);
+    }
+    for (const node of definitions) {
+      const uuid = node.text.includes('-');
+      let replacement = map.get(node.text);
+      if (replacement === undefined) {
+        const owner = identity.single && result.blocks.length===1 ?
+          blockOwners.has(node.parent) ? 'block' : node.parent===result.tree.shared?.key ? 'container' : undefined : undefined;
+        const slot = (uuid?'uuid:':'number:') + (owner ? owner+':'+node.name : nativeGraph ? 'native:'+node.text : 'generated:'+paths.get(node.key));
+        replacement = entries.get(slot);
+        if (!replacement) {
+          if (uuid) {
+            do { replacement = root.uuidv4(); } while (used.has(replacement));
+            used.add(replacement);
+          } else replacement = root.ino2ubiProfessional.freshLogicalId(used);
+          entries.set(slot,replacement);
+        }
+        map.set(node.text,replacement);
+      } else if (node.type==='SmallInteger') fail('Повторяющийся числовой логический ID: '+node.text+'.');
+      replace(node,replacement);
+    }
+    for (const node of result.graph.nodes) {
+      if (changed.has(node.key) || !map.has(node.text)) continue;
+      const parent = result.graph.nodes[node.parent];
+      if (['expandElements','extLibsIDs'].includes(parent?.name) ||
+          node.name==='selectedIdString' && parent?.type==='UserCodeMiltiBlockEditorPositiomStore')
+        replace(node,map.get(node.text));
+      else if (/id(?:s|string)?$/i.test(node.name || '') || /ids$/i.test(parent?.name || ''))
+        fail('Неизвестная логическая ссылка «'+(node.name || parent.name)+'»; независимый экспорт не подтверждён.');
+    }
+    if (new Set(map.values()).size!==map.size) fail('Конфликт новых логических идентификаторов блока.');
+    const rewritten = serialize(editor.document), checked = root.ino2ubiReverseParser.parse(rewritten.bytes);
+    if (!checked.graph || !sameData(checked.graph.nodes,result.graph.nodes.map(node=>changed.has(node.key)?
+      {...node,text:changed.get(node.key)}:node)) || !sameData(checked.diagnostics,result.diagnostics))
+      fail('Независимый экспорт изменил защищённые связи или данные SIXX.');
+    return {output:{...output,...rewritten},identity:{...identity,entries:[...entries]}};
   }
 
   function packageShape(nodes) {
@@ -1052,13 +1207,28 @@
   function buildProfessional(project, inspected, selectedId) {
     const { baseline, result } = inspected;
     verifyProfessionalStructure(project, baseline);
-    const original = keyedWorkspaces(baseline.blocks), current = keyedWorkspaces(project.blocks);
+    const original = keyedWorkspaces(baseline.blocks), current = keyedWorkspaces(project.blocks).map((node,index)=>{
+      const workspace=node.workspace;
+      if (!workspace.state.nativeContainerPlan?.activeGeneration) return node;
+      const base=original[index].workspace;
+      const board=root.ino2ubiCompat.profileForWorkspace(workspace)?.board;
+      const selection=reverse.archiveGenerationConfig(project.reverseImport,node.id);
+      const expected=reverse.projectActiveContainer(result,node.id,base,selection,board)?.workspace;
+      // A verified active view does not change the original graph or its defaults.
+      if (!expected || workspace.source!==expected.source || workspace.parsedSource!==expected.source ||
+          !sameData(workspace.state,expected.state))
+        fail('Активный INO изменён. Согласуйте правку с нативными фрагментами.');
+      return {...node,workspace:{...workspace,source:base.source,parsedSource:base.parsedSource,state:base.state}};
+    });
     const pinEdits = project.reverseImport.physicalPinEdits || [];
     const arrayEdits = project.reverseImport.specialArrayEdits || [];
     const fragmentEdits = project.reverseImport.nativeFragmentEdits || [];
     const pinMode = physicalPinArchive(result) || pinEdits.length > 0;
     const arrayMode = specialArrayArchive(result) || arrayEdits.length > 0;
-    const readOnlyProjection = pinMode || arrayMode || fragmentEdits.length > 0;
+    const tempMode=temporaryArchive(result);
+    const readOnlyProjection = pinMode || arrayMode || tempMode || fragmentEdits.length > 0;
+    if (tempMode && (pinEdits.length || arrayEdits.length || fragmentEdits.length || selectedId!==undefined))
+      fail('Временные теги требуют неизменённого экспорта всего нативного контейнера.');
     const canPreserveOriginal = result.tree.shared || (selectedId === undefined && current.length === result.blocks.length);
     const preserved = () => ({ bytes: result.source.bytes.slice(), xml: result.source.xml,
       extension: result.tree.shared ? 'ubi' : 'ubl', filename: fileName(project.name),
@@ -1068,7 +1238,7 @@
       const fields = ({ name, description, en, multiple, state, source, parsedSource, adaptation }) =>
         ({ name, description, en, multiple, state, source, parsedSource, adaptation });
       if (!sameData(current.map(node => fields(node.workspace)), original.map(node => fields(node.workspace))))
-        fail(fragmentEdits.length ? 'Сохраните исходную реконструкцию для применения отдельных нативных правок.' :
+        fail(tempMode ? 'Граф временных переменных доступен только для чтения.' : fragmentEdits.length ? 'Сохраните исходную реконструкцию для применения отдельных нативных правок.' :
           arrayMode ? 'Реконструкция пакета со специальными массивами доступна только для чтения.' :
           'Реконструкция пакета с физическими пинами доступна только для чтения. Разрешены отдельные правки пинов.');
       if (!pinEdits.length && !arrayEdits.length && !fragmentEdits.length && canPreserveOriginal) return preserved();
@@ -1142,9 +1312,10 @@
         fail('Не удалось сохранить контейнер Professional со всеми вариантами. Экспортируйте полный пакет .ubl.');
       return { ...extracted, extension: 'ubi', filename: fileName(container.name || blocks.get(selectedId).name),
         dependencies: [], warnings: expected.length > 1 ? ['В UBI сохранены все варианты выбранного контейнера.'] : [],
-        professional: true };
+        professional: true, nativeGraph:true, nativeModified:Boolean(modified) };
     }
-    return { ...output, extension: 'ubl', filename: fileName(project.name), dependencies: [], warnings: [], professional: true };
+    return { ...output, extension: 'ubl', filename: fileName(project.name), dependencies: [], warnings: [], professional: true,
+      nativeGraph:true,nativeModified:Boolean(modified) };
   }
 
   const fileName = name => String(name ?? '').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/, '') || 'Block';
@@ -1263,7 +1434,8 @@
       { filename: project.reverseImport.filename, core: inspected.core || '2.0.17' }).package.blocks);
     return { bytes, xml, nativeBlocks: checked.blocks, checkedBlocks,
       filename: fileName(project.name),
-      extension: checked.tree.kind === 'block' ? 'ubi' : 'ubl', dependencies: [], warnings: [] };
+      extension: checked.tree.kind === 'block' ? 'ubi' : 'ubl', dependencies: [], warnings: [],
+      nativeGraph:true,nativeModified:!sameData(result.graph.nodes,checked.graph.nodes) };
   }
 
   // New standalone UBI, not an edit of the user's original archive. For a
@@ -1770,21 +1942,32 @@
     const option = reverse.choices(checked).find(choice => choice.keys.length === 1);
     if (!option) fail('Не удалось восстановить выбранный блок.');
     const workspace = keyedWorkspaces(project.blocks)[0].workspace;
-    const next = reverse.project(checked, {...option, package:true, scopedBasic:archive.scopedBasic, scopedProfessional:archive.scopedProfessional},
+    const next = reverse.project(checked, {...option, package:true, scopedBasic:archive.scopedBasic, scopedProfessional:archive.scopedProfessional,
+      activeNativeProjection:archive.activeNativeProjection===true},
       {filename:archive.filename, core:workspace.core, physicalPinProjection:archive.physicalPinProjection === true,
         specialArrayProjection:archive.specialArrayProjection === true}).package;
     if (!next || !inspect(next.reverseImport).baseline) fail('Не удалось проверить изменённый проект.');
     const previous = inspect(archive).result;
+    if (sameData(previous.graph.nodes,checked.graph.nodes)) return project;
+    next.exportIdentity = project.exportIdentity || newExportIdentity(previous,archive.exportReserved);
+    if (archive.exportReserved) next.reverseImport.exportReserved = archive.exportReserved;
     const remap = key => checked.graph.byId.get(previous.graph.nodes[key]?.id);
     next.reverseImport.generationPreviewConfig = (archive.generationPreviewConfig || []).flatMap(entry => {
       if (entry.parameterKey === itemKey) return [];
       const blockKey = remap(entry.blockKey), parameterKey = remap(entry.parameterKey);
       return blockKey === undefined || parameterKey === undefined ? [] : [{ ...entry, blockKey, parameterKey }];
     });
+    for (const node of keyedWorkspaces(next.blocks)) if (node.workspace.state.nativeContainerPlan?.activeGeneration) {
+      const board=root.ino2ubiCompat.profileForWorkspace(node.workspace)?.board;
+      const projection=reverse.projectActiveContainer(checked,node.id,node.workspace,
+        reverse.archiveGenerationConfig(next.reverseImport,node.id),board);
+      if (projection?.workspace) node.workspace=projection.workspace;
+    }
     return next;
   }
 
-  root.ino2ubiNativePackage = Object.freeze({ recognize, protectedProfessional, professionalDependencies, nativeWarning, physicalPinArchive,
+  root.ino2ubiNativePackage = Object.freeze({ recognize, protectedProfessional, professionalDependencies, nativeWarning, physicalPinArchive, temporaryArchive,
     specialArrayArchive, editNativeFragment, restoreNativeFragment,
-    inspect, remaining, build, editStringDefault, independentInterface, independentCopy, completeRoleProjection, editInterface, migrateStandaloneHeaders, verifyProfessionalStructure, warningOptions, legacyParameterTypes, catalogueScopes, isolate });
+    inspect, remaining, build, editStringDefault, independentInterface, independentCopy, completeRoleProjection, editInterface, migrateStandaloneHeaders, verifyProfessionalStructure, warningOptions, legacyParameterTypes, catalogueScopes, isolate,
+    newExportIdentity, restoreExportIdentity, independentExport, unchangedStandalone });
 })(window);

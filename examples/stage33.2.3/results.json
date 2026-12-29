@@ -1,0 +1,173 @@
+{
+  "results": [
+    {
+      "status": "PASS",
+      "scenario": "browser",
+      "detail": "Chromium 1440x900, actual local HTTP, removed switches absent"
+    },
+    {
+      "status": "PASS",
+      "scenario": "Basic (previous browser run)",
+      "detail": "completed direct edit, cancellation, JSON and stable identity"
+    },
+    {
+      "status": "PASS",
+      "scenario": "Professional (previous browser run)",
+      "detail": "completed direct edit, conditions, JSON and stable identity"
+    },
+    {
+      "status": "PASS",
+      "scenario": "UBL selection (previous browser run)",
+      "detail": "edited selection restored"
+    },
+    {
+      "status": "PASS",
+      "scenario": "linked UBL (previous browser run)",
+      "detail": "whole package exported"
+    },
+    {
+      "status": "PASS",
+      "scenario": "Exact export protection (previous browser run)",
+      "detail": "modified invalid LCD rejected and exact original restored"
+    },
+    {
+      "status": "PASS",
+      "scenario": "LCD (previous browser run)",
+      "detail": "previous corrected LCD imported and unchanged bytes preserved"
+    },
+    {
+      "status": "PASS",
+      "scenario": "final JSON",
+      "detail": "manual-check JSON reopened, matching bytes, subsequent conditional parameter edit retained identity"
+    },
+    {
+      "status": "PASS",
+      "scenario": "linked rejection message",
+      "detail": "Блок связан с другими блоками; сохранение зависимостей при независимом редактировании не подтверждено."
+    },
+    {
+      "status": "PASS",
+      "scenario": "Kit verification",
+      "detail": "6 UBI/UBL files: original byte checks, zero parser diagnostics, disjoint IDs, 78 unchanged embedded files, links and saved JSON identity"
+    },
+    {
+      "status": "SKIP",
+      "scenario": "FLProg GUI / hardware",
+      "detail": "Manual verification package prepared; no actual FLProg import, firmware compilation or physical hardware testing in 33.2.3"
+    }
+  ],
+  "manifest": [
+    {
+      "file": "Basic-edited.ubi",
+      "size": 13520,
+      "sha256": "0158e4c1e4162f08d20246eef75180b34b960dee725f7b54425d3161d2991f1d"
+    },
+    {
+      "file": "Basic-original.ubi",
+      "size": 13624,
+      "sha256": "0f656436134377f9ffe752b461978015c5fb09e135e26a797d7ed0c48ffae091"
+    },
+    {
+      "file": "LCD-fixed.ubi",
+      "size": 672936,
+      "sha256": "be1d3f18f7d2df22a46a84506d1940d6cf95f678d21eff3d0265abad92015588"
+    },
+    {
+      "file": "MQTT-linked-edited.ubl",
+      "size": 1236008,
+      "sha256": "3215f09aa33f0d4db369fa6fd01f19a8ffdae822a75b716c72d112ee1d89a91d"
+    },
+    {
+      "file": "Professional-edited.i2u.json",
+      "size": 34406,
+      "sha256": "fe58b0874711b9e78f7a52f25967bcee868e8adad68ba6270b78bebd9ffec399"
+    },
+    {
+      "file": "Professional-edited.ubi",
+      "size": 290436,
+      "sha256": "a5a00f1e8d9948846d8c01936f32f304c2845a173fc7c5fa7b32358c9075564e"
+    },
+    {
+      "file": "Professional-original.ubi",
+      "size": 285634,
+      "sha256": "e3672d3567301088979f26fc907ddda41edb130a1e3b87099a48c3ed71196107"
+    }
+  ],
+  "artifacts": {
+    "basic": {
+      "originalIds": 7,
+      "editedIds": 7,
+      "overlap": 0,
+      "original": "examples/stage32.5/DigitalAnalog.basic.ubi",
+      "platform": "STM32F103xB / Core 3.0.0",
+      "originalBlockId": "93dcd60b-1ceb-44e9-9be2-40c81a698516",
+      "editedBlockId": "f4f0fc1d-2011-4a15-9aab-ea7ac45a0ff7",
+      "originalLoop": "Level=digitalRead(PA0); Analog=analogRead(PA1); digitalWrite(PB0,Demand);",
+      "editedLoop": "Level=digitalRead(PA0); Analog=analogRead(PA1) + 1; digitalWrite(PB1,DemandCopy);",
+      "multiple": false
+    },
+    "professional": {
+      "originalIds": 75,
+      "editedIds": 77,
+      "overlap": 0,
+      "original": "examples/stage14_final_visibility.ubi",
+      "platform": "ESP32 / Core 2.0.17",
+      "originalBlockId": "165205586",
+      "editedBlockId": "128292118",
+      "threshold": {
+        "name": "Порог",
+        "default": "12",
+        "condition": "true"
+      },
+      "show": {
+        "name": "ShowThreshold",
+        "default": false,
+        "condition": "none"
+      },
+      "conditions": [
+        "Show threshold edited"
+      ],
+      "multiple": false,
+      "addedInput": "Sample",
+      "output": "ProbeOut",
+      "conditionalFragment": "Visible output calculation"
+    },
+    "mqtt": {
+      "originalIds": 76,
+      "editedIds": 76,
+      "overlap": 0,
+      "original": "examples/stage18.8/Stage188_MQTT.ubl",
+      "platform": "ESP8266 / Core 3.1.2",
+      "blocks": [
+        {
+          "name": "MQTT_ESP_Pub_6_8",
+          "multiple": true,
+          "id": "c4431403-34b7-4b17-88e3-c8777debf155"
+        },
+        {
+          "name": "MQTT_ESP_Sub_6_8",
+          "multiple": true,
+          "id": "af7de672-08be-491b-be29-125a97bd7464"
+        },
+        {
+          "name": "MQTT_ESP_Main_6_8",
+          "multiple": false,
+          "id": "a3c4a2b6-444e-4293-bdb0-1880fc46d4e7"
+        }
+      ],
+      "dependencies": 2,
+      "embeddedFiles": 78,
+      "attachmentHashesEqual": true,
+      "descriptionChanges": [
+        "MQTT_ESP_Pub_6_8"
+      ]
+    },
+    "lcd": {
+      "original": "examples/stage33.1.5.1/LCD.ubi",
+      "platform": "ESP32 Core 2.0.17 / ESP8266 Core 3.1.2",
+      "byteExact": true,
+      "multiple": true,
+      "compiledInStage": "33.1.5.1"
+    }
+  }
+}

@@ -60,6 +60,8 @@ with sync_playwright() as p:
             assert row.is_visible()
             row.dblclick()
             assert page.locator('#modalEdit').is_visible()
+            option = page.locator(f'#editRole option[value="{target}"]')
+            assert option.is_enabled(), option.get_attribute('title')
             page.locator('#editRole').select_option(target)
             if check_auto:
                 assert page.locator('#editAlias').input_value() == 'CON'
@@ -135,9 +137,9 @@ with sync_playwright() as p:
             print('PASS user MQTT_Core_Pro.ubi and original unchanged',flush=True)
         assert path.read_bytes() == original_bytes
         open_ubi(original('FLProg_NTP_LocalTime_Professional.ubi'))
-        verify_variables(); role('NET_KIND','parameter','2')
-        edit_parameter('NET_KIND','Тип сети: 2 — Wi-Fi')
-        assert parameter(export(),'NET_KIND') == 'Тип сети: 2 — Wi-Fi'
+        verify_variables(); role('PERIOD_S','parameter','3600')
+        edit_parameter('PERIOD_S','Период: 3600 секунд')
+        assert parameter(export(),'PERIOD_S') == 'Период: 3600 секунд'
         print('PASS NTP Professional',flush=True)
         open_ubi(original('FLProg_Network_MQTT_Core.ubi'))
         verify_variables(); role('CON','parameter','false')

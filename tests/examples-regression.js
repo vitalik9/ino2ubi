@@ -4,7 +4,7 @@
  *   - the pipeline never throws;
  *   - a sketch is either REFUSED with located diagnostics, or exported to a well-formed .ubi whose
  *     isUseItOnce / En input match the settings and whose C++ is syntactically valid;
- *   - a refusal never depends on En alone (En is only a wrapper around Loop).
+ *   - En alone only changes acceptance when automatic visibility splitting cannot safely wrap Loop.
  * The --two-instances mode checks one reusable export per source and assembles two copies. */
 const assert = require('assert');
 const fs = require('fs');
@@ -89,10 +89,15 @@ async function checkTwoInstances(win, code, result, ubi, file) {
           assert(syntax.ok, `${tag}: C++ syntax ${JSON.stringify(syntax.problems)}`);
         }
       }
-      (outcomeByMode[multi] = outcomeByMode[multi] || {})[en] = !r.errors.length;
+      (outcomeByMode[multi] = outcomeByMode[multi] || {})[en] = r.errors;
     }
-    if (!twoInstances) for (const multi of [true, false])
-      assert.strictEqual(outcomeByMode[multi][false], outcomeByMode[multi][true], `${file}: En alone must not change acceptance (multi=${multi})`);
+    if (!twoInstances) for (const multi of [true, false]) {
+      const disabled=outcomeByMode[multi][false], enabled=outcomeByMode[multi][true];
+      if (!disabled.length && enabled.length) {
+        assert.match(code, /\bvisible\s*:/i, file);
+        assert.deepStrictEqual(Array.from(enabled), ['visible: автоматическое разбиение loop недоступно с EN. Используйте явные условные фрагменты.'], file);
+      } else assert.strictEqual(Boolean(disabled.length), Boolean(enabled.length), `${file}: En unexpectedly changed acceptance (multi=${multi})`);
+    }
   }
   assert(exported > 0 && refused > 0, 'the corpus must contain both accepted and refused sketches');
   win.close();

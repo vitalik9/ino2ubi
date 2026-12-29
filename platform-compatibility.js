@@ -546,6 +546,56 @@
     return [...issues.values()];
   }
 
+  // Confirm callback signatures from the active, attached library headers.
+  function requiredCallbacks(usages, bundled, profile) {
+    const cache = new Map();
+    const canonical = params => parseFunctionParams(params).map(item => item.type.replace(/\s+/g, ''));
+    function reachable(provider, header) {
+      const key = provider.name + '/' + header;
+      if (cache.has(key)) return cache.get(key);
+      const files = libraryAudit.embeddedFiles(provider), visited = new Set(), texts = [];
+      function visit(path) {
+        if (visited.has(path) || !files.has(path)) return;
+        visited.add(path);
+        const source = new TextDecoder().decode(files.get(path).bytes);
+        const guard = headerGuard(source);
+        const active = inspect((guard ? '#undef ' + guard + '\n' : '') + source, profile).definite;
+        texts.push(maskNonCode(active));
+        for (const name of cppIncludeHeaders(active))
+          visit(files.has(name) ? name : libraryAudit.relativeHeader(path, name));
+      }
+      visit(header);
+      const result = texts.join('\n');
+      cache.set(key, result);
+      return result;
+    }
+    return usages.flatMap(use => {
+      if (!use.confirmed || !use.callbackBound || !use.owner || !/^\w+$/.test(use.callback)) return [];
+      const header = use.headers[0], providers = bundled.get(header);
+      if (providers?.size !== 1) return [];
+      const provider = [...providers][0];
+      if (!provider.architectures?.length || excludesArchitecture(provider.architectures, profile.board)) return [];
+      const source = reachable(provider, header);
+      const classes = [...source.matchAll(new RegExp('^\\s*class\\s+' + use.owner +
+        '\\b\\s*(?:final\\b\\s*)?(?::[^;{]*)?\\{', 'gm'))];
+      if (classes.length !== 1) return [];
+      const start = classes[0].index + classes[0][0].length;
+      let depth = 1, end = start;
+      for (; end < source.length && depth; end++) {
+        if (source[end] === '{') depth++;
+        if (source[end] === '}') depth--;
+      }
+      if (depth) return [];
+      const methods = [...source.slice(start, end).matchAll(new RegExp('\\b' + use.symbol +
+        '\\s*\\(\\s*(?:\\w+::)*(\\w+)\\s+\\w+\\s*\\)', 'g'))];
+      if (methods.length !== 1) return [];
+      const alias = methods[0][1];
+      const signatures = [...source.matchAll(new RegExp('\\btypedef\\s+std::function\\s*<\\s*void\\s*\\(([^()]*)\\)\\s*>\\s*' + alias + '\\s*;', 'g'))];
+      if (signatures.length !== 1) return [];
+      return [{ name: use.callback, types: canonical(signatures[0][1]) }];
+    });
+  }
+
   function analyze(source, parsed, profile, settings = {}, view = inspect(source, profile)) {
     const stm32 = profile.board === 'STM32F103';
     const stm32Bundled = stm32 ? libraryAudit.embeddedHeaders(settings.embeddedLibraries) : null;
@@ -556,7 +606,7 @@
     const claims = [];
     const report = [...issues, ...root.ino2ubiCStringCheck.inspect(source, profile,
       { definite, completeScope: settings.dependencyScopeComplete, legacyStringParameters: settings.legacyStringParameters })];
-    report.push(...root.ino2ubiCppWarnings.inspect(source, { definite, allowRemoval: settings.dependencyScopeComplete,
+    if (stm32) report.push(...root.ino2ubiCppWarnings.inspect(source, { definite, allowRemoval: settings.dependencyScopeComplete,
       ...settings.cppWarnings }));
     const hardware = root.ino2ubiStm32Resources.analyze(source, parsed, profile, settings, view);
     report.push(...hardware.issues);
@@ -703,6 +753,8 @@
     const comparisons = root.ino2ubiLibraryApiCompatibility;
     const usages = root.ino2ubiLibraryApiUsage.inspect(definite, headersWithApi,
       { implicitArduino, board: profile.board, uncertainHeaders });
+    report.push(...root.ino2ubiCppWarnings.inspect(source, { definite, allowRemoval: settings.dependencyScopeComplete,
+      ...settings.cppWarnings, requiredCallbacks: requiredCallbacks(usages, bundled, profile) }));
     for (const use of profile.experimental ? [] : usages) {
       const provenance = use.headers.map(header => '<' + header + '>').join(', ');
       const callback = use.callback ? ' Зарегистрированный обработчик — ' + use.callback + '.' : '';
@@ -731,7 +783,8 @@
             hasAttachments: Boolean(settings.libraryAttachmentCount || settings.embeddedLibraries?.length)
           }),
           directInclude: directHeaders.has(header), dependencyHeaders, attachmentLibraries,
-          hideFromPreview: libraryAudit.replacementCatalog[header]?.category === 'system'
+          hideFromPreview: libraryAudit.replacementCatalog[header]?.category === 'system',
+          manualOnly: ![...mismatches.values()].some(item => item.header === header && item.confirmed)
         };
       });
     for (const [{ name, architectures }, { directive, header, confirmed }] of mismatches) {

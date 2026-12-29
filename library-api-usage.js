@@ -115,9 +115,9 @@
       }
     }
 
-    function bind(scope, node, name, type, forward = false, rawType = '') {
+    function bind(scope, node, name, type, forward = false, rawType = '', functionBinding = false) {
       if (!scope.names.has(name)) scope.names.set(name, []);
-      scope.names.get(name).push({ type, rawType, position: forward ? -1 : node.startIndex });
+      scope.names.get(name).push({ type, rawType, functionBinding, position: forward ? -1 : node.startIndex });
     }
     function declaredType(node) {
       const type = field(node, 'type');
@@ -156,7 +156,7 @@
         const declarator = field(node, 'declarator'), target = field(declarator, 'declarator');
         if (target?.type === 'qualified_identifier') scope.memberOwner = field(target, 'scope')?.text;
         else {
-          for (const name of declaratorNames(declarator)) bind(parent, name, name.text, '', true);
+          for (const name of declaratorNames(declarator)) bind(parent, name, name.text, '', true, '', parent === top);
         }
       }
       if (node.type === 'function_definition' || node.type === 'lambda_expression') {
@@ -226,7 +226,7 @@
           enabled.find(([, entry]) => Object.hasOwn(entry.objects || {}, name.name));
         receiverType = object ? object[1].objects[name.name] : symbol?.type;
         entries = receiverType ? resolvedClass(receiverType) : [];
-        if (!entries.length && symbol?.type && !aliases.has(symbol.type)) return;
+        if (!entries.length && symbol?.type != null && symbol.rawType && !aliases.has(symbol.type)) return;
         bound = entries.length > 0 && !macros.has(receiver.text);
         const operator = field(node, 'operator')?.text;
         subject = (name.name ? receiver.text : 'выражение') + operator + leaf.text;
@@ -244,7 +244,12 @@
       const candidates = matching.length ? matching : entries;
       const callback = known && candidates.length === 1 && call ?
         callbackName(call, candidates[0][1].callbacks[leaf.text]) : '';
-      record(leaf, candidates, 'method', subject, known, callback, receiverType, call, scope);
+      const argument = field(call, 'arguments')?.namedChildren[candidates[0]?.[1].callbacks?.[leaf.text]];
+      const callbackValue = argument?.type === 'pointer_expression' ? field(argument, 'argument') : argument;
+      const callbackBound = callbackValue?.type === 'identifier' && !macros.has(callbackValue.text) &&
+        binding(scope, callbackValue)?.functionBinding;
+      record(leaf, candidates, 'method', subject, known, callback, receiverType, call, scope, false,
+        { callbackBound: Boolean(callbackBound) });
     }
 
     function nativeRegister(node, scope) {

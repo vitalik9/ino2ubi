@@ -371,8 +371,8 @@
   }
 
   const canSelect=type=>Boolean(root.ino2ubiProfessional.parameterEditorOptions({type}).forms.select);
-  // The existing ModeSelectorDemo exports byte choices as native radio buttons.
-  const radioOnlyTypes=new Set(['byte','uint8_t']);
+  // Preserve the existing recommendation for short byte choice lists.
+  const byteChoiceTypes=new Set(['byte','uint8_t']);
   const propertyKeys='choices|description|species|form|units?|minimumValue|maximumValue|min|max';
   const propertyStart=new RegExp('^('+propertyKeys+')\\s*:\\s*(.*)$','i');
   const propertyDivider=new RegExp('\\s+\\|\\s+(?=(?:'+propertyKeys+')\\s*:)','i');
@@ -391,7 +391,7 @@
   }
 
   function sourceChoices(candidate,text) {
-    if (!text || (!canSelect(candidate.type) && !radioOnlyTypes.has(candidate.type))) return null;
+    if (!text || (!canSelect(candidate.type) && !byteChoiceTypes.has(candidate.type))) return null;
     const {name,type}=candidate;
     const entries=splitTopLevel(text,';');
     const choices=new Map();
@@ -437,7 +437,8 @@
     const selectable=canSelect(candidate.type);
     const options={species:flag?'checkbox':'input'};
     const radio=choices && choices.length<=10 && form!=='select' &&
-      (!selectable || form==='radio' || (choices.length<=3 && candidate.used.some(u=>u.kind==='condition')));
+      (!selectable || form==='radio' || byteChoiceTypes.has(candidate.type) ||
+        (choices.length<=3 && candidate.used.some(u=>u.kind==='condition')));
     if (choices && !['input','checkbox'].includes(form) && (radio || selectable)) {
       options.species=radio?'radio':'select';
       options.choices=choices;
@@ -460,7 +461,7 @@
     return suggestParsedParameters(source,root.parseArduinoCode(source),options);
   }
 
-  function suggestParsedParameters(source,parsed,{state,retained=new Set(),roleAnalysis=false}={}) {
+  function suggestParsedParameters(source,parsed,{state,retained=new Set(),roleAnalysis=false,verifiedRoleReads}={}) {
     const directives=cppDirectives(source);
     const globals=globalSymbols(source,parsed,directives);
     const candidates=candidateDeclarations(source,parsed,state||parsed,globals,directives,roleAnalysis);
@@ -538,7 +539,7 @@
           if (candidate.origin==='define') candidate.blocked=true;
           continue;
         }
-        const use=safe.get(pos);
+        const use=safe.get(pos) || (roleAnalysis && candidate.origin!=='define' && verifiedRoleReads?.get(fn.bodyOpen+1+pos)===candidate.type && {kind:'argument'});
         if (!use || locals.inLambda(pos) || locals.isCapture(pos)) candidate.blocked=true;
         else {
           const {unit,...reading}=use;
@@ -866,8 +867,8 @@
 
   // Same substitution proof as candidate review, independent of naming hints or current role.
   root.ino2ubiProfessional.normalizeRoleDefault=normalizedDefault;
-  root.ino2ubiProfessional.analyzeParameterSubstitution=(source,parsed)=>
-    suggestParsedParameters(source,parsed,{roleAnalysis:true,retained:new Set([...Object.keys(parsed.variables),...parsed.defines.filter(d=>d.role==='parameter').map(d=>d.name)])});
+  root.ino2ubiProfessional.analyzeParameterSubstitution=(source,parsed,verifiedRoleReads)=>
+    suggestParsedParameters(source,parsed,{roleAnalysis:true,verifiedRoleReads,retained:new Set([...Object.keys(parsed.variables),...parsed.defines.filter(d=>d.role==='parameter').map(d=>d.name)])});
   root.ino2ubiProfessional.suggestParameters=suggestParameters;
   root.ino2ubiProfessional.applyParameterCandidates=applyParameterCandidates;
   root.ino2ubiProfessional.parameterCandidateDefaults=parameterCandidateDefaults;

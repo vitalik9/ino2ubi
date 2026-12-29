@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { openApp } = require('./lib/ui.js');
-const { parseUbi, cppSyntax, stableXmlHash } = require('./lib/ubi.js');
+const { parseUbi, cppSyntax, stableXmlHash, assertHistoricalFixture } = require('./lib/ubi.js');
 const { root } = require('./lib/load.js');
 const dir = path.join(root,'examples','stage17');
 const write = process.argv.includes('--write-fixtures');
@@ -49,7 +49,7 @@ async function run() {
         fs.writeFileSync(path.join(dir,name+'.ubi'),await ui.readBytes(download));
         fs.writeFileSync(path.join(dir,name+'.i2u.json'),saved);
       } else {
-        assert.equal(stableXmlHash(ui.win,fs.readFileSync(path.join(dir,name+'.ubi'),'utf16le').replace(/^\ufeff/,'')),stableXmlHash(ui.win,xml));
+        assertHistoricalFixture(ui.win,fs.readFileSync(path.join(dir,name+'.ubi'),'utf16le').replace(/^\ufeff/,''),xml,name);
       }
       const reopened=await openApp();
       try {

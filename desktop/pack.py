@@ -11,6 +11,6 @@ paths.update(p.name for p in root.glob('INO2UBI_AI_GUIDE*.txt'))
 paths.add('professional-template.xml')
 with ZipFile(root/'desktop'/'web.zip','w',compression=ZIP_DEFLATED,compresslevel=9) as z:
     for name in sorted(paths):
-        info=ZipInfo(name,date_time=(2026,12,27,0,0,0)); info.compress_type=ZIP_DEFLATED; info.create_system=3; info.external_attr=0o100644<<16
+        info=ZipInfo(name,date_time=(2026,12,29,0,0,0)); info.compress_type=ZIP_DEFLATED; info.create_system=3; info.external_attr=0o100644<<16
         z.writestr(info,(root/name).read_bytes(),compress_type=ZIP_DEFLATED,compresslevel=9)
 print(f'Embedded {len(paths)} assets')
