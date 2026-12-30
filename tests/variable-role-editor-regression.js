@@ -65,14 +65,19 @@ void loop() { result = sensor * gain + state; ++state; }`;
     assert.equal(win.parseArduinoCode($('codeInput').value).variables.gain.default,'7');
     console.log('PASS Professional UBI and JSON reopen with roles');
     $('btnClear').click();ui.code=fs.readFileSync(path.join(root,'examples','CascadeLine10_v15.ino'),'utf8');ui.parse();
-    const cascade=await save();edit('activeCount');assert.equal(option('variable').disabled,true);assert.match(option('variable').title,/условий генерации/);$('modalCancel').click();
-    edit('fb2');assert.equal(option('variable').disabled,true);assert.match(option('variable').title,/условн/);$('modalCancel').click();
+    const cascade=await save();edit('activeCount');assert.equal(option('input').disabled,false,option('input').title);choose('input');assert.equal($('editDetachVisibility').parentElement.hidden,false);$('modalSave').click();assert.equal($('modalEdit').hidden,false);assert.deepEqual(await save(),cascade);$('modalCancel').click();
+    edit('fb2');assert.equal(option('variable').disabled,false,option('variable').title);choose('variable');assert.equal($('editDetachVisibility').parentElement.hidden,false);$('modalCancel').click();
+    move('fb2','parameter');
+    const changedCascade=win.ino2ubiReverseParser.parse(await exportBytes());
+    assert.equal(changedCascade.blocks[0].inputs.length,Object.values(cascade.parsed.variables).filter(v=>v.role==='input').length-1);
+    assert.equal(changedCascade.blocks[0].conditions.length,9);
+    move('fb2','input');
     move('cmdStart','parameter');move('cmdStart','input');const after=await save();
     assert.deepEqual(after.parsed.conditions,cascade.parsed.conditions);assert.equal((after.code.match(/visible:/g)||[]).length,(cascade.code.match(/visible:/g)||[]).length);
     assert.equal(win.extractFunctionBody(after.code,'loop'),win.extractFunctionBody(cascade.code,'loop'));
     const cascadeBytes=await exportBytes();artifact('CascadeLine10-roles.i2u.json',JSON.stringify(after,null,2));
     const cascadeUbi=win.ino2ubiReverseParser.parse(cascadeBytes);assert.equal(cascadeUbi.blocks[0].conditions.length,9);
-    console.log('PASS CascadeLine10 visible controller and targets protected, export conditions intact');
+    console.log('PASS CascadeLine10 explicit visibility detachment, conditional input/parameter roundtrip and export');
     async function openNative(data,filename,selection) {
       $('btnClear').click();$('status').textContent='';
       Object.defineProperty($('fileUbi'),'files',{value:[{name:filename,arrayBuffer:async()=>Uint8Array.from(data).buffer}],configurable:true});
@@ -84,6 +89,23 @@ void loop() { result = sensor * gain + state; ++state; }`;
       }
       assert.equal(ui.status().error,false,ui.status().text);
     }
+    await openNative(cascadeBytes,'CascadeLine10.ubi','');
+    let testedHiddenReasons=false;
+    for (const name of [...$('varBody').rows].filter(r=>r.cells[2].textContent==='input').map(r=>r.dataset.key)) {
+      edit(name);
+      const unavailable=[...$('editRole').options].filter(o=>o.disabled);
+      if(unavailable.length) {
+        assert.ok(unavailable.every(o=>o.title),'individual reasons remain available');
+        assert.equal($('editRoleReasons').textContent,'');
+        assert.equal($('editRoleReasons').hidden,true);
+        assert.equal($('editRole').title,'');
+        testedHiddenReasons=true;
+      }
+      $('modalCancel').click();
+      if(testedHiddenReasons) break;
+    }
+    assert.ok(testedHiddenReasons,'native input must exercise unavailable alternative roles');
+    console.log('PASS native input does not show reasons for unselected roles');
     const ubl=fs.readFileSync(path.join(root,'tests/user-samples/ECOINS-7-blocks-test.ubl'));
     await openNative(ubl,'ECOINS-7-blocks-test.ubl','10.10.03.');
     const legacyBefore=win.ino2ubiReverseParser.parse(await exportBytes());assert.equal(legacyBefore.format,'legacy');
@@ -142,5 +164,49 @@ void loop() { result = sensor * gain + state; ++state; }`;
     move('debugEnabled','input');move('debugEnabled','parameter');move('debugEnabled','variable');
     assert.equal(win.parseArduinoCode($('codeInput').value).variables.debugEnabled.type,'bool');
     console.log('PASS automatically suggested scalar parameter returns to input and variable');
+    // Exercise actual .ino file loading, not merely the textarea, and verify
+    // both directions in the downloaded UBI while the changed roles are active.
+    $('btnClear').click();
+    const fileSource='bool enable = true; // par: Разрешение\nbool signal = false; // in: signal\nbool result = false; // out: result\nvoid setup(){}\nvoid loop(){result=enable && signal;}';
+    Object.defineProperty($('fileIno'),'files',{value:[{name:'RoleFile.ino',
+      arrayBuffer:async()=>new TextEncoder().encode(fileSource).buffer}],configurable:true});
+    $('fileIno').dispatchEvent(new win.Event('change'));
+    for(let i=0;i<100&&!$('codeInput').value.includes('bool enable');i++) await new Promise(r=>setTimeout(r,10));
+    ui.parse();
+    const blockModel=async()=>win.ino2ubiReverseParser.parse(await exportBytes()).blocks[0];
+    const originalFileBlock=await blockModel();
+    move('enable','input');move('signal','parameter');
+    const swapped=await blockModel();
+    assert.ok(swapped.inputs.some(i=>i.name==='enable'));
+    assert.ok(swapped.parameters.some(i=>i.name==='signal'));
+    assert.equal(swapped.inputs.length,originalFileBlock.inputs.length);
+    assert.equal(swapped.parameters.length,originalFileBlock.parameters.length);
+    move('signal','input');move('enable','parameter');
+    const returned=await blockModel();
+    assert.ok(returned.inputs.some(i=>i.name==='signal'));
+    assert.ok(returned.parameters.some(i=>i.name==='enable'));
+    assert.equal(win.extractFunctionBody($('codeInput').value,'loop'),win.extractFunctionBody(fileSource,'loop'));
+    console.log('PASS actual INO file load, parameter/input swap and both UBI exports');
+    $('btnClear').click();
+    ui.code='int count = 2; // par: count\nbool in1 = false; // in: in1 | visible: count >= 1\nbool out1 = false; // out: out1 | visible: count >= 1\nvoid setup(){}\nvoid loop(){if (count >= 1) { out1 = in1; }}';
+    ui.parse();
+    const bodyBefore=bodies();
+    const visibleOriginal=await blockModel();
+    edit('count');assert.equal(option('input').disabled,false,option('input').title);choose('input');
+    assert.equal($('editDetachVisibility').parentElement.hidden,false);
+    $('editDetachVisibility').checked=true;commit();
+    assert.equal(row('count').cells[2].textContent,'input');
+    const detached=await blockModel();
+    assert.equal(detached.inputs.length,visibleOriginal.inputs.length+1);
+    assert.equal(detached.parameters.length,visibleOriginal.parameters.length-1);
+    assert.equal(detached.conditions.length,0);
+    assert.deepEqual(bodies(),bodyBefore);
+    move('count','parameter');
+    const restored=await blockModel();
+    assert.equal(restored.inputs.length,visibleOriginal.inputs.length);
+    assert.equal(restored.parameters.length,visibleOriginal.parameters.length);
+    assert.deepEqual(bodies(),bodyBefore);
+    console.log('PASS explicit detachment of generation-time visibility, actual UBI export and reverse role change');
+
   }finally{ui.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

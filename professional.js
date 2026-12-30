@@ -2512,7 +2512,12 @@
         options={...options,nativeArrayPackage:true};
       }
       const meta=configureBlock(b.createScope(prototype),prototype,options);
-      if (options.embeddedLibraries?.length) emitEmbeddedLibraries(b, main, prototype, options.embeddedLibraries);
+      if (options.embeddedLibraries?.length) {
+        emitEmbeddedLibraries(b, main, prototype, options.embeddedLibraries);
+        // A new standalone block with transferred libraries is an editable
+        // copy, not the read-only template from which it was generated.
+        for (const owner of [main,prototype]) required(owner,'isReadOnly').setAttribute('sixx.type','False');
+      }
       const xml = serialize(b);
       if (options.state?.nativeArrayPlan) verifyNativeArrayResult(xml,options.state.nativeArrayPlan);
       if (options.embeddedLibraries?.length) verifyEmbeddedLibraries(xml, options.embeddedLibraries);

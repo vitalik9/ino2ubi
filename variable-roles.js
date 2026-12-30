@@ -469,7 +469,7 @@
     return raw;
   }
 
-  function rewriteDeclaration(source,name,{role,alias,defaultValue,description}={}) {
+  function rewriteDeclaration(source,name,{role,alias,defaultValue,description,dropVisibility=false}={}) {
     const plan=declarationLine(source,name), {start,end,items,prefix,comment,indent,info}=plan;
     let extra='';
     if (role!==undefined&&comment&&!/^\/\/\s*(?:in|input|out|output|par|parameter|variable)\b/i.test(comment))
@@ -488,6 +488,10 @@
           if (!marker) throw new Error('Неизвестная категория переменной.');
           annotation='// '+marker+(role==='variable'?'':': '+(alias??name));
           if (description&&role==='parameter') annotation+=' | description: '+description;
+          if (info.condition?.startsWith('visible: ')&&!dropVisibility) {
+            if (role==='variable') throw new Error('Внутренняя переменная не поддерживает visible:.');
+            annotation+=' | '+info.condition;
+          }
         }
       }
       const ending=index===items.length-1?source.slice(item.end,plan.statementEnd):';';
@@ -505,9 +509,41 @@
     return rewritten;
   }
 
+  // Remove only the source annotations selected by the user. Never modify
+  // executable code or unrelated interface/condition entries.
+  function detachVisibleConditions(source,conditions) {
+    const before=root.parseArduinoCode(source);
+    const selected=new Set(conditions);
+    const entries=[...Object.entries(before.variables),...before.defines.map(info=>[info.name,info])];
+    const affected=entries.filter(([,info])=>selected.has(info.condition));
+    const edits=new Map();
+    const comments=Array.from(root.cppLexemes(source)).filter(token=>token.kind==='line');
+    for (const [name,info] of affected) {
+      const endLine=source.indexOf('\n',info.position);
+      const end=endLine<0?source.length:endLine;
+      const token=comments.find(t=>t.pos>=info.position&&t.pos<end&&/\|\s*visible\s*:/i.test(t.text));
+      if (!token) throw new Error('Не найдена аннотация visible: '+name);
+      const value=token.text.replace(/\s*\|\s*visible\s*:[\s\S]*?(?=\s*\|\s*(?:description|choices)\s*:|$)/i,'');
+      if (value===token.text) throw new Error('Не удалось снять visible: '+name);
+      edits.set(token.pos,{start:token.pos,end:token.pos+token.text.length,value});
+    }
+    if (!affected.length) throw new Error('Не найдены зависимые объявления visible:.');
+    for (const edit of [...edits.values()].sort((a,b)=>b.start-a.start))
+      source=source.slice(0,edit.start)+edit.value+source.slice(edit.end);
+    const after=root.parseArduinoCode(source);
+    const next=new Map([...Object.entries(after.variables),...after.defines.map(info=>[info.name,info])]);
+    for (const [name,info] of entries) {
+      const item=next.get(name);
+      if (!item||['role','type','default','value','qualifiers','alias','description','choices'].some(field=>JSON.stringify(info[field])!==JSON.stringify(item[field]))||
+          (selected.has(info.condition)?Boolean(item.condition):item.condition!==info.condition))
+        throw new Error('Снятие видимости затрагивает другое свойство '+name);
+    }
+    return source;
+  }
+
   // Older projects and native contacts may store a literal default in state rather
   // than in INO. Analyse the exact effective initializer, never an arbitrary edit.
-  function analyzeEditable(source,state,name,{mode='professional',completeNative=false}={}) {
+  function analyzeEditable(source,state,name,{mode='professional',completeNative=false,manualNative=false}={}) {
     let effective=source, view=state;
     const original=root.parseArduinoCode(source), info=own(state.variables,name), base=own(original.variables,name);
     if (completeNative) { view={...state}; delete view.nativeMainFragments; }
@@ -538,7 +574,16 @@
       entry.categories[role].allowed=false;
       entry.categories[role].reasons=[...new Set([...entry.categories[role].reasons,...restrictions])];
     }
+    if (manualNative && entry && ['input','parameter'].includes(info?.role)) {
+      // A native contact already has a known scalar data type. The user
+      // supplies its literal default at save time. Failure to infer a
+      // candidate automatically is not evidence of a broken transformation.
+      const category=entry.categories.parameter;
+      const advisory=category.reasons.filter(reason=>reason==='Не доказана безопасная подстановка параметра с исходным типом и начальным значением.');
+      const reasons=category.reasons.filter(reason=>!advisory.includes(reason));
+      entry.categories.parameter={...category,allowed:reasons.length===0,reasons,advice:advisory};
+    }
     return {source:effective,view,result};
   }
-  root.ino2ubiVariableRoles={analyze,analyzeEditable,rewriteDeclaration,declarationLine,literalDefault};
+  root.ino2ubiVariableRoles={analyze,analyzeEditable,rewriteDeclaration,declarationLine,literalDefault,detachVisibleConditions};
 })(window);

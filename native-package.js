@@ -1560,8 +1560,12 @@
       !remaining(archive).length&&!workspace.state.codeParts?.length&&!workspace.state.nativeOutputBindings?.length&&
       !Object.keys(workspace.state.commonCode||{}).length&&!shared?.code?.fragments?.length&&
       !shared?.parameters?.length&&!shared?.conditions?.length&&
-      workspace.state.nativeMainFragments?.length===block.code.fragments.length&&
-      block.code.fragments.every(part=>workspace.state.nativeMainFragments.includes(part.key)));
+      block.code.fragments.every(part=>workspace.state.nativeMainFragments?.includes(part.key)||
+        // Includes are recovered separately from executable fragments.
+        // An include-only fragment contains no native contact references.
+        (part.section==='declare'&&!part.condition&&part.tokens.every(token=>token.kind==='text')&&
+          part.text.trim().split(/\r?\n/).every(line=>/^\s*#\s*include\s+[<"][^>"]+[>"]\s*$/.test(line)&&
+            workspace.source.includes(line.trim())))));
   }
 
   function editInterface(project, blockKey, itemKey, changes) {
@@ -1570,12 +1574,23 @@
     const { result, baseline } = inspected;
     const block = result.blocks.find(item => item.key === blockKey);
     if (inspected.mode === 'professional') verifyProfessionalStructure(project, baseline);
-    const output = build(project, inspected);
-    if (output.bytes.length !== result.source.bytes.length || output.bytes.some((byte,index)=>byte !== result.source.bytes[index]))
-      fail('Сначала сохраните остальные правки блока.');
     const flatten = items => items.flatMap(item => item.kind === 'folder' ? flatten(item.items) : [item]);
     const item = [...block.inputs, ...block.outputs, ...flatten(block.parameters)].find(item => item.key === itemKey);
     if (!item) fail('Определение переменной отсутствует в нативном блоке.');
+    const output = build(project, inspected);
+    if (output.bytes.length !== result.source.bytes.length || output.bytes.some((byte,index)=>byte !== result.source.bytes[index])) {
+      // Rebase pending verified edits in memory, then apply the requested
+      // interface change against that graph. Nothing is committed on failure.
+      const checked = root.ino2ubiReverseParser.parse(output.bytes);
+      if (!sameData(result.graph.nodes,checked.graph.nodes)) {
+        const nextBlock=checked.blocks.find(entry=>entry.sixxId===block.sixxId);
+        const nextItem=nextBlock && [...nextBlock.inputs,...nextBlock.outputs,...flatten(nextBlock.parameters)]
+          .find(entry=>item.sixxId!=null&&entry.sixxId===item.sixxId);
+        if (!nextItem) fail('Не удалось сопоставить переменную после предыдущих правок.');
+        const staged=reprojectInterface(project,checked);
+        return editInterface(staged,nextBlock.key,nextItem.key,changes);
+      }
+    }
     const role = item.kind === 'parameter' ? 'parameter' : item.role;
     if (changes.role !== undefined && changes.role !== role) {
       const uses = parts => parts.some(part => part.operand?.target?.key === item.key || uses(part.parts || []));
@@ -1764,7 +1779,7 @@
     if (!info) fail('Не удалось сопоставить определение переменной.');
     const completeNative=completeRoleProjection(project.reverseImport,workspace);
     const eligibility=root.ino2ubiVariableRoles.analyzeEditable(workspace.source,workspace.state,symbol,{
-      mode:basic?'basic':'professional',completeNative
+      mode:basic?'basic':'professional',completeNative,manualNative:true
     }).result.variables.find(entry=>entry.scope==='global'&&entry.name===symbol)?.categories[to];
     if (!eligibility?.allowed) fail(eligibility?.reasons.join(' ')||'Категория нативной переменной не подтверждена анализом.');
     if (block.outputs.some(output => output.hasVariable === false && output.code?.some(token => token.tag?.target?.key === item.key)))
@@ -1931,7 +1946,7 @@
     const nextNames=reverse.originalNames(checked,nextBlock.key,false,staged.reverseImport.physicalPinProjection===true,true);
     const nextSymbol=[...nextNames].find(([,key])=>key===edited.key)?.[0];
     const confirmed=root.ino2ubiVariableRoles.analyzeEditable(nextWorkspace.source,nextWorkspace.state,nextSymbol,{
-      mode:basic?'basic':'professional',completeNative:completeRoleProjection(staged.reverseImport,nextWorkspace)
+      mode:basic?'basic':'professional',completeNative:completeRoleProjection(staged.reverseImport,nextWorkspace),manualNative:true
     }).result.variables.find(entry=>entry.scope==='global'&&entry.name===nextSymbol)?.categories[to];
     if (!confirmed?.allowed) fail(confirmed?.reasons.join(' ')||'Повторный анализ нативной переменной не подтвердил категорию.');
     return staged;

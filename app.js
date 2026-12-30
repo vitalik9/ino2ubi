@@ -2233,7 +2233,7 @@
     }
     if (roleCopy) {
       const li = document.createElement('li');
-      li.textContent = 'Изменены роли переменных или настройки блока. Экспорт создаёт новый Professional UBI из реконструкции. Вкладка нативного кода и скачивание исходника показывают оригинал.';
+      li.textContent = 'Вкладка нативного кода и скачивание исходника показывают оригинал.';
       messages.appendChild(li);
     }
     if (blockers.length || (native?.required && !native.baseline && !standaloneLibraryTransfer)) {
@@ -3180,7 +3180,7 @@
             buildStandalone(source,next,workspace);
             session.copy = workspace;
             beginIndependentEdit(session);
-            setStatus('Код сохранён в независимом блоке.');
+            setStatus('Код сохранён.');
             return;
           }
         } else if (validate || packageProject) buildProfessional(code, draft);
@@ -3299,13 +3299,13 @@
           /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/u.test(info.description)))
         throw new Error('Недопустимое описание параметра «' + name + '».');
       if (info.role!==prior.role) {
-        const analysis=window.ino2ubiVariableRoles.analyzeEditable(original.source,original.state,name,{completeNative:true});
+        const analysis=window.ino2ubiVariableRoles.analyzeEditable(original.source,original.state,name,{completeNative:true,manualNative:true});
         const allowed=analysis.result.variables.find(item=>item.scope==='global'&&item.name===name)?.categories[info.role];
         if (!allowed?.allowed) throw new Error(allowed?.reasons.join(' ')||'Категория нативной переменной не подтверждена.');
         if (info.role==='variable'&&info.default!=null&&
             window.ino2ubiVariableRoles.literalDefault(name,info.type,info.default)!==String(info.default).trim())
           throw new Error('Начальное значение внутренней переменной должно быть литералом C++.');
-        const next=window.ino2ubiVariableRoles.analyzeEditable(ws.source,ws.state,name,{completeNative:true});
+        const next=window.ino2ubiVariableRoles.analyzeEditable(ws.source,ws.state,name,{completeNative:true,manualNative:true});
         const confirmed=next.result.variables.find(item=>item.scope==='global'&&item.name===name)?.categories[info.role];
         if (!confirmed?.allowed) throw new Error(confirmed?.reasons.join(' ')||'Повторный анализ категории не завершён.');
       }
@@ -3439,18 +3439,26 @@
 
   function editableStandaloneImport(archive = activeImport()) {
     if (!archive||packageProject||editingPackageScope||archive.links.length||archive.linkedScope||
-        archive.blockers.length||archive.files.length||archive.physicalPinEdits?.length||archive.specialArrayEdits?.length||archive.nativeFragmentEdits?.length) return false;
+        archive.blockers.length||archive.physicalPinEdits?.length||archive.specialArrayEdits?.length||archive.nativeFragmentEdits?.length) return false;
     const native=window.ino2ubiNativePackage.inspect(archive), block=native?.result.blocks[0];
-    return Boolean(native&&!native.required&&!native.baseline&&native.result.blocks.length===1&&
-      !native.result.dependencies.length&&!native.result.opaqueBlocks?.length&&!block.outputs.some(item=>item.hasVariable===false)&&
-      !window.ino2ubiNativePackage.physicalPinArchive(native.result)&&!window.ino2ubiNativePackage.specialArrayArchive(native.result));
+    if (!native||native.baseline||native.result.blocks.length!==1||native.result.dependencies.length||
+        native.result.opaqueBlocks?.length||native.result.diagnostics.some(issue=>issue.severity==='error')||
+        block.outputs.some(item=>item.hasVariable===false)||window.ino2ubiNativePackage.physicalPinArchive(native.result)||
+        window.ino2ubiNativePackage.specialArrayArchive(native.result)) return false;
+    if (!native.required) return true;
+    // Embedded libraries alone are not an impediment: the same validated
+    // transfer already used by buildStandalone retains every attachment.
+    // Keep the source archive on the workspace for that export.
+    if (native.result.format!=='legacy'||!archive.files.length) return false;
+    try { return reverseProject.archiveLibraries(archive,native.result).length>0; }
+    catch (_) { return false; }
   }
 
   // A user-authored INO is a draft, not a protected native graph. The
   // eligibility analysis recommends roles; it must not prevent manual editing.
   function manualInoRoles() {
-    return !activeImport() && !packageProject && !editingPackageScope && !remoteXYMode &&
-      !isFullEdit() && !state.nativeContainerPlan && !state.nativeGenerationProjection &&
+    return (!activeImport() || editableStandaloneImport()) && !packageProject && !editingPackageScope && !remoteXYMode &&
+      (!isFullEdit() || !fullEditIssues(codeInput.value,state).length) && !state.nativeContainerPlan && !state.nativeGenerationProjection &&
       !state.nativeMainFragments?.length && !state.nativeOutputBindings?.length;
   }
 
@@ -3478,33 +3486,60 @@
     if (archive && !standalone && !context && (!packageProject || !writer.independentInterface(archive)))
       return deny('Интерфейс нативного, связанного или защищённого блока доступен только для чтения.');
     if (manualInoRoles()) {
+      if (activeImport() && info.role==='parameter' && info.isInsertWithoutBrackets)
+        return deny('Этот старый параметр подставляет исходный C++ без кавычек. Для смены роли сначала замените его на обычное типизированное объявление.');
       const api=window.ino2ubiVariableRoles;
       const controller=(parts)=> (parts||[]).some(part=>part.parameter===name||controller(part.parts));
-      // A category change cannot silently erase a visibility condition or its controller.
-      if (info.condition || info.conditionType && info.conditionType!=='none' ||
+      // Source-visible contacts can change role. If a controller ceases
+      // to be a parameter, generation-time visibility must be explicitly
+      // detached; its runtime C++ if expressions remain untouched.
+      const original=window.parseArduinoCode(codeInput.value);
+      const sourceInfo=original.variables[name];
+      const annotatedVisibility=Boolean(sourceInfo?.condition?.startsWith('visible: ') &&
+        sourceInfo.condition===info.condition && sourceInfo.conditionType===info.conditionType);
+      if ((info.condition || info.conditionType && info.conditionType!=='none') && !annotatedVisibility ||
           (state.visibilityGroups||[]).some(g=>[g.input,g.valueParameter,...(g.inputs||[]),...(g.outputs||[]),...(g.parameters||[])].includes(name)))
-        return deny('Смена категории условного объекта требует проверки условий генерации.');
-      const controls=(state.conditions||[]).some(c=>controller(c.parts)) ||
-        (state.visibilityGroups||[]).some(g=>g.selector===name);
+        return deny('Смена категории объекта с отдельной настройкой условий требует согласования привязок.');
+      const controlled=(state.conditions||[]).filter(c=>controller(c.parts));
+      const controlledNames=controlled.map(c=>c.name);
+      const controlledSet=new Set(controlledNames);
+      const sourceConditions=new Map((original.conditions||[]).map(c=>[c.name,c]));
+      const sourceOnly=controlled.every(c=>c.name.startsWith('visible: ') &&
+        JSON.stringify(sourceConditions.get(c.name))===JSON.stringify(c)) &&
+        !(state.codeParts||[]).some(part=>controlledSet.has(part.condition)) &&
+        !(state.visibilityGroups||[]).some(g=>g.selector===name) &&
+        [...Object.entries(state.variables),...(state.defines||[]).map(d=>[d.name,d])].every(([key,v])=>
+          !controlledSet.has(v.condition) ||
+          (original.variables[key]||original.defines.find(d=>d.name===key))?.condition===v.condition);
       let found;
       try { found=api.analyzeEditable(codeInput.value,state,name).result.variables.find(item=>item.name===name&&item.scope==='global'); }
       catch (_) { /* An inconclusive analysis is advisory for authored INO. */ }
       return Object.fromEntries(editableVariableRoles.map(role=>{
         if (role===info.role) return [role,{allowed:true,reasons:[]}];
-        if (controls&&role!=='parameter') return [role,{allowed:false,reasons:['Управляющий параметр условий генерации/visible: должен оставаться параметром.']}];
-        try { api.rewriteDeclaration(codeInput.value,name,{role,alias:name}); }
+        const detach=role!=='parameter' ? controlledNames : [];
+        const dropOwn=annotatedVisibility&&role==='variable';
+        if (role!=='parameter'&&!sourceOnly)
+          return [role,{allowed:false,reasons:['Управляющий параметр используется в отдельно настроенных условиях генерации. Сначала измените эти условия.']}];
+        try {
+          const source=detach.length ? api.detachVisibleConditions(codeInput.value,detach) : codeInput.value;
+          api.rewriteDeclaration(source,name,{role,alias:name,dropVisibility:dropOwn});
+        }
         catch (error) { return [role,{allowed:false,reasons:[error.message]}]; }
         const advice=[...(found?.categories[role]?.reasons ||
           ['Безопасность подстановки не подтверждена автоматически. Проверьте код перед экспортом.'])];
         if (info.candidateSourceType && info.candidateSourceType!==info.type)
           advice.push('При смене категории будет восстановлен исходный тип C++: '+info.candidateSourceType+'.');
-        return [role,{allowed:true,reasons:[],advice}];
+        const detachVisibility=detach.length>0||dropOwn;
+        if (detachVisibility) advice.push('Будут сняты зависимые условия видимости ('+
+          (detach.length?detach.length+' условий':name)+'). Код setup и loop не меняется. При обратной смене роли видимость автоматически не восстановится.');
+        return [role,{allowed:true,reasons:[],advice,detach,dropOwn,detachVisibility}];
       }));
     }
     try {
       const analysis=window.ino2ubiVariableRoles.analyzeEditable(codeInput.value,state,name,{
         mode:native?.result.format==='legacy'?'basic':'professional',
-        completeNative:Boolean(context||archive&&writer.completeRoleProjection(archive,captureWorkspace()))
+        completeNative:Boolean(context||archive&&writer.completeRoleProjection(archive,captureWorkspace())),
+        manualNative:Boolean(archive&&(standalone||context||writer.independentInterface(archive)))
       });
       const found=analysis.result.variables.find(item=>item.name===name&&item.scope==='global');
       if (!found) return deny(analysis.result.reason || 'Нет однозначного глобального объявления.');
@@ -3558,10 +3593,15 @@
     const manual=manualInoRoles();
     const original=manual ? window.parseArduinoCode(codeInput.value).variables[name] : null;
     const changedDefault=changes.defaultChanged || manual && original && original.default!==info.default;
-    const declaration={role,alias,description,...(changedDefault&&{defaultValue:changes.default})};
+    const choice=options[role];
+    if (choice.detachVisibility&&!changes.detachConfirmed)
+      throw new Error('Подтвердите снятие зависимой видимости. Код останется прежним.');
+    const declaration={role,alias,description,...(changedDefault&&{defaultValue:changes.default}),
+      ...(choice.dropOwn&&{dropVisibility:true})};
     const portable=state.nativeContainerPlan?.complete;
+    const authoredSource=manual&&choice.detach?.length ? api.detachVisibleConditions(codeInput.value,choice.detach) : codeInput.value;
     const source=portable ? reverseProject.editPortableContainerDeclaration(codeInput.value,name,declaration) :
-      api.rewriteDeclaration(manual ? codeInput.value : api.analyzeEditable(codeInput.value,state,name).source,name,declaration);
+      api.rewriteDeclaration(manual ? authoredSource : api.analyzeEditable(codeInput.value,state,name).source,name,declaration);
     const previous={...state,variables:{...state.variables}};
     delete previous.variables[name];
     const {draft,notices}=portable ? {draft:window.parseArduinoCode(source),notices:[]} : reconcileSketch(source,parsedSource,previous,true,true);
@@ -3586,7 +3626,9 @@
         'Проверьте блок перед экспортом.'));
       return;
     }
-    const updatedAnalysis=api.analyze(source,{state:draft});
+    const updatedAnalysis=activeImport() && role==='parameter'
+      ? api.analyzeEditable(source,draft,name,{manualNative:true}).result
+      : api.analyze(source,{state:draft});
     const checked=updatedAnalysis.variables.find(item=>item.scope==='global'&&item.name===name);
     if (!checked?.categories[role]?.allowed) throw new Error(checked?.categories[role]?.reasons.join(' ')||'Повторный анализ не подтвердил категорию.');
     // Source, parsed state and export are all staged before touching the editor.
@@ -3659,13 +3701,23 @@
         const api = window.ino2ubiVariableRoles;
         const analysis = api.analyzeEditable(independent.copy.source,independent.copy.state,name,{mode:'professional'});
         const found = analysis.result.variables.find(item=>item.name===name&&item.scope==='global');
+        const copy=independent.copy;
+        const plain=!copy.state.nativeContainerPlan&&!copy.state.nativeGenerationProjection&&
+          !copy.state.nativeMainFragments?.length&&!copy.state.nativeOutputBindings?.length&&
+          !(copy.state.conditions||[]).length&&!(copy.state.visibilityGroups||[]).length&&
+          !(copy.state.codeParts||[]).length;
         for (const role of editableVariableRoles) {
-          if (availableRoles[role].allowed || !found?.categories[role]?.allowed) continue;
-          // Only supplement a restriction imposed by the native graph itself.
-          if (!availableRoles[role].reasons.every(reason=>reason.startsWith('Нативный граф допускает') ||
-              reason.startsWith('Интерфейс нативного,'))) continue;
-          api.rewriteDeclaration(analysis.source,name,{role,alias:name});
-          availableRoles[role] = found.categories[role];
+          if (role===info.role || availableRoles[role].allowed) continue;
+          if (!plain) {
+            if (!found?.categories[role]?.allowed) continue;
+            if (!availableRoles[role].reasons.every(reason=>reason.startsWith('Нативный граф допускает') ||
+                reason.startsWith('Интерфейс нативного,'))) continue;
+          }
+          try { api.rewriteDeclaration(analysis.source,name,{role,alias:name}); }
+          catch (_) { continue; }
+          availableRoles[role] = plain ? {allowed:true,reasons:[],advice:[
+            ...(found?.categories[role]?.reasons||[])
+          ]} : found.categories[role];
           copyRoles.add(role);
         }
       } catch (_) { /* Unconfirmed categories remain unavailable. */ }
@@ -3680,21 +3732,23 @@
       option.title=(result.allowed ? result.advice||[] : result.reasons).join(' ');
       if (option.disabled) option.textContent+=' — недоступно';
     }
-    const blockedReasons=new Map();
-    for (const [role,result] of Object.entries(availableRoles)) if (!result.allowed) {
-      const reason=result.reasons[0];
-      if (!blockedReasons.has(reason)) blockedReasons.set(reason,[]);
-      blockedReasons.get(reason).push(role);
-    }
+    const detachLabel=document.createElement('label');
+    detachLabel.className='hint'; detachLabel.hidden=true;
+    const detachCheck=document.createElement('input');
+    detachCheck.type='checkbox'; detachCheck.id='editDetachVisibility';
+    detachLabel.append(detachCheck,document.createTextNode(' Снять зависимую видимость. Сохранить исходные условия if в коде.'));
+    roleReasons.after(detachLabel);
     const refreshRoleReasons=()=>{
-      const blocked=[...blockedReasons].map(([reason,roles])=>roles.join(', ')+': '+reason);
-      const advice=availableRoles[roleField.value]?.advice||[];
-      roleReasons.textContent=[...blocked,...(advice.length?['Рекомендации: '+advice.join(' ')]:[])].join(' · ');
+      detachLabel.hidden=!availableRoles[roleField.value]?.detachVisibility;
+      detachCheck.checked=false;
+      const selected=availableRoles[roleField.value];
+      const advice=selected?.advice||[];
+      roleReasons.textContent=selected?.allowed
+        ? (advice.length?'Рекомендации: '+advice.join(' '):'')
+        : (selected?.reasons||[]).join(' ');
       roleReasons.hidden=!roleReasons.textContent;
     };
     refreshRoleReasons();
-    roleField.title=Object.entries(availableRoles).filter(([,result])=>!result.allowed)
-      .map(([role,result])=>role+': '+result.reasons.join(' ')).join(' · ');
     let typeField, descriptionField, nativeNameField;
     let originalNativeName;
     if (nativeIndependent || fullEdit || independent) {
@@ -3815,7 +3869,7 @@
           if (ordinary) {
             if (fullEdit&&(typeField.value!==info.type||nativeNameField.value.trim()!==name))
               throw new Error('Сначала сохраните имя и тип отдельно; смена категории проверяется для исходного объявления.');
-            commitVariableRole(name,info,{role,alias,default:def,defaultChanged:defaultField.value!==initialDefault},originalState);
+            commitVariableRole(name,info,{role,alias,default:def,defaultChanged:defaultField.value!==initialDefault,detachConfirmed:detachCheck.checked},originalState);
             return;
           }
           if (nativeIndependent&&typeField.value!==info.type) throw new Error('Сначала сохраните тип отдельно от категории.');
@@ -3954,7 +4008,7 @@
       else conditionEditor.refresh();
       if (nativeRoleChange) {
         renderImportInfo();
-        setStatus('Роль сохранена. При экспорте будет создан новый Professional UBI из реконструкции; исходный UBI не изменён.');
+        setStatus('Роль сохранена.');
       } else setStatus('Сохранено');
     };
     modalCancel.onclick = function () { modalEdit.hidden = true; };
@@ -4030,7 +4084,7 @@
         buildStandalone(workspace.source,workspace.state,workspace);
         session.copy = workspace;
         beginIndependentEdit(session);
-        setStatus('Настройки сохранены в независимом блоке.');
+        setStatus('Настройки сохранены.');
         return true;
       }
       buildProfessionalRoleCopy(draft);
@@ -4038,7 +4092,7 @@
       renderImportInfo();
       packageEditor.refresh();
       conditionEditor.refresh();
-      setStatus('Настройки сохранены. При экспорте будет создан новый Professional UBI; исходный UBI не изменён.');
+      setStatus('Настройки сохранены.');
     } catch (error) {
       blockDesc.value = previous.description;
       enableInput.checked = previous.en;
