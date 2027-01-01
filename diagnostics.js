@@ -384,7 +384,8 @@
   }
 
   // Presentation filter for the UI. It never mutates `issues` (the analyzers' full
-  // report stays intact) and hides only items that another shown item already
+  // report stays intact). Hide routine network-call advisories selected for
+  // suppression, and items that another concrete diagnostic already
   // explains: a generic BLOCKING-IO for a call that has its own «Сетевой вызов
   // X.m()» warning, and the «Несколько потенциально блокирующих…» summary when
   // every counted call already has such a warning.
@@ -403,8 +404,15 @@
       concrete.get(line).add(m[1] + '.' + m[2]);
       concreteLines.push(line);
     }
+    // Routine client operations are valid API calls. Do not emit separate
+    // UI warnings for the four selected methods; keep analyzer results intact.
+    // Their concrete diagnostics still cover the generic duplicate on the
+    // same line, but unrelated blocking operations remain visible.
+    const quietNetworkMethods = new Set(['connect', 'print', 'find', 'parseInt']);
     return list.filter(issue => {
       if (issue.severity !== 'warning') return true;
+      const network = /^Сетевой вызов ([A-Za-z_]\w*)\.([A-Za-z_]\w*)\(\) на строке (\d+):/.exec(issue.message);
+      if (network && quietNetworkMethods.has(network[2])) return false;
       const generic = /^Риск выполнения \[BLOCKING-IO\] \(строка (\d+)\)/.exec(issue.message);
       if (generic) {
         const line = Number(generic[1]);

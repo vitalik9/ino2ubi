@@ -11,11 +11,11 @@ for (const name of ['constants.js','parser.js','string-params.js','number-litera
   vm.runInContext(fs.readFileSync(path.join(root, name), 'utf8'), context, {filename: name});
 const api = context.window;
 let tests = 0;
-function analyze(code) {
+function analyze(code, core='2.0.17') {
   const parsed = api.parseArduinoCode(code);
   // Single-instance mode: a global `HTTPClient http;` (no constructor arguments) is only a problem when several instances exist.
   const converter = api.ino2ubiCompat.validateConverterInput(code, parsed, false, false);
-  const board = api.ino2ubiEsp32.checkEsp32Core2017(code, parsed);
+  const board = api.ino2ubiEsp32.checkEsp32Core(code, parsed, core);
   const result = {
     errors: [...new Set([...converter.errors, ...board.errors])],
     warnings: [...new Set([...converter.warnings, ...board.warnings])]
@@ -81,5 +81,36 @@ tests++;
 const general = analyze('bool outActive=false; // out\nvoid setup(){pinMode(2,OUTPUT);pinMode(2,INPUT);}\nvoid loop(){if(millis()==42) outActive=true;}');
 assert.equal(general.shown.length, general.original.length);
 assert.deepEqual(general.shown.map(i => i.message), general.original.map(i => i.message));
+tests++;
+// Routine secure-client operations remain analyzed but do not clutter the UI.
+const google = `#include <WiFiClientSecure.h>
+WiFiClientSecure client;
+void setup() {}
+void sendData() {
+  if (client.connect("script.google.com", 443)) {
+    client.print("GET / HTTP/1.1");
+    if (client.find("HTTP/1.1 ")) {
+      int status = client.parseInt();
+    }
+  }
+}
+void loop() { sendData(); }
+`;
+for (const core of ['2.0.17','3.3.11']) {
+  const sample=analyze(google,core);
+  assert.equal(sample.result.errors.length,0,JSON.stringify(sample.result));
+  assert.equal(sample.original.filter(i=>/^Сетевой вызов/.test(i.message)).length,4);
+  assert.equal(sample.shown.filter(i=>i.severity==='warning').length,0,JSON.stringify(sample.shown));
+  tests++;
+  const direct=analyze(google.replace('void sendData()','void loop()').replace('void loop() { sendData(); }',''),core);
+  assert.equal(direct.shown.filter(i=>i.severity==='warning').length,0,JSON.stringify(direct.shown));
+  tests++;
+}
+const mixedClient=analyze(google.replace('void sendData()','void loop()').replace('void loop() { sendData(); }','')
+  .replace('if (client.connect','pulseIn(2, HIGH); if (client.connect'));
+assert(mixedClient.shown.some(i=>i.message.includes('BLOCKING-IO')),JSON.stringify(mixedClient.shown));
+tests++;
+const otherClient=analyze(google.replace('client.parseInt()','client.parseFloat()'));
+assert(otherClient.shown.some(i=>i.message.includes('client.parseFloat()')),JSON.stringify(otherClient.shown));
 tests++;
 console.log(`PASS diagnostics display: ${tests} scenarios, original HTTP warnings 4 -> visible 2`);
